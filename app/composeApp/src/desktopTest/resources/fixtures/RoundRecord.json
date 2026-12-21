@@ -1,0 +1,72 @@
+[
+  {
+    "round": 5,
+    "started_at": 1766300100000,
+    "ended_at": 1766300112500,
+    "members": [
+      {
+        "node_id": "n_7f3a",
+        "outcome": "done",
+        "examples": 6400,
+        "steps": 50,
+        "batch": 128,
+        "final_loss": 2.25,
+        "duration_ms": 12000,
+        "upload_bytes": 208000,
+        "examples_per_sec": 533.5
+      },
+      {
+        "node_id": "n_2",
+        "outcome": "failed",
+        "examples": 0,
+        "steps": 0,
+        "batch": 128,
+        "final_loss": null,
+        "duration_ms": 300,
+        "upload_bytes": 0,
+        "examples_per_sec": 0.0
+      },
+      {
+        "node_id": "n_3",
+        "outcome": "timeout",
+        "examples": 1200,
+        "steps": 10,
+        "batch": 128,
+        "final_loss": 3.5,
+        "duration_ms": 120000,
+        "upload_bytes": 0,
+        "examples_per_sec": 10.0
+      },
+      {
+        "node_id": "n_4",
+        "outcome": "dropped",
+        "examples": 640,
+        "steps": 5,
+        "batch": 128,
+        "final_loss": 3.0,
+        "duration_ms": 5000,
+        "upload_bytes": 0,
+        "examples_per_sec": 128.0
+      }
+    ],
+    "train_loss": 2.25,
+    "eval": {
+      "round": 5,
+      "holdout_loss": 2.5,
+      "neighbor_accuracy": 0.625,
+      "accuracy": null
+    },
+    "outer_update_norm": 0.125,
+    "inner_lr": 0.01
+  },
+  {
+    "round": 0,
+    "started_at": 1,
+    "ended_at": 2,
+    "members": [],
+    "train_loss": null,
+    "eval": null,
+    "outer_update_norm": 0.0,
+    "inner_lr": 0.001
+  }
+]

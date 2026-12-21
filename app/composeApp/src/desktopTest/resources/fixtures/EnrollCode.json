@@ -1,0 +1,26 @@
+[
+  {
+    "code": "BCDF-GHJK",
+    "labels": [
+      "lab"
+    ],
+    "created_at": 1766300000000,
+    "expires_at": 1766300600000,
+    "max_uses": 1,
+    "uses": 0,
+    "used_by": []
+  },
+  {
+    "code": "BCDF-****",
+    "labels": [
+      "lab"
+    ],
+    "created_at": 1766300000000,
+    "expires_at": 1766300600000,
+    "max_uses": 1,
+    "uses": 1,
+    "used_by": [
+      "n_7f3a"
+    ]
+  }
+]

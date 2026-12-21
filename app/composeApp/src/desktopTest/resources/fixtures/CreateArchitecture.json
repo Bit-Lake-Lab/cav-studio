@@ -1,0 +1,75 @@
+[
+  {
+    "name": "enc",
+    "spec": {
+      "schema": 1,
+      "name": "encoder",
+      "task": "embedding_contrastive",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 128
+        },
+        {
+          "type": "mean_pool"
+        },
+        {
+          "type": "linear",
+          "out": 64,
+          "bias": true
+        },
+        {
+          "type": "activation",
+          "function": "relu"
+        },
+        {
+          "type": "activation",
+          "function": "gelu"
+        },
+        {
+          "type": "activation",
+          "function": "tanh"
+        },
+        {
+          "type": "layer_norm"
+        },
+        {
+          "type": "dropout",
+          "p": 0.25
+        },
+        {
+          "type": "linear",
+          "out": 32,
+          "bias": false
+        },
+        {
+          "type": "l2_normalize"
+        }
+      ]
+    },
+    "source": "fork:a_1"
+  },
+  {
+    "name": "bow",
+    "spec": {
+      "schema": 1,
+      "name": "bow",
+      "task": "classifier",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 32
+        },
+        {
+          "type": "mean_pool"
+        },
+        {
+          "type": "linear",
+          "out": 0,
+          "bias": true
+        }
+      ]
+    },
+    "source": null
+  }
+]

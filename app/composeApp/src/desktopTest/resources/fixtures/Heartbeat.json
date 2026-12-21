@@ -1,0 +1,24 @@
+[
+  {
+    "state": "idle",
+    "system": {
+      "cpu_pct": 37.5,
+      "mem_used_bytes": 2147483648,
+      "mem_total_bytes": 8589934592,
+      "load1": 1.25,
+      "t": 1
+    },
+    "work_id": null
+  },
+  {
+    "state": "working",
+    "system": {
+      "cpu_pct": 37.5,
+      "mem_used_bytes": 2147483648,
+      "mem_total_bytes": 8589934592,
+      "load1": 1.25,
+      "t": 2
+    },
+    "work_id": "w_9"
+  }
+]

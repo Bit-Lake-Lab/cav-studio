@@ -1,0 +1,19 @@
+[
+  {
+    "id": "a_1",
+    "name": "word2vec 64",
+    "spec": {
+      "schema": 1,
+      "name": "word2vec",
+      "task": "embedding_sgns",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 64
+        }
+      ]
+    },
+    "created_at": 1766300000000,
+    "source": "template:word2vec"
+  }
+]

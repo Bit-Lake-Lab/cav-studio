@@ -1,0 +1,21 @@
+[
+  {
+    "enroll": {
+      "code": "BCDF-GHJK",
+      "labels": [
+        "lab"
+      ],
+      "created_at": 1766300000000,
+      "expires_at": 1766300600000,
+      "max_uses": 1,
+      "uses": 0,
+      "used_by": []
+    },
+    "server_urls": [
+      "http://192.168.0.10:7700",
+      "http://10.0.0.5:7700"
+    ],
+    "join_command": "cav-studio-agent join --server http://192.168.0.10:7700 --code BCDF-GHJK",
+    "docker_command": "docker run -d -e CAV_STUDIO_SERVER=http://192.168.0.10:7700 -e CAV_STUDIO_CODE=BCDF-GHJK cav-studio-agent"
+  }
+]

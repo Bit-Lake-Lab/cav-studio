@@ -1,0 +1,12 @@
+[
+  {
+    "api_version": "1.0",
+    "control_version": "0.1.0",
+    "started_at": 1766300000000,
+    "server_urls": [
+      "http://192.168.0.10:7700"
+    ],
+    "nodes_online": 2,
+    "runs_active": 1
+  }
+]

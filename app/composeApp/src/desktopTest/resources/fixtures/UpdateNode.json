@@ -1,0 +1,14 @@
+[
+  {
+    "name": "gpu-box",
+    "labels": [
+      "gpu"
+    ],
+    "drain": true
+  },
+  {
+    "name": null,
+    "labels": null,
+    "drain": null
+  }
+]

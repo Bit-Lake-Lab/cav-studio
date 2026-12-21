@@ -1,0 +1,132 @@
+[
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "online",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  },
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "busy",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  },
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "draining",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  },
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "offline",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  },
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "revoked",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  }
+]

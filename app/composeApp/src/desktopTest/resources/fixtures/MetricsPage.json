@@ -1,0 +1,27 @@
+[
+  {
+    "points": [
+      {
+        "seq": 101,
+        "run_id": "r_1",
+        "node_id": "n_7f3a",
+        "round": 5,
+        "step": 251,
+        "name": "train/loss",
+        "value": 2.5,
+        "t": 1766300101000
+      },
+      {
+        "seq": 102,
+        "run_id": "r_1",
+        "node_id": null,
+        "round": 5,
+        "step": 300,
+        "name": "eval/holdout_loss",
+        "value": 2.75,
+        "t": 1766300112500
+      }
+    ],
+    "next_seq": 103
+  }
+]

@@ -1,0 +1,257 @@
+[
+  {
+    "type": "node_updated",
+    "node": {
+      "id": "n_7f3a",
+      "name": "agent-1",
+      "labels": [
+        "docker",
+        "cpu"
+      ],
+      "state": "busy",
+      "hardware": {
+        "os": "linux",
+        "arch": "x86_64",
+        "hostname": "agent-1",
+        "cpus": 8,
+        "mem_total_bytes": 8589934592,
+        "gpus": [
+          {
+            "name": "RTX 3060",
+            "vendor": "nvidia",
+            "mem_bytes": 12884901888
+          },
+          {
+            "name": "iGPU",
+            "vendor": "intel",
+            "mem_bytes": null
+          }
+        ],
+        "container": true
+      },
+      "calibration": {
+        "cpu_gflops": 42.5,
+        "download_mbps": 940.25,
+        "latency_ms": 0.75,
+        "measured_at": 1766300000000
+      },
+      "agent_version": "0.1.0",
+      "enrolled_at": 1766300000000,
+      "last_seen": 1766300060000,
+      "system": {
+        "cpu_pct": 37.5,
+        "mem_used_bytes": 2147483648,
+        "mem_total_bytes": 8589934592,
+        "load1": 1.25,
+        "t": 1766300060000
+      },
+      "work": {
+        "run_id": "r_1",
+        "round": 3,
+        "work_id": "w_9"
+      }
+    }
+  },
+  {
+    "type": "node_removed",
+    "node_id": "n_2"
+  },
+  {
+    "type": "run_updated",
+    "run": {
+      "id": "r_1",
+      "name": "w2v toy",
+      "state": "running",
+      "created_at": 1766300000000,
+      "started_at": 1766300001000,
+      "finished_at": null,
+      "dataset_version": "v_0123456789abcdef",
+      "architecture": {
+        "schema": 1,
+        "name": "word2vec",
+        "task": "embedding_sgns",
+        "layers": [
+          {
+            "type": "embedding",
+            "dim": 64
+          }
+        ]
+      },
+      "architecture_id": "a_1",
+      "recipe": {
+        "seed": 42,
+        "rounds": 20,
+        "inner_steps": 50,
+        "global_batch": 256,
+        "inner_lr": 0.01,
+        "weight_decay": 0.0,
+        "schedule": {
+          "kind": "wsd",
+          "decay_fraction": 0.2
+        },
+        "warmup_rounds": 1,
+        "outer": {
+          "lr": 0.7,
+          "momentum": 0.9,
+          "nesterov": true
+        },
+        "sgns": {
+          "window": 5,
+          "negatives": 5,
+          "subsample_t": 0.0001
+        },
+        "contrastive": null,
+        "vocab": {
+          "min_count": 2,
+          "max_size": 20000
+        },
+        "eval_every_rounds": 1,
+        "round_timeout_secs": 120,
+        "min_nodes": 1,
+        "balance": "equal"
+      },
+      "members": [
+        {
+          "node_id": "n_7f3a",
+          "joined_round": 0,
+          "left_round": null,
+          "pending": null
+        },
+        {
+          "node_id": "n_2",
+          "joined_round": 2,
+          "left_round": null,
+          "pending": "leave"
+        },
+        {
+          "node_id": "n_3",
+          "joined_round": 4,
+          "left_round": null,
+          "pending": "join"
+        },
+        {
+          "node_id": "n_4",
+          "joined_round": 0,
+          "left_round": 3,
+          "pending": null
+        }
+      ],
+      "round": 5,
+      "parent": {
+        "run_id": "r_0",
+        "round": 8
+      },
+      "hypothesis": "Two nodes reach the same loss",
+      "champion": 4,
+      "best": {
+        "round": 4,
+        "holdout_loss": 2.5,
+        "neighbor_accuracy": 0.625,
+        "accuracy": null
+      },
+      "last_eval": {
+        "round": 5,
+        "holdout_loss": 2.5,
+        "neighbor_accuracy": 0.625,
+        "accuracy": null
+      },
+      "vocab_size": 812,
+      "params": 103936,
+      "error": null
+    }
+  },
+  {
+    "type": "round_completed",
+    "run_id": "r_1",
+    "round": {
+      "round": 5,
+      "started_at": 1766300100000,
+      "ended_at": 1766300112500,
+      "members": [
+        {
+          "node_id": "n_7f3a",
+          "outcome": "done",
+          "examples": 6400,
+          "steps": 50,
+          "batch": 128,
+          "final_loss": 2.25,
+          "duration_ms": 12000,
+          "upload_bytes": 208000,
+          "examples_per_sec": 533.5
+        },
+        {
+          "node_id": "n_2",
+          "outcome": "failed",
+          "examples": 0,
+          "steps": 0,
+          "batch": 128,
+          "final_loss": null,
+          "duration_ms": 300,
+          "upload_bytes": 0,
+          "examples_per_sec": 0.0
+        },
+        {
+          "node_id": "n_3",
+          "outcome": "timeout",
+          "examples": 1200,
+          "steps": 10,
+          "batch": 128,
+          "final_loss": 3.5,
+          "duration_ms": 120000,
+          "upload_bytes": 0,
+          "examples_per_sec": 10.0
+        },
+        {
+          "node_id": "n_4",
+          "outcome": "dropped",
+          "examples": 640,
+          "steps": 5,
+          "batch": 128,
+          "final_loss": 3.0,
+          "duration_ms": 5000,
+          "upload_bytes": 0,
+          "examples_per_sec": 128.0
+        }
+      ],
+      "train_loss": 2.25,
+      "eval": {
+        "round": 5,
+        "holdout_loss": 2.5,
+        "neighbor_accuracy": 0.625,
+        "accuracy": null
+      },
+      "outer_update_norm": 0.125,
+      "inner_lr": 0.01
+    }
+  },
+  {
+    "type": "metrics",
+    "points": [
+      {
+        "seq": 101,
+        "run_id": "r_1",
+        "node_id": "n_7f3a",
+        "round": 5,
+        "step": 251,
+        "name": "train/loss",
+        "value": 2.5,
+        "t": 1766300101000
+      },
+      {
+        "seq": 102,
+        "run_id": "r_1",
+        "node_id": null,
+        "round": 5,
+        "step": 300,
+        "name": "eval/holdout_loss",
+        "value": 2.75,
+        "t": 1766300112500
+      }
+    ]
+  },
+  {
+    "type": "enroll_code_used",
+    "code": "BCDF-****",
+    "node_id": "n_7f3a"
+  }
+]

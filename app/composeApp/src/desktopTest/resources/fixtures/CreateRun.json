@@ -1,0 +1,151 @@
+[
+  {
+    "name": "w2v",
+    "dataset_version": "v_0123456789abcdef",
+    "architecture": {
+      "type": "template",
+      "id": "word2vec"
+    },
+    "recipe": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.01,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": {
+        "window": 5,
+        "negatives": 5,
+        "subsample_t": 0.0001
+      },
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "nodes": {
+      "ids": [],
+      "auto": true,
+      "max": 4
+    },
+    "parent": null,
+    "hypothesis": "baseline"
+  },
+  {
+    "name": "fork",
+    "dataset_version": "v_fedcba9876543210",
+    "architecture": {
+      "type": "inline",
+      "spec": {
+        "schema": 1,
+        "name": "word2vec",
+        "task": "embedding_sgns",
+        "layers": [
+          {
+            "type": "embedding",
+            "dim": 64
+          }
+        ]
+      }
+    },
+    "recipe": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.01,
+      "schedule": {
+        "kind": "constant"
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "nodes": {
+      "ids": [
+        "n_7f3a",
+        "n_2"
+      ],
+      "auto": false,
+      "max": null
+    },
+    "parent": {
+      "run_id": "r_1",
+      "round": 4
+    },
+    "hypothesis": null
+  },
+  {
+    "name": "saved",
+    "dataset_version": "v_0123456789abcdef",
+    "architecture": {
+      "type": "saved",
+      "id": "a_1"
+    },
+    "recipe": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "cosine"
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 1.0,
+        "momentum": 0.0,
+        "nesterov": false
+      },
+      "sgns": null,
+      "contrastive": {
+        "temperature": 0.05
+      },
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "by_speed"
+    },
+    "nodes": {
+      "ids": [],
+      "auto": false,
+      "max": null
+    },
+    "parent": null,
+    "hypothesis": null
+  }
+]

@@ -1,0 +1,28 @@
+[
+  {
+    "name": "toy",
+    "kind": "text",
+    "source": {
+      "type": "synthetic",
+      "generator": "semantic_toy",
+      "records": 2000,
+      "seed": 42
+    }
+  },
+  {
+    "name": "pairs",
+    "kind": "pairs",
+    "source": {
+      "type": "jsonl",
+      "jsonl": "{\"a\":\"x\",\"b\":\"y\"}"
+    }
+  },
+  {
+    "name": "labels",
+    "kind": "labeled",
+    "source": {
+      "type": "text",
+      "text": "x"
+    }
+  }
+]

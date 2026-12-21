@@ -1,0 +1,19 @@
+[
+  {
+    "round": 4,
+    "created_at": 1766300100000,
+    "bytes": 415744,
+    "eval": {
+      "round": 4,
+      "holdout_loss": 2.5,
+      "neighbor_accuracy": 0.625,
+      "accuracy": null
+    }
+  },
+  {
+    "round": 5,
+    "created_at": 1766300112500,
+    "bytes": 415744,
+    "eval": null
+  }
+]
