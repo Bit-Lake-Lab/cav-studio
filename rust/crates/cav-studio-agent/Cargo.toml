@@ -23,6 +23,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "7"
 getrandom = "0.4"
+safetensors = "0.6"
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system", "gpu"] }

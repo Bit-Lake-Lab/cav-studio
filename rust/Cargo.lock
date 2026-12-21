@@ -314,6 +314,7 @@ dependencies = [
  "getrandom 0.4.4",
  "reqwest",
  "rustls",
+ "safetensors 0.6.2",
  "serde",
  "serde_json",
  "sysinfo",

@@ -95,6 +95,22 @@ impl SysProbe {
     }
 }
 
+/// The CPU's model name and the machine's memory, for the native engine's device.
+pub fn cpu_name_and_memory() -> (Option<String>, Option<u64>) {
+    let Ok(mut s) = System::new() else {
+        return (None, None);
+    };
+    s.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+    s.refresh_memory();
+    let name = s
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .filter(|b| !b.is_empty());
+    let (_, total) = SysProbe::memory(&s);
+    (name, (total > 0).then_some(total))
+}
+
 /// True inside Docker, Podman, Kubernetes or another container runtime.
 pub fn in_container() -> bool {
     if std::path::Path::new("/.dockerenv").exists()

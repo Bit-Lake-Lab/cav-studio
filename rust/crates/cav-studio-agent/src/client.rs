@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use cav_studio_proto::{
-    ApiError, Calibration, EnrollRequest, EnrollResponse, Heartbeat, HeartbeatResponse, Status,
-    WorkFailure, WorkLeaseResponse, WorkMetrics, WorkResultMeta, WorkUnit,
+    AgentEngines, ApiError, Calibration, EnrollRequest, EnrollResponse, Heartbeat,
+    HeartbeatResponse, Status, WorkFailure, WorkLeaseResponse, WorkMetrics, WorkResultMeta,
+    WorkUnit,
 };
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
@@ -170,6 +171,13 @@ impl Client {
         )
         .await
         .map(|_| ())
+    }
+
+    /// `POST /v1/agent/engines`: the engines changed.
+    pub async fn engines(&self, e: &AgentEngines) -> CallResult<()> {
+        self.send(self.req(reqwest::Method::POST, "/v1/agent/engines").json(e))
+            .await
+            .map(|_| ())
     }
 
     pub async fn calibration_blob(&self, bytes: u64) -> CallResult<Vec<u8>> {
