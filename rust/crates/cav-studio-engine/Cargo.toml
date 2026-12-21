@@ -1,5 +1,6 @@
 [package]
 name = "cav-studio-engine"
+description = "Native training engine of CavStudio: data, vocabulary, models, training, evaluation, inference"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,3 +8,12 @@ publish.workspace = true
 
 [dependencies]
 cav-studio-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+safetensors = "0.6"
+blake3 = "1"
+rand_chacha = "0.9"
+thiserror = "2"
+regex = "1"
