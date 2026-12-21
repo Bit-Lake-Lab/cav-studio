@@ -79,7 +79,7 @@ pub fn from_source(
 ) -> Result<DatasetContent> {
     check_fraction("holdout fraction", holdout_fraction, false)?;
     let mut content = match source {
-        DatasetSource::Text { text } => {
+        DatasetSource::Text { text, .. } => {
             if kind != DatasetKind::Text {
                 return Err(invalid(
                     "a plain-text source makes text datasets only; use JSONL for pairs or labeled records",
@@ -136,6 +136,9 @@ pub fn from_source(
                 return Err(invalid("a synthetic dataset needs 1 to 1,000,000 records"));
             }
             synth::semantic_toy(kind, *records, *seed)
+        }
+        DatasetSource::Files { .. } | DatasetSource::Path { .. } => {
+            return Err(invalid("file and path sources are not supported yet"));
         }
     };
     if content.records.is_empty() {
@@ -314,11 +317,15 @@ pub fn preview(content: &DatasetContent, limit: usize) -> DatasetPreview {
             .records
             .iter()
             .take(limit)
-            .map(|r| PreviewRecord {
+            .enumerate()
+            .map(|(i, r)| PreviewRecord {
+                index: i as u64,
                 record: r.value.clone(),
                 holdout: r.holdout,
             })
             .collect(),
+        next_cursor: None,
+        total: Some(content.records.len() as u64),
         categories: content
             .categories
             .iter()
@@ -477,6 +484,7 @@ mod tests {
     fn text_source(lines: &[&str]) -> DatasetSource {
         DatasetSource::Text {
             text: lines.join("\n"),
+            split: Default::default(),
         }
     }
 

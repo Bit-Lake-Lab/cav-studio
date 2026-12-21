@@ -134,6 +134,7 @@ mod tests {
     fn builds_by_frequency_and_round_trips() {
         let src = DatasetSource::Text {
             text: "b a b c\na b b\nd\nzzz zzz zzz zzz zzz".into(),
+            split: Default::default(),
         };
         let mut data = from_source(DatasetKind::Text, &src, 0.0, 0).unwrap();
         data.records[3].holdout = true; // its words must not count

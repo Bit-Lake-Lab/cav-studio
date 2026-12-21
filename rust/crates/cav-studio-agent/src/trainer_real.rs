@@ -26,6 +26,7 @@ pub fn kind_for(task: Task) -> DatasetKind {
         Task::EmbeddingSgns => DatasetKind::Text,
         Task::EmbeddingContrastive => DatasetKind::Pairs,
         Task::Classifier => DatasetKind::Labeled,
+        _ => DatasetKind::Text,
     }
 }
 

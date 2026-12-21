@@ -61,7 +61,7 @@ pub fn spec_errors(spec: &ArchitectureSpec) -> Vec<String> {
             e.push("the architecture has no layers".into());
             return e;
         }
-        Some(Layer::Embedding { dim }) => {
+        Some(Layer::Embedding { dim, .. }) => {
             if *dim == 0 || *dim > MAX_DIM {
                 e.push(format!("layer 0: Embedding dim must be 1 to {MAX_DIM}"));
             }
@@ -114,6 +114,9 @@ pub fn spec_errors(spec: &ArchitectureSpec) -> Vec<String> {
                         }
                     }
                     Layer::Activation { .. } | Layer::LayerNorm => {}
+                    other => e.push(format!(
+                        "layer {i}: {other:?} is not supported by this engine yet"
+                    )),
                 }
             }
             if spec.task == Task::Classifier
@@ -125,6 +128,7 @@ pub fn spec_errors(spec: &ArchitectureSpec) -> Vec<String> {
                 );
             }
         }
+        other => e.push(format!("{other:?} is not supported by this engine yet")),
     }
     e
 }
@@ -148,7 +152,7 @@ pub(crate) fn plan(
     let mut width = 0usize;
     for (i, layer) in spec.layers.iter().enumerate() {
         let planned = match layer {
-            Layer::Embedding { dim } => {
+            Layer::Embedding { dim, .. } => {
                 width = *dim as usize;
                 PlannedLayer {
                     kind: "embedding",
@@ -218,6 +222,7 @@ pub(crate) fn plan(
                 params: vec![],
                 out: width,
             },
+            _ => unreachable!("spec_errors rejects layers this engine cannot build"),
         };
         out.push(planned);
     }
@@ -280,6 +285,7 @@ pub fn recipe_errors(task: Task, recipe: &Recipe) -> Vec<String> {
             }
         }
         Task::Classifier => {}
+        _ => e.push(format!("{task:?} is not supported by this engine yet")),
     }
     e
 }
@@ -324,6 +330,10 @@ pub fn analyze(req: &AnalyzeRequest) -> Analysis {
                 flops_per_example: 0,
                 train_memory_bytes: 0,
                 warnings,
+                active_params: 0,
+                kv_cache_bytes_per_token: None,
+                suggested_tokens: None,
+                trainable_with: vec![],
             };
         }
     };
@@ -343,6 +353,8 @@ pub fn analyze(req: &AnalyzeRequest) -> Analysis {
         .enumerate()
         .map(|(i, l)| LayerAnalysis {
             index: i as u32,
+            path: i.to_string(),
+            depth: 0,
             kind: l.kind.to_string(),
             params: l
                 .params
@@ -382,6 +394,7 @@ pub fn analyze(req: &AnalyzeRequest) -> Analysis {
             let acts = ASSUMED_SEQ * dim + plan.iter().skip(1).map(|l| l.out as u64).sum::<u64>();
             (6 * touched * texts, acts * texts)
         }
+        _ => unreachable!("spec_errors rejects tasks this engine cannot train"),
     };
     let mut memory = 16 * params;
     if let Some(r) = &req.recipe {
@@ -394,6 +407,7 @@ pub fn analyze(req: &AnalyzeRequest) -> Analysis {
     if params > 200_000_000 {
         warnings.push(format!("{params} parameters is a lot for CPU training"));
     }
+    let errors_empty = errors.is_empty();
     Analysis {
         valid: errors.is_empty(),
         errors,
@@ -402,12 +416,20 @@ pub fn analyze(req: &AnalyzeRequest) -> Analysis {
         flops_per_example: flops,
         train_memory_bytes: memory,
         warnings,
+        active_params: params,
+        kv_cache_bytes_per_token: None,
+        suggested_tokens: None,
+        trainable_with: if errors_empty {
+            vec![cav_studio_proto::EngineKind::Native]
+        } else {
+            vec![]
+        },
     }
 }
 
 fn spec_warnings(spec: &ArchitectureSpec, vocab_size: u32) -> Vec<String> {
     let mut w = Vec::new();
-    if let Some(Layer::Embedding { dim }) = spec.layers.first() {
+    if let Some(Layer::Embedding { dim, .. }) = spec.layers.first() {
         if vocab_size >= 2 && *dim > vocab_size {
             w.push(format!(
                 "dim {dim} for a vocabulary of {vocab_size}: more dimensions than words rarely helps"
@@ -498,6 +520,7 @@ fn recipe_warnings(task: Task, r: &Recipe) -> Vec<String> {
             }
         }
         Task::Classifier => {}
+        _ => {}
     }
     w
 }
@@ -588,7 +611,10 @@ mod tests {
     fn warnings_and_recipe_checks() {
         let mut s = template("sentence-encoder");
         s.layers = vec![
-            Layer::Embedding { dim: 2048 },
+            Layer::Embedding {
+                dim: 2048,
+                scale_by_sqrt_dim: false,
+            },
             Layer::MeanPool,
             Layer::Linear { out: 8, bias: true },
             Layer::Linear {

@@ -158,6 +158,7 @@ fn enroll_locked(app: &App, code: &str, req: EnrollRequest) -> ApiResult<EnrollR
         last_seen: now,
         system: None,
         work: None,
+        engines: req.engines,
     };
     row.uses += 1;
     row.used_by.push(id.clone());

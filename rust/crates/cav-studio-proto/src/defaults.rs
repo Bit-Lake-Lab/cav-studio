@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Balance, ContrastiveParams, OuterOptimizer, Recipe, Schedule, SgnsParams, Task, VocabParams,
+    Balance, ContrastiveParams, EngineChoice, LmParams, OuterOptimizer, Precision, Recipe,
+    Schedule, SgnsParams, Task, TokenizerKind, TokenizerSpec, VocabParams,
 };
 
 pub fn recipe(task: Task) -> Recipe {
@@ -21,8 +22,8 @@ pub fn recipe(task: Task) -> Recipe {
         global_batch: 256,
         inner_lr: match task {
             Task::EmbeddingSgns => 0.01,
-            Task::EmbeddingContrastive => 0.003,
-            Task::Classifier => 0.003,
+            Task::CausalLm => 0.001,
+            _ => 0.003,
         },
         weight_decay: 0.0,
         schedule: Schedule::Wsd {
@@ -49,11 +50,38 @@ pub fn recipe(task: Task) -> Recipe {
         round_timeout_secs: 120,
         min_nodes: 1,
         balance: Balance::Equal,
+        tokenizer: if task == Task::CausalLm {
+            TokenizerSpec {
+                kind: TokenizerKind::ByteBpe,
+                vocab_size: 4096,
+            }
+        } else {
+            TokenizerSpec::default()
+        },
+        engine: EngineChoice::Auto,
+        precision: Precision::Fp32,
+        grad_clip: 1.0,
+        lm: (task == Task::CausalLm).then_some(LmParams { seq_len: 256 }),
+    }
+}
+
+/// Language models train on fewer, longer examples (windows of `seq_len` tokens).
+pub fn lm_recipe() -> Recipe {
+    Recipe {
+        rounds: 30,
+        inner_steps: 100,
+        global_batch: 32,
+        warmup_rounds: 2,
+        ..recipe(Task::CausalLm)
     }
 }
 
 pub fn presets(task: Task) -> BTreeMap<String, Recipe> {
-    let base = recipe(task);
+    let base = if task == Task::CausalLm {
+        lm_recipe()
+    } else {
+        recipe(task)
+    };
     let quick = Recipe {
         rounds: 8,
         inner_steps: 25,

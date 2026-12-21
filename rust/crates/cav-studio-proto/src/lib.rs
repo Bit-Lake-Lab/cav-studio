@@ -13,7 +13,7 @@ pub mod defaults;
 
 /// Version of this contract. The control answers it in `GET /v1/status`; an
 /// agent or app with another major refuses to talk.
-pub const API_VERSION: &str = "1.0";
+pub const API_VERSION: &str = "2.0";
 
 /// Default port of the control plane.
 pub const DEFAULT_PORT: u16 = 7700;
@@ -46,6 +46,19 @@ pub struct ApiError {
     pub message: String,
 }
 
+/// One page of a list. Every list endpoint answers a `Page` and takes
+/// `?limit=` (default 50, at most 500), `?cursor=` (the `next_cursor` of the
+/// previous page, opaque) and `?q=` (search), plus its own filters (API.md).
+/// Lists are never returned whole: they may hold billions of rows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    /// `None` on the last page.
+    pub next_cursor: Option<String>,
+    /// Total matching rows when the control can count them cheaply, else `None`.
+    pub total: Option<u64>,
+}
+
 // ───────────────────────────── nodes ─────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -67,11 +80,57 @@ pub struct Hardware {
     pub container: bool,
 }
 
+/// A training engine an agent can run.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineKind {
+    /// The Rust engine (candle, CPU). Every agent has it.
+    Native,
+    /// PyTorch in a worker process the agent drives (CUDA, ROCm, MPS or CPU).
+    Pytorch,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    Cpu,
+    /// NVIDIA through CUDA.
+    Cuda,
+    /// AMD through ROCm (PyTorch exposes it as `cuda`).
+    Rocm,
+    /// Apple GPU through Metal Performance Shaders.
+    Mps,
+    /// Intel GPU.
+    Xpu,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Device {
+    pub kind: DeviceKind,
+    /// `cuda:0`, `mps`, `cpu`…: what the engine is told to use.
+    pub id: String,
+    pub name: String,
+    pub mem_bytes: Option<u64>,
+    /// Measured dense matmul throughput in the engine's training precision.
+    pub tflops: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EngineInfo {
+    pub kind: EngineKind,
+    /// e.g. `candle 0.11.1`, `torch 2.15.0+cu128`.
+    pub version: String,
+    pub devices: Vec<Device>,
+}
+
 /// What the agent measured about itself when it joined (and on `recalibrate`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Calibration {
     /// Sustained f32 matrix-multiply throughput of the training engine.
     pub cpu_gflops: f64,
+    /// Best accelerator throughput (TFLOPS) among the engines' devices, if any.
+    #[serde(default)]
+    pub accelerator_tflops: Option<f64>,
     /// Download speed from the control, megabits per second.
     pub download_mbps: Option<f64>,
     /// Round trip to the control.
@@ -123,6 +182,9 @@ pub struct Node {
     pub last_seen: i64,
     pub system: Option<SystemSample>,
     pub work: Option<NodeWork>,
+    /// Engines the agent can run. `native` is always there.
+    #[serde(default)]
+    pub engines: Vec<EngineInfo>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -182,25 +244,103 @@ pub enum Task {
     EmbeddingContrastive,
     /// Text classification with cross-entropy. Data: labeled.
     Classifier,
+    /// Next-token prediction (a language model). Data: text (pretraining, every
+    /// token predicted) or pairs (fine-tuning: `a` is the prompt, `b` the answer,
+    /// only `b`'s tokens are predicted).
+    CausalLm,
+    /// Image classification. Design and analysis only for now (no image data yet).
+    ImageClassifier,
+    /// Diffusion image generation. Design and analysis only for now.
+    ImageDiffusion,
+    /// Speech recognition. Design and analysis only for now.
+    SpeechToText,
 }
 
+/// Activation of an `Activation` block.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Activation {
     Relu,
+    /// Exact GELU (erf), as PyTorch's default.
     Gelu,
     Tanh,
+    Silu,
+    Sigmoid,
 }
 
-/// One block of the visual editor. Layers run in order.
+/// Activation of an `Mlp` / `Moe` feed-forward.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MlpActivation {
+    /// `down(gelu(up(x)))`, exact GELU.
+    Gelu,
+    /// `down(relu(up(x)))`.
+    Relu,
+    /// `down(silu(up(x)))`.
+    Silu,
+    /// Gated: `down(silu(gate(x)) * up(x))` (Llama, Qwen, Mistral).
+    Swiglu,
+    /// Gated: `down(gelu_tanh(gate(x)) * up(x))` (Gemma).
+    Geglu,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NormKind {
+    /// `(x − mean) / sqrt(var + eps) · weight + bias`.
+    Layer,
+    /// `x / sqrt(mean(x²) + eps) · weight`.
+    Rms,
+}
+
+/// Rotary positions (non-interleaved halves, as Hugging Face's Llama).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Rope {
+    pub theta: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RnnCell {
+    Lstm,
+    Gru,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PoolKind {
+    Max,
+    Avg,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Norm2dKind {
+    Batch,
+    Group,
+}
+
+/// One block of the visual editor. Layers run in order; `Residual` and
+/// `Repeat` hold layers of their own (the editor draws them as groups).
+///
+/// Tensor names and the exact math of every block are in
+/// `docs/ARCHITECTURE.md` § "Tensor names and math": the native engine and
+/// the PyTorch worker implement the same thing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Layer {
-    /// Token embedding table `vocab × dim`. Always first.
+    /// Token embedding table `vocab × dim`. Always first for token inputs.
     Embedding {
         dim: u32,
+        /// Multiply the embeddings by √dim (Gemma).
+        #[serde(default)]
+        scale_by_sqrt_dim: bool,
     },
-    /// Mean over the tokens of a sequence: `[n, dim] → [dim]`.
+    /// Learned absolute positions `max_len × dim`, added to the stream (GPT-2).
+    PositionalEmbedding {
+        max_len: u32,
+    },
+    /// Mean over the tokens (or positions) of a sequence: `[n, dim] → [dim]`.
     MeanPool,
     /// `out = 0` in the last layer of a classifier means "number of labels".
     Linear {
@@ -211,32 +351,196 @@ pub enum Layer {
     Activation {
         function: Activation,
     },
+    /// Same as `Norm { kind: layer }` (kept from schema 1).
     LayerNorm,
+    Norm {
+        kind: NormKind,
+        #[serde(default = "eps")]
+        eps: f32,
+    },
     /// Active only while training.
     Dropout {
         p: f32,
     },
     L2Normalize,
+    /// Multi-head self-attention over the sequence, `[n, dim] → [n, dim]`.
+    Attention {
+        heads: u32,
+        /// Key/value heads (grouped-query attention); `= heads` for MHA, 1 for MQA.
+        kv_heads: u32,
+        /// Defaults to `dim / heads`.
+        #[serde(default)]
+        head_dim: Option<u32>,
+        /// Causal mask (decoders). `false` for encoders.
+        #[serde(default = "yes")]
+        causal: bool,
+        /// Rotary positions; `None` with a `PositionalEmbedding` or none at all.
+        #[serde(default)]
+        rope: Option<Rope>,
+        /// RMS norm of each query and key head before attention (Qwen 3, OLMo 2).
+        #[serde(default)]
+        qk_norm: bool,
+        #[serde(default)]
+        bias: bool,
+        /// Sliding-window attention: each token sees the last `window` tokens.
+        #[serde(default)]
+        window: Option<u32>,
+    },
+    /// Position-wise feed-forward, `[n, dim] → [n, dim]`.
+    Mlp {
+        hidden: u32,
+        activation: MlpActivation,
+        #[serde(default)]
+        bias: bool,
+    },
+    /// Mixture of experts: a router picks `top_k` of `experts` feed-forwards per
+    /// token (softmax, then the top-k weights renormalized to sum 1);
+    /// `shared_experts` run for every token (DeepSeek style).
+    Moe {
+        experts: u32,
+        top_k: u32,
+        hidden: u32,
+        activation: MlpActivation,
+        #[serde(default)]
+        shared_experts: u32,
+    },
+    /// A recurrent layer over the sequence, `[n, in] → [n, hidden]`
+    /// (unidirectional, so it is causal), PyTorch's equations and gate order.
+    Recurrent {
+        cell: RnnCell,
+        hidden: u32,
+    },
+    /// Mamba (selective state space) mixer, `[n, dim] → [n, dim]`.
+    Ssm {
+        /// State size N (16 in Mamba).
+        state: u32,
+        /// Depthwise causal convolution width (4).
+        conv: u32,
+        /// Inner width = `expand × dim` (2).
+        expand: u32,
+    },
+    /// `x + f(x)` where `f` is `layers` in order (pre-norm blocks put a `Norm` first).
+    Residual {
+        layers: Vec<Layer>,
+    },
+    /// `layers`, `count` times, each repetition with its own weights.
+    Repeat {
+        count: u32,
+        layers: Vec<Layer>,
+    },
+    /// Logits over the vocabulary. Last layer of a `causal_lm`.
+    LmHead {
+        /// Reuse `embedding.weight` (no tensor of its own).
+        #[serde(default)]
+        tie_embeddings: bool,
+    },
+    // — vision and audio (analysis and design; training comes with image/audio data) —
+    /// Image → patch tokens `[(H/patch)·(W/patch), dim]` (ViT, DiT).
+    PatchEmbed {
+        patch: u32,
+        dim: u32,
+    },
+    Conv2d {
+        out: u32,
+        kernel: u32,
+        #[serde(default = "one_u32")]
+        stride: u32,
+        /// `None` = "same" padding (`kernel / 2`).
+        #[serde(default)]
+        padding: Option<u32>,
+        #[serde(default = "yes")]
+        bias: bool,
+    },
+    Conv1d {
+        out: u32,
+        kernel: u32,
+        #[serde(default = "one_u32")]
+        stride: u32,
+        #[serde(default)]
+        padding: Option<u32>,
+        #[serde(default = "yes")]
+        bias: bool,
+    },
+    Norm2d {
+        kind: Norm2dKind,
+        /// Group count for `group`.
+        #[serde(default)]
+        groups: Option<u32>,
+    },
+    Pool2d {
+        kind: PoolKind,
+        kernel: u32,
+        #[serde(default)]
+        stride: Option<u32>,
+    },
+    /// Mean over all spatial positions: `[C, H, W] → [C]`.
+    GlobalPool,
+    Flatten,
+    Upsample {
+        factor: u32,
+    },
+    /// A whole U-Net (encoder–decoder with skip connections), as one block:
+    /// `levels` resolutions from `channels` doubling per level,
+    /// `blocks_per_level` residual conv blocks each, attention at the levels listed.
+    UNet {
+        channels: u32,
+        levels: u32,
+        blocks_per_level: u32,
+        #[serde(default)]
+        attention_levels: Vec<u32>,
+    },
 }
 
 fn yes() -> bool {
     true
 }
 
-/// An architecture as the editor draws it and the engine builds it.
+fn one_u32() -> u32 {
+    1
+}
+
+fn eps() -> f32 {
+    1e-5
+}
+
+/// What goes into the first layer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum InputSpec {
+    /// Token ids; `max_len` bounds positions (attention, positional embeddings).
+    Tokens { max_len: u32 },
+    Image {
+        channels: u32,
+        height: u32,
+        width: u32,
+    },
+    /// Log-mel spectrogram.
+    Audio { mels: u32, frames: u32 },
+}
+
+/// An architecture as the editor draws it and the engines build it.
 ///
-/// Rules (checked by `POST /v1/architectures/analyze` and by the engine):
-/// - `embedding_sgns`: exactly `[Embedding]`; the context table is implicit
-///   and has the same shape.
-/// - `embedding_contrastive`: `Embedding, MeanPool`, then any of
-///   `Linear | Activation | LayerNorm | Dropout`, optionally ending in `L2Normalize`.
-/// - `classifier`: `Embedding, MeanPool`, then hidden blocks, ending in `Linear`.
+/// Rules (checked by `POST /v1/architectures/analyze` and by the engines):
+/// - `embedding_sgns`: exactly `[Embedding]`; the context table is implicit.
+/// - `embedding_contrastive`: `Embedding`, optional token mixers
+///   (`PositionalEmbedding`, `Residual`, `Repeat`, `Attention` non-causal, `Mlp`,
+///   `Norm`, `Recurrent`, `Dropout`), `MeanPool`, then `Linear | Activation | Norm | LayerNorm | Dropout`,
+///   optionally ending in `L2Normalize`.
+/// - `classifier`: like the encoder above, ending in `Linear`.
+/// - `causal_lm`: `Embedding`, optional `PositionalEmbedding`, any of
+///   `Residual | Repeat | Norm | LayerNorm | Attention (causal) | Mlp | Moe |
+///   Ssm | Recurrent | Linear | Activation | Dropout`, ending in `LmHead`
+///   (tied only when the width there is the embedding's `dim`).
+/// - The layers of a `Residual` must give back the width they get.
+/// - `image_*`, `speech_to_text`: need an `Image` / `Audio` input; analysis only.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ArchitectureSpec {
-    /// Always 1 for now.
+    /// 1 (flat blocks) or 2 (nested blocks, inputs, transformer layers).
     pub schema: u32,
     pub name: String,
     pub task: Task,
+    #[serde(default)]
+    pub input: Option<InputSpec>,
     pub layers: Vec<Layer>,
 }
 
@@ -248,6 +552,9 @@ pub struct Architecture {
     pub created_at: i64,
     /// `template:<id>`, `user`, `import`, or `fork:<architecture id>`.
     pub source: String,
+    /// Total parameters at the vocabulary of the analysis (`params_vocab`).
+    #[serde(default)]
+    pub params: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -257,13 +564,43 @@ pub struct CreateArchitecture {
     pub source: Option<String>,
 }
 
+/// Families of the template catalog (a filter of `GET /v1/templates`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateFamily {
+    Embedding,
+    Classifier,
+    /// Dense decoder language models (GPT, Llama, Qwen, Mistral, Gemma…).
+    Llm,
+    /// Mixture-of-experts language models.
+    Moe,
+    /// State-space and hybrid language models (Mamba, Jamba-style).
+    Ssm,
+    /// Bidirectional encoders (BERT-style).
+    Encoder,
+    Vision,
+    Audio,
+    Diffusion,
+}
+
+/// A ready-made architecture with its recipes. Titles and descriptions come in
+/// the language of the request's `Accept-Language` (`es` or `en`, default `en`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Template {
     pub id: String,
     pub title: String,
     pub description: String,
+    pub family: TemplateFamily,
+    /// Short facts for chips and search: `rope`, `gqa`, `swiglu`, `tied`, `≈15M`…
+    pub tags: Vec<String>,
+    /// Parameters at the template's reference vocabulary (`reference_vocab`).
+    pub params: u64,
+    pub reference_vocab: u32,
+    /// Engines that can train it today; empty = design and analysis only.
+    pub trainable_with: Vec<EngineKind>,
     pub spec: ArchitectureSpec,
-    pub dataset_kind: DatasetKind,
+    /// The data it trains on; `None` for design-only templates.
+    pub dataset_kind: Option<DatasetKind>,
     /// The recipe presets that fit this template: `quick`, `balanced`, `quality`.
     pub presets: BTreeMap<String, Recipe>,
 }
@@ -280,6 +617,13 @@ pub struct AnalyzeRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LayerAnalysis {
     pub index: u32,
+    /// Position in the tree, e.g. `2`, `2.r0.1` (layer 2, repetition 0, inner layer 1).
+    #[serde(default)]
+    pub path: String,
+    /// Nesting depth (0 = top level). Repetitions after the first are summarized
+    /// in their `Repeat` row, not listed one by one.
+    #[serde(default)]
+    pub depth: u32,
     pub kind: String,
     pub params: u64,
     /// Human-readable output shape per example, e.g. `[seq, 64]`, `[64]`.
@@ -292,12 +636,25 @@ pub struct Analysis {
     /// Reasons the spec cannot be built. Empty when `valid`.
     pub errors: Vec<String>,
     pub params: u64,
+    /// Parameters a token actually uses (differs from `params` with experts).
+    #[serde(default)]
+    pub active_params: u64,
     pub layers: Vec<LayerAnalysis>,
-    /// Forward + backward ≈ 6 × params touched per example.
+    /// Forward + backward ≈ 6 × active params per example (per token for
+    /// `causal_lm`), plus attention's `12 · layers · seq · dim` term.
     pub flops_per_example: u64,
-    /// Weights + gradients + AdamW moments (16 B/param in f32 + 2 moments), plus
+    /// Weights + gradients + AdamW moments (16 B/param in f32), plus
     /// activations of one batch when `recipe` is given.
     pub train_memory_bytes: u64,
+    /// `causal_lm`: KV cache per token at inference, f16.
+    #[serde(default)]
+    pub kv_cache_bytes_per_token: Option<u64>,
+    /// `causal_lm`: compute-optimal training tokens (≈ 20 × params, Chinchilla).
+    #[serde(default)]
+    pub suggested_tokens: Option<u64>,
+    /// Engines that can train this spec; empty = design and analysis only.
+    #[serde(default)]
+    pub trainable_with: Vec<EngineKind>,
     /// Advice that does not prevent training ("dim 2048 for a vocabulary of 500").
     pub warnings: Vec<String>,
 }
@@ -315,11 +672,48 @@ pub enum DatasetKind {
     Labeled,
 }
 
+/// How plain text becomes records.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSplit {
+    /// One record per non-empty line.
+    #[default]
+    Lines,
+    /// One record per block separated by blank lines (prose, LLM pretraining).
+    Paragraphs,
+    /// One record per file.
+    Document,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SourceFile {
+    pub name: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DatasetSource {
-    /// One record per non-empty line (text datasets).
-    Text { text: String },
+    /// Text split into records by `split` (text datasets).
+    Text {
+        text: String,
+        #[serde(default)]
+        split: TextSplit,
+    },
+    /// Several text files (`.txt`, `.md`), each split by `split`; `.jsonl`
+    /// files are read as records of the kind.
+    Files {
+        files: Vec<SourceFile>,
+        #[serde(default)]
+        split: TextSplit,
+    },
+    /// A file or a directory (recursively: `.txt`, `.md`, `.jsonl`) on the
+    /// control's machine. For a local control: no upload, any size.
+    Path {
+        path: String,
+        #[serde(default)]
+        split: TextSplit,
+    },
     /// One JSON record per line, in the shape of the kind.
     Jsonl { jsonl: String },
     /// A built-in generator. `semantic_toy` writes sentences whose words come
@@ -401,7 +795,10 @@ pub struct Dataset {
     pub name: String,
     pub kind: DatasetKind,
     pub created_at: i64,
-    pub versions: Vec<DatasetVersion>,
+    /// Versions are listed by `GET /v1/datasets/{id}/versions` (paged).
+    pub version_count: u32,
+    pub latest: Option<DatasetVersion>,
+    pub first: Option<DatasetVersion>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -421,14 +818,19 @@ pub struct CreateVersion {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DatasetPreview {
     pub version: VersionId,
-    /// First records, each marked with its split.
+    /// One page of records (`?split=all|train|holdout&q=&cursor=&limit=`),
+    /// each marked with its split and its index in the version.
     pub records: Vec<PreviewRecord>,
+    pub next_cursor: Option<String>,
+    /// Records matching the filter, when cheap to count.
+    pub total: Option<u64>,
     /// Up to 50 word → group pairs when the version has categories.
     pub categories: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PreviewRecord {
+    pub index: u64,
     pub record: serde_json::Value,
     pub holdout: bool,
 }
@@ -475,6 +877,67 @@ pub struct VocabParams {
     pub max_size: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenizerKind {
+    /// Lowercased words (`vocab.min_count`, `vocab.max_size`). Embeddings and classifiers.
+    #[default]
+    Word,
+    /// Characters seen at least `vocab.min_count` times.
+    Char,
+    /// Byte-level BPE trained on the training split up to `vocab_size`
+    /// (256 byte tokens + merges + specials). Language models.
+    ByteBpe,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TokenizerSpec {
+    pub kind: TokenizerKind,
+    /// Target size for `byte_bpe`; ignored by the others.
+    pub vocab_size: u32,
+}
+
+impl Default for TokenizerSpec {
+    fn default() -> Self {
+        TokenizerSpec {
+            kind: TokenizerKind::Word,
+            vocab_size: 4096,
+        }
+    }
+}
+
+/// Which engine trains. `auto`: per member, PyTorch when it has a GPU
+/// (CUDA/ROCm/MPS) and the task is supported there, else native. Members of
+/// one run may use different engines: they share tensor names and math.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineChoice {
+    #[default]
+    Auto,
+    Native,
+    Pytorch,
+}
+
+/// Training precision of the PyTorch engine (native always computes f32).
+/// Weights travel and are averaged in f32 whatever the precision.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Precision {
+    #[default]
+    Fp32,
+    /// bf16 autocast (CUDA with bf16, MPS); falls back to fp32 elsewhere.
+    Bf16,
+    /// fp16 autocast with loss scaling (CUDA).
+    Fp16,
+}
+
+/// Language-model training.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LmParams {
+    /// Tokens per training window (an example is one window).
+    pub seq_len: u32,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Balance {
@@ -510,6 +973,22 @@ pub struct Recipe {
     /// The run waits for this many members before a round starts.
     pub min_nodes: u32,
     pub balance: Balance,
+    #[serde(default)]
+    pub tokenizer: TokenizerSpec,
+    #[serde(default)]
+    pub engine: EngineChoice,
+    #[serde(default)]
+    pub precision: Precision,
+    /// Global gradient-norm clip of the inner optimizer; 0 disables it.
+    #[serde(default = "one")]
+    pub grad_clip: f64,
+    /// Required for `causal_lm`.
+    #[serde(default)]
+    pub lm: Option<LmParams>,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 // ───────────────────────────── runs ─────────────────────────────
@@ -587,6 +1066,9 @@ pub struct EvalReport {
     pub neighbor_accuracy: Option<f64>,
     /// Classifiers: held-out accuracy.
     pub accuracy: Option<f64>,
+    /// Language models: exp(held-out loss per token).
+    #[serde(default)]
+    pub perplexity: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -644,6 +1126,18 @@ pub struct RoundMember {
     pub duration_ms: u64,
     pub upload_bytes: u64,
     pub examples_per_sec: f64,
+    #[serde(default = "native")]
+    pub engine: EngineKind,
+    /// The device id the engine used (`cpu`, `cuda:0`, `mps`).
+    #[serde(default)]
+    pub device: Option<String>,
+    /// Language models: tokens per second.
+    #[serde(default)]
+    pub tokens_per_sec: Option<f64>,
+}
+
+fn native() -> EngineKind {
+    EngineKind::Native
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -678,7 +1172,9 @@ pub struct Promote {
 ///
 /// Names: `train/loss`, `train/lr`, `train/examples_per_sec` (per node, per
 /// step); `round/train_loss`, `round/duration_ms`, `eval/holdout_loss`,
-/// `eval/neighbor_accuracy`, `eval/accuracy` (run-wide, per round);
+/// `eval/neighbor_accuracy`, `eval/accuracy`, `eval/perplexity`,
+/// `round/outer_update_norm` (run-wide, per round); `train/tokens_per_sec`
+/// (per node, language models);
 /// `sys/cpu_pct`, `sys/mem_used_bytes` (per node, while it works on the run).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MetricPoint {
@@ -700,6 +1196,55 @@ pub struct MetricsPage {
     pub next_seq: u64,
 }
 
+/// One point of a series as charts draw it. When the series was downsampled,
+/// a point stands for a bucket of steps: `value` is its mean, `min`/`max` its
+/// extremes (charts draw the band), `step` its last step.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeriesPoint {
+    pub step: u64,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// `GET /v1/runs/{id}/series?names=a,b&node=<id>|all|run&max_points=&from_step=&to_step=`:
+/// at most `max_points` points per series, whatever the run's length.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Series {
+    pub name: String,
+    pub node_id: Option<NodeId>,
+    pub points: Vec<SeriesPoint>,
+    /// Raw points in the range.
+    pub total_points: u64,
+    pub downsampled: bool,
+    /// Highest metric `seq` included: append SSE points newer than it.
+    pub last_seq: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeriesSet {
+    pub series: Vec<Series>,
+}
+
+/// A line of the activity feed (`GET /v1/activity`, paged, newest first).
+/// The app writes the sentence from `kind` and the fields, in its language.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActivityItem {
+    pub seq: u64,
+    pub t: i64,
+    /// `node_enrolled`, `node_state`, `node_revoked`, `run_created`,
+    /// `run_state`, `round_completed`, `member_joined`, `member_left`,
+    /// `promoted`, `dataset_created`, `version_created`.
+    pub kind: String,
+    pub run_id: Option<RunId>,
+    pub node_id: Option<NodeId>,
+    /// Display names at the time, so the feed reads without lookups.
+    pub run_name: Option<String>,
+    pub node_name: Option<String>,
+    /// Kind-specific values (`round`, `state`, `duration_ms`, `holdout_loss`…).
+    pub data: serde_json::Value,
+}
+
 // ───────────────────────────── inference ─────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -716,6 +1261,18 @@ pub enum InferOp {
     },
     /// Classifier: label probabilities of a text.
     Classify { text: String },
+    /// Language model: continue `prompt` (sampling with `temperature` and
+    /// `top_k`; temperature 0 = greedy).
+    Generate {
+        prompt: String,
+        max_tokens: u32,
+        temperature: f64,
+        top_k: u32,
+        #[serde(default)]
+        seed: u64,
+    },
+    /// Language model: perplexity of a text.
+    Perplexity { text: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -743,10 +1300,33 @@ pub struct Point2 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum InferResponse {
-    Neighbors { round: u32, items: Vec<Scored> },
-    Similarity { round: u32, score: f64 },
-    Project { round: u32, points: Vec<Point2> },
-    Classify { round: u32, labels: Vec<Scored> },
+    Neighbors {
+        round: u32,
+        items: Vec<Scored>,
+    },
+    Similarity {
+        round: u32,
+        score: f64,
+    },
+    Project {
+        round: u32,
+        points: Vec<Point2>,
+    },
+    Classify {
+        round: u32,
+        labels: Vec<Scored>,
+    },
+    Generate {
+        round: u32,
+        text: String,
+        tokens: u32,
+        tokens_per_sec: f64,
+    },
+    Perplexity {
+        round: u32,
+        value: f64,
+        tokens: u32,
+    },
 }
 
 // ───────────────────────────── events ─────────────────────────────
@@ -754,6 +1334,7 @@ pub enum InferResponse {
 /// Server-sent events of `GET /v1/events`: the SSE `event:` is the `type`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // a wire type, built once per event
 pub enum Event {
     NodeUpdated {
         node: Node,
@@ -776,6 +1357,10 @@ pub enum Event {
         code: String,
         node_id: NodeId,
     },
+    /// A new line of the activity feed.
+    Activity {
+        item: ActivityItem,
+    },
 }
 
 // ─────────────────────────── agent protocol ───────────────────────────
@@ -790,6 +1375,15 @@ pub struct EnrollRequest {
     /// Labels given at join (`--labels`), added to the code's labels.
     #[serde(default)]
     pub labels: Vec<String>,
+    #[serde(default)]
+    pub engines: Vec<EngineInfo>,
+}
+
+/// `POST /v1/agent/engines`: the engines changed (e.g. after `setup-torch`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AgentEngines {
+    pub engines: Vec<EngineInfo>,
+    pub calibration: Option<Calibration>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -862,6 +1456,12 @@ pub struct WorkUnit {
     pub global_step_base: u64,
     /// Number of labels (classifier) — fixed by the control at run start.
     pub num_labels: Option<u32>,
+    /// The engine this member trains with for this unit.
+    #[serde(default = "native")]
+    pub engine: EngineKind,
+    /// Device id for the engine (`cuda:0`, `mps`, `cpu`).
+    #[serde(default)]
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -895,6 +1495,13 @@ pub struct WorkResultMeta {
     pub steps: u32,
     pub final_loss: f64,
     pub duration_ms: u64,
+    #[serde(default = "native")]
+    pub engine: EngineKind,
+    #[serde(default)]
+    pub device: Option<String>,
+    /// Language models: tokens trained on (`examples × seq_len`).
+    #[serde(default)]
+    pub tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -912,8 +1519,12 @@ mod tests {
             schema: 1,
             name: "enc".into(),
             task: Task::EmbeddingContrastive,
+            input: None,
             layers: vec![
-                Layer::Embedding { dim: 64 },
+                Layer::Embedding {
+                    dim: 64,
+                    scale_by_sqrt_dim: false,
+                },
                 Layer::MeanPool,
                 Layer::Linear {
                     out: 64,
@@ -931,6 +1542,115 @@ mod tests {
         assert_eq!(json["layers"][3]["function"], "gelu");
         let back: ArchitectureSpec = serde_json::from_value(json).unwrap();
         assert_eq!(back, spec);
+    }
+
+    #[test]
+    fn a_schema_1_spec_still_parses() {
+        let spec: ArchitectureSpec = serde_json::from_str(
+            r#"{"schema":1,"name":"w","task":"embedding_sgns","layers":[{"type":"embedding","dim":32}]}"#,
+        )
+        .unwrap();
+        assert_eq!(spec.input, None);
+        assert_eq!(
+            spec.layers[0],
+            Layer::Embedding {
+                dim: 32,
+                scale_by_sqrt_dim: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_decoder_round_trips() {
+        let spec = ArchitectureSpec {
+            schema: 2,
+            name: "tiny llama".into(),
+            task: Task::CausalLm,
+            input: Some(InputSpec::Tokens { max_len: 256 }),
+            layers: vec![
+                Layer::Embedding {
+                    dim: 128,
+                    scale_by_sqrt_dim: false,
+                },
+                Layer::Repeat {
+                    count: 4,
+                    layers: vec![
+                        Layer::Residual {
+                            layers: vec![
+                                Layer::Norm {
+                                    kind: NormKind::Rms,
+                                    eps: 1e-5,
+                                },
+                                Layer::Attention {
+                                    heads: 4,
+                                    kv_heads: 2,
+                                    head_dim: None,
+                                    causal: true,
+                                    rope: Some(Rope { theta: 10000.0 }),
+                                    qk_norm: false,
+                                    bias: false,
+                                    window: None,
+                                },
+                            ],
+                        },
+                        Layer::Residual {
+                            layers: vec![
+                                Layer::Norm {
+                                    kind: NormKind::Rms,
+                                    eps: 1e-5,
+                                },
+                                Layer::Mlp {
+                                    hidden: 384,
+                                    activation: MlpActivation::Swiglu,
+                                    bias: false,
+                                },
+                            ],
+                        },
+                    ],
+                },
+                Layer::Norm {
+                    kind: NormKind::Rms,
+                    eps: 1e-5,
+                },
+                Layer::LmHead {
+                    tie_embeddings: true,
+                },
+            ],
+        };
+        let json = serde_json::to_value(&spec).unwrap();
+        assert_eq!(json["input"]["type"], "tokens");
+        assert_eq!(json["layers"][1]["type"], "repeat");
+        assert_eq!(
+            json["layers"][1]["layers"][0]["layers"][1]["type"],
+            "attention"
+        );
+        let back: ArchitectureSpec = serde_json::from_value(json).unwrap();
+        assert_eq!(back, spec);
+    }
+
+    #[test]
+    fn an_old_recipe_gets_the_new_defaults() {
+        let mut v = serde_json::to_value(defaults::recipe(Task::Classifier)).unwrap();
+        for k in ["tokenizer", "engine", "precision", "grad_clip", "lm"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        let r: Recipe = serde_json::from_value(v).unwrap();
+        assert_eq!(r.engine, EngineChoice::Auto);
+        assert_eq!(r.tokenizer.kind, TokenizerKind::Word);
+        assert_eq!(r.grad_clip, 1.0);
+        assert!(r.lm.is_none());
+    }
+
+    #[test]
+    fn pages_serialize_flat() {
+        let p = Page {
+            items: vec![1, 2],
+            next_cursor: Some("c".into()),
+            total: None,
+        };
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["items"][1], 2);
+        assert_eq!(v["next_cursor"], "c");
     }
 
     #[test]

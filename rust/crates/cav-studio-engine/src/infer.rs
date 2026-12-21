@@ -156,6 +156,9 @@ pub fn infer(
             });
             Ok(InferResponse::Classify { round, labels })
         }
+        _ => Err(invalid(
+            "this operation is not supported by this engine yet",
+        )),
     }
 }
 

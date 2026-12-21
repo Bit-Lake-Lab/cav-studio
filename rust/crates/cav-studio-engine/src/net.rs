@@ -111,6 +111,11 @@ impl Net {
                 }
                 Layer::Dropout { p } => Op::Dropout(*p),
                 Layer::L2Normalize => Op::L2,
+                other => {
+                    return Err(invalid(format!(
+                        "the {other:?} layer is not supported by this engine yet"
+                    )));
+                }
             });
         }
         Ok(Net { ops })
@@ -148,6 +153,8 @@ impl Net {
                         Activation::Relu => h.relu()?,
                         Activation::Gelu => h.gelu_erf()?,
                         Activation::Tanh => h.tanh()?,
+                        Activation::Silu => h.silu()?,
+                        Activation::Sigmoid => candle_nn::ops::sigmoid(&h)?,
                     }
                 }
                 Op::LayerNorm(g, b) => {

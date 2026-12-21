@@ -39,7 +39,7 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
             },
         )
         .await;
-    assert!(ds.versions[0].has_categories);
+    assert!(ds.first.as_ref().unwrap().has_categories);
     let templates: Vec<Template> = h.get("/v1/templates").await;
     let w2v = templates
         .iter()
@@ -55,7 +55,7 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
             "/v1/runs",
             CreateRun {
                 name: "w2v".into(),
-                dataset_version: ds.versions[0].id.clone(),
+                dataset_version: ds.first.as_ref().unwrap().id.clone(),
                 architecture: ArchitectureRef::Template {
                     id: "word2vec".into(),
                 },
@@ -143,7 +143,8 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
     let preview: DatasetPreview = h
         .get(&format!(
             "/v1/datasets/{}/versions/{}/preview",
-            ds.id, ds.versions[0].id
+            ds.id,
+            ds.first.as_ref().unwrap().id
         ))
         .await;
     let word = preview.categories.keys().next().unwrap().clone();

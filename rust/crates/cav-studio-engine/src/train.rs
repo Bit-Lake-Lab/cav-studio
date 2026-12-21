@@ -405,6 +405,12 @@ impl TaskData {
                     y,
                 }
             }
+            _ => {
+                return Err(invalid(format!(
+                    "{:?} is not supported by this engine yet",
+                    job.spec.task
+                )));
+            }
         })
     }
 
