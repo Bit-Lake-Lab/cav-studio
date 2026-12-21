@@ -183,6 +183,14 @@ pub(crate) fn checked_plan(
     let plan =
         plan(spec, vocab.len(), num_labels_of(spec, weights)).map_err(|e| invalid(e.join("; ")))?;
     weights.check_plan(&plan)?;
+    if let Some(out) = num_labels_of(spec, weights)
+        && (out as usize) < vocab.labels.len()
+    {
+        return Err(invalid(format!(
+            "the classifier has {out} outputs but the vocabulary has {} labels",
+            vocab.labels.len()
+        )));
+    }
     Ok(plan)
 }
 

@@ -150,10 +150,18 @@ fn abort_and_refusals() {
     let cw = model::init(&other.spec, &other.vocab, None, 1).unwrap();
     assert!(train::run_inner(&job(&s, 2, 1), &cw, None, &mut |_| true).is_err());
 
+    // A classifier with fewer outputs than the run's labels.
+    let few = setup(Task::Classifier, 200);
+    let fw = model::init(&few.spec, &few.vocab, Some(2), 1).unwrap();
+    let err = train::run_inner(&job(&few, 2, 1), &fw, None, &mut |_| true)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("labels"), "{err}");
+
     // A classifier on text data.
     let mut wrong = setup(Task::Classifier, 200);
     wrong.data = s.data.clone();
-    let ww = model::init(&wrong.spec, &wrong.vocab, Some(3), 1).unwrap();
+    let ww = model::init(&wrong.spec, &wrong.vocab, None, 1).unwrap();
     let err = train::run_inner(&job(&wrong, 2, 1), &ww, None, &mut |_| true)
         .err()
         .unwrap();
