@@ -27,6 +27,11 @@ use crate::util::{now_ms, write_atomic};
 pub const CALIBRATION_BYTES: u64 = 4 << 20;
 /// Step points kept while the control is unreachable.
 const MAX_BUFFERED_POINTS: usize = 20_000;
+/// Claim pace when idle (API.md: every 2 s).
+const IDLE_CLAIM_POLL: Duration = Duration::from_secs(2);
+/// Claim pace for a short window after finishing a unit.
+const FAST_CLAIM_POLL: Duration = Duration::from_millis(200);
+const FAST_CLAIM_WINDOW: Duration = Duration::from_secs(10);
 /// Dataset versions kept in the cache.
 const KEEP_DATASETS: usize = 8;
 
@@ -474,6 +479,9 @@ impl Agent {
     async fn work_loop(self) {
         let mut backoff = Backoff::new(Duration::from_secs(30));
         let mut unreachable = false;
+        // Right after a unit the next round usually starts within moments:
+        // poll fast for a while, then at the idle pace.
+        let mut fast_until: Option<Instant> = None;
         while self.stopped().is_none() {
             if self.inner.draining.load(Ordering::SeqCst) {
                 if !self.nap(Duration::from_secs(2)).await {
@@ -486,11 +494,16 @@ impl Agent {
                     backoff.reset();
                     unreachable = false;
                     self.execute(unit).await;
+                    fast_until = Some(Instant::now() + FAST_CLAIM_WINDOW);
                 }
                 Ok(None) => {
                     backoff.reset();
                     unreachable = false;
-                    if !self.nap(Duration::from_secs(2)).await {
+                    let pace = match fast_until {
+                        Some(t) if Instant::now() < t => FAST_CLAIM_POLL,
+                        _ => IDLE_CLAIM_POLL,
+                    };
+                    if !self.nap(pace).await {
                         break;
                     }
                 }

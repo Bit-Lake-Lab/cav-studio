@@ -12,7 +12,7 @@
 #   7. tears everything down, also on failure.
 #
 # Needs: Docker, cargo, curl, jq, python3. Env: CAV_STUDIO_E2E_PORT (7700),
-# CAV_STUDIO_E2E_RECORDS (20000), CAV_STUDIO_E2E_ROUNDS (12),
+# CAV_STUDIO_E2E_RECORDS (20000), CAV_STUDIO_E2E_ROUNDS (24),
 # CAV_STUDIO_E2E_KEEP=1 to keep the temp dir.
 
 set -euo pipefail
@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${CAV_STUDIO_E2E_PORT:-7700}"
 RECORDS="${CAV_STUDIO_E2E_RECORDS:-20000}"
-ROUNDS="${CAV_STUDIO_E2E_ROUNDS:-12}"
+ROUNDS="${CAV_STUDIO_E2E_ROUNDS:-24}"
 PROJECT="cav-studio-e2e"
 COMPOSE=(docker compose -p "$PROJECT" -f "$ROOT/docker/compose.yml")
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cav-studio-e2e.XXXXXX")"
@@ -71,7 +71,7 @@ wait_for() { # wait_for DESCRIPTION TIMEOUT_SECS COMMAND...
     local start=$SECONDS
     until "$@"; do
         if [ $((SECONDS - start)) -ge "$timeout" ]; then fail "timed out waiting for $what"; fi
-        sleep 1
+        sleep 0.2
     done
 }
 

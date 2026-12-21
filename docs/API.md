@@ -85,7 +85,8 @@ the dataset version and the recipe.
 | `PUT /v1/agent/work/{id}/result` | safetensors body, header `X-Cav-Result: <WorkResultMeta JSON>` | 204, or 409 when the round closed / lease lost / member removed |
 | `POST /v1/agent/work/{id}/fail` | `WorkFailure` | 204 |
 
-Agents poll `claim` every 2 s when idle and send a heartbeat every
+Agents poll `claim` every 2 s when idle (every 200 ms for 10 s after
+finishing a unit, when the next round usually starts) and send a heartbeat every
 `heartbeat_secs` (default 5). A lease is `lease_secs` (default 30) and is
 renewed by every metrics post or lease call. A unit not claimed within
 `lease_secs` of its round's start times out like a lost lease. Every
