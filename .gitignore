@@ -1,0 +1,15 @@
+.claude/
+.DS_Store
+# Rust
+rust/target/
+# Gradle / IntelliJ
+.gradle/
+build/
+.idea/
+*.iml
+local.properties
+.kotlin/
+# Local data
+/data/
+/out/
+docker/.env

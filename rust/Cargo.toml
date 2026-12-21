@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/cav-studio-proto",
+    "crates/cav-studio-engine",
+    "crates/cav-studio-control",
+    "crates/cav-studio-agent",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-Proprietary"
+publish = false
+repository = "https://github.com/orelvis15/cav-studio"
+
+[workspace.dependencies]
+cav-studio-proto = { path = "crates/cav-studio-proto" }
+cav-studio-engine = { path = "crates/cav-studio-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
