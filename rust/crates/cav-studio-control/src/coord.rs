@@ -282,6 +282,18 @@ fn advance_run(app: &App, g: &mut Inner, id: &str, now: i64, closes: &mut Vec<Cl
     }
 }
 
+/// A finished run has no boundary left: joins that never happened are
+/// forgotten and pending leaves end the membership after the last round.
+fn settle_pending(run: &mut Run) {
+    run.members.retain(|m| m.pending != Some(Pending::Join));
+    let end = run.round + 1;
+    for m in run.members.iter_mut() {
+        if m.pending.take() == Some(Pending::Leave) {
+            m.left_round = Some(end);
+        }
+    }
+}
+
 /// Applies pending membership changes and starts the next round when
 /// enough members are available.
 fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
@@ -291,6 +303,7 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
     if r > rt.run.recipe.rounds {
         rt.run.state = RunState::Completed;
         rt.run.finished_at.get_or_insert(now);
+        settle_pending(&mut rt.run);
         g.save_run(id);
         g.emit_run(&app.events, id);
         return;
@@ -526,6 +539,7 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
     if r >= rt.run.recipe.rounds && rt.run.state == RunState::Running {
         rt.run.state = RunState::Completed;
         rt.run.finished_at = Some(now);
+        settle_pending(&mut rt.run);
         tracing::info!(run = id, "run completed");
     }
     rt.phase = Phase::Idle;
@@ -991,7 +1005,11 @@ pub fn change_members(app: &App, id: &str, change: MembershipChange) -> ApiResul
         return Err(ApiErr::conflict("the run is finished"));
     }
     let queued = rt.run.state == RunState::Queued;
-    let next = rt.run.round + 1;
+    // The first round a node added now takes part in: the next one to start.
+    let next = match rt.phase {
+        Phase::Idle => rt.run.round + 1,
+        Phase::Round(_) | Phase::Closing(_) => rt.run.round + 2,
+    };
     for n in &change.add {
         if let Some(m) = rt.member_mut(n) {
             if m.pending == Some(Pending::Leave) {

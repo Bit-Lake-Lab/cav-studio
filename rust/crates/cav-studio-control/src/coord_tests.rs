@@ -406,4 +406,27 @@ async fn a_removed_member_is_dropped_and_leaves_at_the_boundary() {
     let mb = run2.members.iter().find(|m| m.node_id == b).unwrap();
     assert_eq!(mb.left_round, Some(2));
     assert_eq!(mb.pending, None);
+    // Added back while round 2 is open: a new stint from round 3.
+    let changed = change_members(
+        f.app(),
+        &run.id,
+        MembershipChange {
+            add: vec![b.clone()],
+            remove: vec![],
+        },
+    )
+    .unwrap();
+    let stints: Vec<_> = changed.members.iter().filter(|m| m.node_id == b).collect();
+    assert_eq!(stints.len(), 2);
+    assert_eq!(stints[1].joined_round, 3);
+    assert_eq!(stints[1].pending, Some(Pending::Join));
+    // The run ends after round 2: the join that never happened is dropped.
+    f.upload(&a, &units2[0].1, &[0.5; 16], 10).await.unwrap();
+    let done = f
+        .wait("completed", || {
+            Some(f.get(&run.id)).filter(|r| r.state == RunState::Completed)
+        })
+        .await;
+    assert_eq!(done.members.iter().filter(|m| m.node_id == b).count(), 1);
+    assert!(done.members.iter().all(|m| m.pending.is_none()));
 }
