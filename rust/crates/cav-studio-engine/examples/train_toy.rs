@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Task::Classifier => ("bow-classifier", DatasetKind::Labeled),
         other => panic!("{other:?} has no toy setup"),
     };
-    let spec = templates::all()
+    let spec = templates::all(cav_studio_engine::Lang::En)
         .into_iter()
         .find(|t| t.id == template_id)
         .unwrap()
@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match args.get(2) {
         Some(r) if r.parse::<u32>().is_ok() => recipe.rounds = r.parse()?,
         Some(preset) => {
-            let t = templates::all()
+            let t = templates::all(cav_studio_engine::Lang::En)
                 .into_iter()
                 .find(|t| t.id == template_id)
                 .unwrap();
@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let records: u32 = args.get(3).map(|s| s.parse()).transpose()?.unwrap_or(3000);
     let data = synth::semantic_toy(kind, records, 7);
     let st = data::stats(&data);
-    let vocab = Vocab::build(&data, &recipe.vocab);
+    let vocab = cav_studio_engine::Tokenizer::from_vocab(Vocab::build(&data, &recipe.vocab));
     println!(
         "{template_id}: {} records ({} held out), {} tokens, vocabulary {}, {} shard(s), batch {} × {} steps × {} rounds",
         st.records,

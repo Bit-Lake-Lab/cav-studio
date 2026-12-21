@@ -153,6 +153,10 @@ impl Sampler {
         })
     }
 
+    pub(crate) fn corpus(&self) -> &Corpus {
+        &self.corpus
+    }
+
     fn kept(&self, r: &mut Rng, word: u32, subsample: bool) -> bool {
         !subsample || rnd::unit(r) < self.keep.get(word as usize).copied().unwrap_or(1.0)
     }

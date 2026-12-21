@@ -1,14 +1,17 @@
 //! The inner steps of one member in one round (DiLoCo's inner loop).
 //!
 //! What an *example* is: SGNS, one (center, context) pair with its
-//! negatives; contrastive, one pair of texts; classifier, one labeled text.
-//! `examples = steps × batch`.
+//! negatives; contrastive, one pair of texts; classifier, one labeled text;
+//! language model, one window of `seq_len` predicted tokens (one prompt and
+//! answer for pairs). `examples = steps × batch`.
 //!
 //! The optimizer is AdamW (β = 0.9 / 0.999, ε = 1e-8, decoupled weight
-//! decay applied to matrices only, not to biases nor LayerNorm). Its moments
-//! and step count are the [`InnerState`] the agent keeps between rounds.
+//! decay applied to matrices only, not to biases nor norms) after clipping
+//! the global gradient norm at `recipe.grad_clip` (0 = off), as PyTorch's
+//! `clip_grad_norm_`. Its moments and step count are the [`InnerState`] the
+//! agent keeps between rounds.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
 use candle_core::Tensor;
@@ -17,11 +20,11 @@ use cav_studio_proto::{ArchitectureSpec, DatasetKind, Recipe, Shard, StepPoint, 
 use crate::analyze::{recipe_errors, sgns_params, temperature};
 use crate::data::{DatasetContent, Record, text_of};
 use crate::model::{CONTEXT, EMBEDDING, Weights, checked_plan};
-use crate::net::{self, Net};
+use crate::net::{self, Fwd, Net};
 use crate::rnd::{self, Rng};
 use crate::sgns::{Corpus, NegTable, Sampler};
 use crate::tensors::{self, TensorMap};
-use crate::vocab::Vocab;
+use crate::tokenizer::Tokenizer;
 use crate::{Error, Result, invalid};
 
 /// The sampler seed of shard `shard` in round `round` of a run whose recipe
@@ -35,7 +38,8 @@ pub fn work_seed(recipe_seed: u64, round: u32, shard: u32) -> u64 {
 pub struct InnerJob<'a> {
     pub spec: &'a ArchitectureSpec,
     pub recipe: &'a Recipe,
-    pub vocab: &'a Vocab,
+    /// The run's tokenizer.
+    pub vocab: &'a Tokenizer,
     pub data: &'a DatasetContent,
     /// The training records `i` (in order, held-out ones skipped) with
     /// `i % count == index` are this member's.
@@ -138,6 +142,8 @@ pub struct InnerOutcome {
     /// Mean loss of the last tenth of the steps (at least the last step).
     pub final_loss: f64,
     pub state: InnerState,
+    /// Language models: tokens trained on (`examples × seq_len`).
+    pub tokens: Option<u64>,
 }
 
 /// Runs the inner steps from `global`. `on_step` gets each step's point;
@@ -150,22 +156,9 @@ pub fn run_inner(
     on_step: &mut dyn FnMut(StepPoint) -> bool,
 ) -> Result<InnerOutcome> {
     let spec = job.spec;
-    checked_plan(spec, job.vocab, global)?;
-    let errors = recipe_errors(spec.task, job.recipe);
-    if !errors.is_empty() {
-        return Err(invalid(errors.join("; ")));
-    }
+    let shard = check_job(job, global)?;
     if !(job.lr.is_finite() && job.lr >= 0.0) {
         return Err(invalid("the inner learning rate must be ≥ 0"));
-    }
-    if job.batch == 0 {
-        return Err(invalid("batch must be at least 1"));
-    }
-    if job.shard.count == 0 || job.shard.index >= job.shard.count {
-        return Err(invalid(format!(
-            "bad shard {}/{}",
-            job.shard.index, job.shard.count
-        )));
     }
     let mut state = InnerState::fitted(state, global);
     if job.steps == 0 {
@@ -175,26 +168,12 @@ pub fn run_inner(
             steps: 0,
             final_loss: 0.0,
             state,
+            tokens: lm_tokens(job, 0),
         });
-    }
-    let shard: Vec<&Record> = job
-        .data
-        .records
-        .iter()
-        .filter(|r| !r.holdout)
-        .enumerate()
-        .filter(|(i, _)| *i as u32 % job.shard.count == job.shard.index)
-        .map(|(_, r)| r)
-        .collect();
-    if shard.is_empty() {
-        return Err(invalid(format!(
-            "shard {}/{} has no training records",
-            job.shard.index, job.shard.count
-        )));
     }
 
     let vars = net::variables(global)?;
-    let tensors: std::collections::BTreeMap<String, Tensor> = vars
+    let tensors: BTreeMap<String, Tensor> = vars
         .iter()
         .map(|(n, v)| (n.clone(), v.as_tensor().clone()))
         .collect();
@@ -202,31 +181,48 @@ pub fn run_inner(
     let mut sample_rng = rnd::rng(job.seed, "inner/sample");
     let mut dropout_rng = rnd::rng(job.seed, "inner/dropout");
     let batch = job.batch as usize;
-    let lookup = job.vocab.lookup();
-    let mut task = TaskData::new(job, &shard, &lookup)?;
+    let mut task = TaskData::new(job, &shard)?;
     let mut losses = Vec::with_capacity(job.steps as usize);
     let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
+    let clip = job.recipe.grad_clip;
 
     for step in 1..=job.steps {
         let t0 = Instant::now();
-        let loss = task.loss(spec, &tensors, batch, &mut sample_rng, &mut dropout_rng)?;
+        let (objective, loss) =
+            task.loss(spec, &tensors, batch, &mut sample_rng, &mut dropout_rng)?;
         let value = net::scalar(&loss)?;
         if !value.is_finite() {
             return Err(invalid(format!(
                 "the loss diverged (not finite) at step {step}; lower the learning rate"
             )));
         }
-        let grads = loss.backward()?;
+        let grads = objective.backward()?;
+        let mut gs = Vec::with_capacity(vars.len());
+        for (name, var) in &vars {
+            gs.push(match grads.get(var.as_tensor()) {
+                Some(g) => g.flatten_all()?.to_vec1::<f32>()?,
+                None => vec![0.0; master[name].1.len()],
+            });
+        }
+        if clip > 0.0 {
+            let norm = gs
+                .iter()
+                .flatten()
+                .map(|&x| f64::from(x) * f64::from(x))
+                .sum::<f64>()
+                .sqrt();
+            let scale = clip / (norm + 1e-6);
+            if scale < 1.0 {
+                let scale = scale as f32;
+                gs.iter_mut().flatten().for_each(|x| *x *= scale);
+            }
+        }
         state.step += 1;
         let t = state.step as i32;
         let bc1 = 1.0 - b1.powi(t);
         let bc2 = 1.0 - b2.powi(t);
-        for (name, var) in &vars {
+        for ((name, var), g) in vars.iter().zip(&gs) {
             let (shape, theta) = master.get_mut(name).expect("same names");
-            let g: Vec<f32> = match grads.get(var.as_tensor()) {
-                Some(g) => g.flatten_all()?.to_vec1()?,
-                None => vec![0.0; theta.len()],
-            };
             let m = &mut state.m.get_mut(name).expect("fitted state").1;
             let v = &mut state.v.get_mut(name).expect("fitted state").1;
             let decay = if shape.len() >= 2 {
@@ -234,7 +230,7 @@ pub fn run_inner(
             } else {
                 1.0
             };
-            adamw(theta, &g, m, v, job.lr, decay, bc1, bc2, b1, b2, eps);
+            adamw(theta, g, m, v, job.lr, decay, bc1, bc2, b1, b2, eps);
             var.set(&Tensor::from_slice(
                 theta,
                 shape.as_slice(),
@@ -262,7 +258,170 @@ pub fn run_inner(
         steps: job.steps,
         final_loss,
         state,
+        tokens: lm_tokens(job, job.steps),
     })
+}
+
+fn lm_tokens(job: &InnerJob, steps: u32) -> Option<u64> {
+    crate::analyze::seq_len(job.recipe)
+        .filter(|_| job.spec.task == Task::CausalLm)
+        .map(|s| u64::from(steps) * u64::from(job.batch) * s as u64)
+}
+
+/// Checks the job and returns the member's training records.
+fn check_job<'a>(job: &'a InnerJob, weights: &Weights) -> Result<Vec<&'a Record>> {
+    let spec = job.spec;
+    checked_plan(spec, job.vocab, weights)?;
+    let errors = recipe_errors(spec.task, job.recipe);
+    if !errors.is_empty() {
+        return Err(invalid(errors.join("; ")));
+    }
+    if spec.task == Task::CausalLm {
+        let s = crate::analyze::seq_len(job.recipe).expect("checked by recipe_errors");
+        if let Some(m) = net::max_positions(spec)
+            && s > m
+        {
+            return Err(invalid(format!(
+                "lm.seq_len {s} is longer than the {m} positions the model takes"
+            )));
+        }
+    }
+    if job.batch == 0 {
+        return Err(invalid("batch must be at least 1"));
+    }
+    if job.shard.count == 0 || job.shard.index >= job.shard.count {
+        return Err(invalid(format!(
+            "bad shard {}/{}",
+            job.shard.index, job.shard.count
+        )));
+    }
+    let shard = shard_records(job.data, &job.shard);
+    if shard.is_empty() {
+        return Err(invalid(format!(
+            "shard {}/{} has no training records",
+            job.shard.index, job.shard.count
+        )));
+    }
+    Ok(shard)
+}
+
+/// The training records `i` (in order, held-out ones skipped) with
+/// `i % count == index`.
+pub(crate) fn shard_records<'a>(data: &'a DatasetContent, shard: &Shard) -> Vec<&'a Record> {
+    data.records
+        .iter()
+        .filter(|r| !r.holdout)
+        .enumerate()
+        .filter(|(i, _)| *i as u32 % shard.count == shard.index)
+        .map(|(_, r)| r)
+        .collect()
+}
+
+/// Mean task loss of the first `batch` examples in the canonical order
+/// (docs/ARCHITECTURE.md § Data for language models), no dropout, no
+/// training: the parity check with the PyTorch worker. SGNS takes the first
+/// `batch` pairs of every center with every word of its full window,
+/// sentence by sentence, and as negatives of pair `j` the ids
+/// `1 + (j·k + n) mod (V − 1)` for `n < k`.
+pub fn first_batch_loss(job: &InnerJob, weights: &Weights) -> Result<f64> {
+    let shard = check_job(job, weights)?;
+    let t = net::constants(weights)?;
+    let task = TaskData::new(job, &shard)?;
+    let batch = job.batch as usize;
+    let loss = match &task {
+        TaskData::Sgns {
+            sampler, negatives, ..
+        } => {
+            let window = sgns_params(job.recipe).window as usize;
+            let (centers, contexts) = sampler.corpus().all_pairs(window, batch);
+            let k = *negatives;
+            let v = job.vocab.len();
+            let negs: Vec<u32> = (0..centers.len() * k)
+                .map(|i| 1 + (i % (v - 1).max(1)) as u32)
+                .collect();
+            let sum =
+                net::sgns_loss_sum(&t[EMBEDDING], &t[CONTEXT], &centers, &contexts, &negs, k)?;
+            sum.affine(1.0 / centers.len().max(1) as f64, 0.0)?
+        }
+        TaskData::Contrastive {
+            a, b, temperature, ..
+        } => {
+            let n = batch.min(a.len());
+            let model = Net::new(job.spec, &t)?;
+            let max = net::max_tokens(job.spec);
+            let ba: Vec<&[u32]> = a[..n].iter().map(Vec::as_slice).collect();
+            let bb: Vec<&[u32]> = b[..n].iter().map(Vec::as_slice).collect();
+            let za = model.encode(&net::token_batch(&ba, max)?, None)?;
+            let zb = model.encode(&net::token_batch(&bb, max)?, None)?;
+            net::info_nce(&za, &zb, *temperature)?
+        }
+        TaskData::Classifier { x, y, .. } => {
+            let n = batch.min(x.len());
+            let model = Net::new(job.spec, &t)?;
+            let bx: Vec<&[u32]> = x[..n].iter().map(Vec::as_slice).collect();
+            let logits = model.encode(&net::token_batch(&bx, net::max_tokens(job.spec))?, None)?;
+            net::cross_entropy(&logits, &y[..n])?
+        }
+        TaskData::Lm { data, seq, pad } => {
+            let rows: Vec<(Vec<u32>, usize)> = match data {
+                LmData::Text { stream } => (0..batch)
+                    .map(|i| i * seq)
+                    .take_while(|&s| s + 1 < stream.len())
+                    .map(|s| (stream[s..(s + seq + 1).min(stream.len())].to_vec(), 0))
+                    .collect(),
+                LmData::Pairs { rows, .. } => rows.iter().take(batch).cloned().collect(),
+            };
+            let model = Net::new(job.spec, &t)?;
+            lm_loss(&model, &rows, *pad, &mut Fwd::new(None))?.0
+        }
+    };
+    net::scalar(&loss)
+}
+
+/// Mean cross-entropy of a batch of language-model rows `(tokens,
+/// first_target)`: the inputs are `tokens[..n−1]`, the targets
+/// `tokens[1..]`, and only targets at index ≥ `first_target` count. Returns
+/// the loss and the number of predicted tokens.
+pub(crate) fn lm_loss(
+    model: &Net,
+    rows: &[(Vec<u32>, usize)],
+    pad: u32,
+    f: &mut Fwd,
+) -> Result<(Tensor, usize)> {
+    let b = rows.len();
+    let l = rows
+        .iter()
+        .map(|(t, _)| t.len().saturating_sub(1))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let mut ids = vec![pad; b * l];
+    let mut targets = vec![0u32; b * l];
+    let mut weights = vec![0f32; b * l];
+    let mut lens = Vec::with_capacity(b);
+    let mut count = 0usize;
+    for (i, (t, first)) in rows.iter().enumerate() {
+        let n = t.len().saturating_sub(1);
+        lens.push(n);
+        if n == 0 {
+            continue;
+        }
+        ids[i * l..i * l + n].copy_from_slice(&t[..n]);
+        targets[i * l..i * l + n].copy_from_slice(&t[1..=n]);
+        for w in &mut weights[i * l + (*first).min(n)..i * l + n] {
+            *w = 1.0;
+            count += 1;
+        }
+    }
+    if count > 0 {
+        let inv = 1.0 / count as f32;
+        weights.iter_mut().for_each(|w| *w *= inv);
+    }
+    let batch = net::lm_batch(ids, b, l, lens)?;
+    let logits = model.forward(&batch, f)?;
+    let v = logits.dim(2)?;
+    let loss = net::weighted_nll(&logits.reshape((b * l, v))?, &targets, &weights)?;
+    Ok((loss, count))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -334,35 +493,72 @@ enum TaskData {
         b: Vec<Vec<u32>>,
         epochs: Epochs,
         temperature: f64,
+        max: usize,
     },
     Classifier {
         x: Vec<Vec<u32>>,
         y: Vec<u32>,
         epochs: Epochs,
+        max: usize,
+    },
+    Lm {
+        data: LmData,
+        seq: usize,
+        pad: u32,
     },
 }
 
+enum LmData {
+    /// The shard's documents, each followed by `eos`.
+    Text { stream: Vec<u32> },
+    /// `a + eos + b + eos` cut to `seq_len + 1`, and the first target of
+    /// the answer.
+    Pairs {
+        rows: Vec<(Vec<u32>, usize)>,
+        epochs: Epochs,
+    },
+}
+
+/// The language-model token stream of `records`: each text then `eos`.
+pub(crate) fn lm_stream<'a>(
+    tok: &Tokenizer,
+    records: impl Iterator<Item = &'a Record>,
+) -> Vec<u32> {
+    let eos = tok.eos_id();
+    let mut stream = Vec::new();
+    for rec in records {
+        stream.extend(tok.encode(&text_of(&rec.value)));
+        stream.push(eos);
+    }
+    stream
+}
+
+/// A prompt/answer record as a language-model row.
+pub(crate) fn lm_pair(tok: &Tokenizer, rec: &Record, seq: usize) -> (Vec<u32>, usize) {
+    let field = |k: &str| rec.value.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let eos = tok.eos_id();
+    let mut t = tok.encode(field("a"));
+    t.push(eos);
+    let first = t.len() - 1;
+    t.extend(tok.encode(field("b")));
+    t.push(eos);
+    t.truncate(seq + 1);
+    (t, first)
+}
+
 impl TaskData {
-    fn new(job: &InnerJob, shard: &[&Record], lookup: &HashMap<&str, u32>) -> Result<TaskData> {
-        let vocab = job.vocab;
+    fn new(job: &InnerJob, shard: &[&Record]) -> Result<TaskData> {
+        let tok = job.vocab;
         let mut r = rnd::rng(job.seed, "inner/epochs");
+        let max = net::max_tokens(job.spec);
         Ok(match job.spec.task {
             Task::EmbeddingSgns => {
                 let p = sgns_params(job.recipe);
-                let corpus = Corpus::new(
-                    shard
-                        .iter()
-                        .map(|rec| vocab.encode(lookup, &text_of(&rec.value))),
-                );
+                let corpus = Corpus::new(shard.iter().map(|rec| tok.encode(&text_of(&rec.value))));
                 TaskData::Sgns {
-                    sampler: Box::new(Sampler::new(
-                        corpus,
-                        &vocab.counts,
-                        p.window,
-                        p.subsample_t,
-                    )?),
+                    sampler: Box::new(Sampler::new(corpus, tok.counts(), p.window, p.subsample_t)?),
                     negatives: p.negatives as usize,
-                    neg: NegTable::new(&vocab.counts)?,
+                    neg: NegTable::new(tok.counts())?,
                 }
             }
             Task::EmbeddingContrastive => {
@@ -371,16 +567,14 @@ impl TaskData {
                     return Err(invalid("in-batch InfoNCE needs a batch of at least 2"));
                 }
                 let field = |rec: &Record, k: &str| {
-                    vocab.encode(
-                        lookup,
-                        rec.value.get(k).and_then(|v| v.as_str()).unwrap_or(""),
-                    )
+                    tok.encode(rec.value.get(k).and_then(|v| v.as_str()).unwrap_or(""))
                 };
                 TaskData::Contrastive {
                     a: shard.iter().map(|rec| field(rec, "a")).collect(),
                     b: shard.iter().map(|rec| field(rec, "b")).collect(),
                     epochs: Epochs::new(shard.len(), &mut r),
                     temperature: temperature(job.recipe),
+                    max,
                 }
             }
             Task::Classifier => {
@@ -393,36 +587,62 @@ impl TaskData {
                         .get("label")
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
-                    let idx = vocab.label_index(label).ok_or_else(|| {
+                    let idx = tok.label_index(label).ok_or_else(|| {
                         invalid(format!("label {label:?} is not in the run's labels"))
                     })?;
-                    x.push(vocab.encode(lookup, &text_of(&rec.value)));
+                    x.push(tok.encode(&text_of(&rec.value)));
                     y.push(idx as u32);
                 }
                 TaskData::Classifier {
                     epochs: Epochs::new(x.len(), &mut r),
                     x,
                     y,
+                    max,
                 }
             }
-            _ => {
+            Task::CausalLm => {
+                let seq = crate::analyze::seq_len(job.recipe).expect("checked by recipe_errors");
+                let data = if job.data.kind == DatasetKind::Pairs {
+                    let rows: Vec<_> = shard.iter().map(|rec| lm_pair(tok, rec, seq)).collect();
+                    LmData::Pairs {
+                        epochs: Epochs::new(rows.len(), &mut r),
+                        rows,
+                    }
+                } else {
+                    let stream = lm_stream(tok, shard.iter().copied());
+                    if stream.len() < 2 {
+                        return Err(invalid(
+                            "the shard has no text to learn from: a language model needs at least one token",
+                        ));
+                    }
+                    LmData::Text { stream }
+                };
+                TaskData::Lm {
+                    data,
+                    seq,
+                    pad: tok.pad_id(),
+                }
+            }
+            other => {
                 return Err(invalid(format!(
-                    "{:?} is not supported by this engine yet",
-                    job.spec.task
+                    "{} models are for design and analysis only: CavStudio cannot train them yet",
+                    crate::plan::task_name(other)
                 )));
             }
         })
     }
 
+    /// The objective to differentiate (the task loss plus the MoE
+    /// load-balancing loss) and the task loss to report.
     fn loss(
         &mut self,
         spec: &ArchitectureSpec,
-        t: &std::collections::BTreeMap<String, Tensor>,
+        t: &BTreeMap<String, Tensor>,
         batch: usize,
         r: &mut Rng,
         dropout: &mut Rng,
-    ) -> Result<Tensor> {
-        match self {
+    ) -> Result<(Tensor, Tensor)> {
+        let task = match self {
             TaskData::Sgns {
                 sampler,
                 negatives,
@@ -446,31 +666,57 @@ impl TaskData {
                     &negs,
                     *negatives,
                 )?;
-                Ok(sum.affine(1.0 / batch as f64, 0.0)?)
+                sum.affine(1.0 / batch as f64, 0.0)?
             }
             TaskData::Contrastive {
                 a,
                 b,
                 epochs,
                 temperature,
+                max,
             } => {
                 let idx: Vec<usize> = (0..batch).map(|_| epochs.next(r)).collect();
                 let model = Net::new(spec, t)?;
                 let ba: Vec<&[u32]> = idx.iter().map(|&i| a[i].as_slice()).collect();
                 let bb: Vec<&[u32]> = idx.iter().map(|&i| b[i].as_slice()).collect();
-                let za = model.encode(&net::token_batch(&ba)?, Some(dropout))?;
-                let zb = model.encode(&net::token_batch(&bb)?, Some(dropout))?;
-                net::info_nce(&za, &zb, *temperature)
+                let za = model.encode(&net::token_batch(&ba, *max)?, Some(dropout))?;
+                let zb = model.encode(&net::token_batch(&bb, *max)?, Some(dropout))?;
+                net::info_nce(&za, &zb, *temperature)?
             }
-            TaskData::Classifier { x, y, epochs } => {
+            TaskData::Classifier { x, y, epochs, max } => {
                 let idx: Vec<usize> = (0..batch).map(|_| epochs.next(r)).collect();
                 let model = Net::new(spec, t)?;
                 let bx: Vec<&[u32]> = idx.iter().map(|&i| x[i].as_slice()).collect();
                 let by: Vec<u32> = idx.iter().map(|&i| y[i]).collect();
-                let logits = model.encode(&net::token_batch(&bx)?, Some(dropout))?;
-                net::cross_entropy(&logits, &by)
+                let logits = model.encode(&net::token_batch(&bx, *max)?, Some(dropout))?;
+                net::cross_entropy(&logits, &by)?
             }
-        }
+            TaskData::Lm { data, seq, pad } => {
+                let rows: Vec<(Vec<u32>, usize)> = match data {
+                    LmData::Text { stream } => {
+                        let win = (*seq + 1).min(stream.len());
+                        (0..batch)
+                            .map(|_| {
+                                let s = rnd::below(r, stream.len() - win + 1);
+                                (stream[s..s + win].to_vec(), 0)
+                            })
+                            .collect()
+                    }
+                    LmData::Pairs { rows, epochs } => {
+                        (0..batch).map(|_| rows[epochs.next(r)].clone()).collect()
+                    }
+                };
+                let model = Net::new(spec, t)?;
+                let mut f = Fwd::new(Some(dropout));
+                f.want_aux = true;
+                let (loss, _) = lm_loss(&model, &rows, *pad, &mut f)?;
+                return Ok(match f.aux {
+                    Some(aux) => ((&loss + aux)?, loss),
+                    None => (loss.clone(), loss),
+                });
+            }
+        };
+        Ok((task.clone(), task))
     }
 }
 

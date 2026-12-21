@@ -250,7 +250,8 @@ pub mod tokenizer {
     /// The run's tokenizer ("vocabulary"): `Word` (the v1 `Vocab`), `Char` or `ByteBpe`.
     pub enum Tokenizer { .. }
     impl Tokenizer {
-        pub fn build(&DatasetContent, &TokenizerSpec, &VocabParams) -> Result<Tokenizer>;
+        pub fn build(&DatasetContent, &TokenizerSpec, &VocabParams, Task) -> Result<Tokenizer>;
+        pub fn from_vocab(Vocab) -> Tokenizer;            // a v1 vocabulary as is
         pub fn to_json(&self) -> Vec<u8>; pub fn from_json(&[u8]) -> Result<Tokenizer>;
         pub fn id(&self) -> String;                       // BLAKE3 hex of to_json
         pub fn len(&self) -> usize; pub fn pad_id(&self) -> u32; pub fn eos_id(&self) -> u32;
@@ -310,7 +311,7 @@ All tensors are f32, row-major. A layer's *prefix* is its path:
 | `Recurrent` | `p.weight_ih` `[G·h, in]`, `p.weight_hh` `[G·h, h]`, `p.bias_ih`, `p.bias_hh` `[G·h]`; `G` = 4 (LSTM: gates i, f, g, o) or 3 (GRU: r, z, n) | PyTorch `nn.LSTM` / `nn.GRU`, one layer, zero initial state |
 | `LmHead` | `p.weight` `[V, d]`; none when `tie_embeddings` (uses `embedding.weight`) | `logits = x Wᵀ` |
 | `MeanPool` | — | mean over the real (non-padding) tokens |
-| `L2Normalize` | — | `x / max(‖x‖, 1e-12)` |
+| `L2Normalize` | — | `x / √(‖x‖² + 1e-12)` (v1) |
 | `Dropout` | — | inverted dropout while training, identity otherwise |
 | `Activation` | — | `gelu` exact (erf), `silu` = `x·σ(x)`, `relu`, `tanh`, `sigmoid` |
 
@@ -371,8 +372,14 @@ times, plus `<unk>`. `byte_bpe`: ids `0` = `<pad>`, `1` = `<eos>`, `2..=257` =
 the 256 bytes, then merges learned on the training split in frequency order
 (ties by lower pair ids) until `vocab_size`; text is pre-split so a piece is
 an optional leading space plus a run of letters/digits, or a single other
-character, and merges never cross pieces. Every tokenizer has a `pad` and an
-`eos` id (`word`/`char` add them when the task is `causal_lm`).
+character, and merges never cross pieces. A merge needs a pair seen at least
+twice, so on a small vocabulary of words the tokenizer stops below
+`vocab_size` once every word is one token (the sample stories: ≈ 1,050 ids in
+English, ≈ 1,170 in Spanish for 4,096 asked). Every tokenizer has a `pad` and
+an `eos` id: `word`/`char` put `<pad>` = 1 and `<eos>` = 2 after `<unk>` = 0
+when the task is `causal_lm`; for the other tasks they have no specials and
+`pad_id` = `eos_id` = 0 (`<unk>`), so v1 vocabularies are unchanged. `decode`
+skips the specials; `char` decodes `<unk>` as U+FFFD.
 
 ### Data for language models
 
@@ -458,6 +465,90 @@ at `reference_vocab`):
 
 Every trainable template has presets that run a demo in minutes on a CPU and
 better ones for a GPU (`quick`, `balanced`, `quality`).
+
+### Native engine v2 (as built)
+
+**Layers.** f32 on the CPU (candle). The softmax of attention and of the
+losses is computed with the row maximum detached (candle's fused softmax has
+no backward). Masks are additive −∞; a row whose keys are all padding keeps
+key 0 visible so it stays finite (it is never read). RoPE angles are f32. MoE
+routes with `index_select`/`index_add` per expert; its load-balancing loss
+counts the real (non-padding) positions only. The Mamba scan and the LSTM/GRU
+recurrences run step by step; the per-step slices are cut in two levels
+(blocks of ≈ √L steps, then steps) because the gradient of a slice is padded
+to the size of its source. Gradient clipping is PyTorch's
+`clip_grad_norm_`: scale `clip / (‖g‖ + 1e-6)` when below 1, over every
+trainable tensor of the member. Unit tests check attention with RoPE and
+windows, GQA with qk-norm, RMSNorm, LayerNorm, SwiGLU/GeGLU/GELU, MoE routing
+and its ties, a Mamba scan and LSTM/GRU steps against hand computations, and
+autograd against finite differences through every token layer.
+
+**Language-model data.** Text windows are drawn per step (uniform start in
+`0..=len − seq_len − 1` of the shard's stream); a stream shorter than a window
+gives one shorter window. Pairs are walked in shuffled passes. The loss of a
+batch is the summed masked cross-entropy over the count of loss tokens of the
+batch (0 for a batch without any). `InnerOutcome.tokens` = steps × batch ×
+`seq_len`. Evaluation reads non-overlapping windows from position 0 of the
+held-out stream (pairs: every held-out pair) up to 65,536 predicted tokens;
+`perplexity` = exp(held-out loss). `infer`: `generate` reads `eos` + prompt
+for a model trained on text and prompt + `eos` for one trained on pairs (the
+dataset kind of the run), keeps the last `min(max_positions, 2,048)` tokens,
+never samples `pad`, stops at `eos` or `max_tokens` (0 → 64, at most 4,096);
+temperature 0 is greedy (ties to the lower id), otherwise top-k (0 = all) at
+that temperature from the seed. `perplexity` scores `eos` + text + `eos` in
+windows of `max_positions` (512 without one).
+
+**Analysis.** `params` are exact (the tensors above; image and audio layers:
+`Conv2d` `out · in · k² (+ out)`, `Conv1d` `out · in · k (+ out)`, `BatchNorm`
+`2c`, `PatchEmbed` `d · c · p² + d`, the U-Net below). `active_params` leaves out the `E − top_k` routed
+experts a token does not use. `flops_per_example`: SGNS and the pooled models
+as v1; `causal_lm` per token `6 · active + Σ_attention 12 · min(window, seq) ·
+width`; image, audio and diffusion `6 ×` the multiply-adds of one example.
+`seq` is `recipe.lm.seq_len`, else the positions of the model, else 256.
+Memory: 16 B per parameter plus, with a recipe, `global_batch` × the
+activations of one example × 8 B (plus `batch²` × 8 B for InfoNCE).
+`kv_cache_bytes_per_token` = Σ attention `2 · KV · hd` × 2 B (f16).
+`suggested_tokens` = 20 × params. The DDPM U-Net (`UNet2d`, base channels
+`c₀`, levels `L`, `blocks` per level, attention at the listed levels, time
+embedding `4c₀`) counts: a time MLP `c₀ → 4c₀ → 4c₀`; a 3×3 input conv; per
+level and block a residual block (two GroupNorms, two 3×3 convs, the time
+projection, a 1×1 shortcut when the channels change) and, at attention
+levels, a self-attention block (`4c² + 4c` plus a GroupNorm); a stride-2 3×3
+conv between levels; a middle of two residual blocks around one attention;
+the mirrored up path on concatenated skips (`2c → c`) with 3×3 convs after
+nearest upsampling; a GroupNorm and a 3×3 output conv. Multiply-adds are each
+conv's `positions × in × out × k²` plus `2 · positions² · c` per attention.
+
+**Templates.** Approximations of the families named: `phi-tiny` runs
+attention and MLP in sequence inside one pre-norm block (Phi runs them in
+parallel); `olmo2-tiny` normalizes q and k per head (OLMo 2 normalizes the whole
+projections); `gemma-tiny` uses RMSNorm with a plain
+weight (Gemma's is `1 + w`); `resnet18` and `mobilenet-like` keep the stage
+shapes but their shortcuts are plain `Residual`s where the shapes allow;
+`dit-tiny` uses LayerNorm without adaLN conditioning; `lstm-classifier`
+mean-pools the LSTM outputs; `wav2vec2-ctc-tiny` has a LayerNorm after the
+conv front end. Classifier params are counted at 2 labels.
+
+`quick` presets of the language models (`lm_presets`): byte BPE of 4,096
+(`char` for `char-lm`), `seq_len` 128, 12 rounds × 40 inner steps × batch 16
+(≈ 983k training tokens), inner lr 0.003 with 1 warmup round, gradient clip
+1.0; `lstm-lm`, which has no normalization layer, takes 3 × the learning rate
+of every preset. `balanced`: `seq_len` 256, lr 0.002; `quality`: `seq_len` 512, batch 128,
+lr 0.001 (other values from the defaults of the task).
+
+**Measured** (Apple M5 Pro, 18 cores, release, one member,
+`examples/train_lm.rs`, `quick` preset on `samples/llm/stories`): `llama-tiny`
+(≈ 1.1M params at the stories' vocabulary) goes from perplexity 1,215 to 1.4
+on the Spanish held-out stories in 12 rounds and 70 s, at ≈ 15–17k tokens/s,
+and greedy continuations are grammatical stories. Tokens/s of the other
+language-model templates on the same data: `qwen3-tiny` ≈ 13k,
+`mistral-tiny` ≈ 14k, `gpt2-tiny`/`olmo2-tiny`/`gemma-tiny`/`mixtral-tiny`
+≈ 9–12k, `deepseek-moe-tiny` ≈ 9k, `qwen-moe-tiny`/`phi-tiny`/`lstm-lm`
+≈ 4.5–6k, `mamba-tiny` ≈ 3.7k; all but `lstm-lm` reach a held-out perplexity
+below 4 within 2 rounds; `lstm-lm` is the slow one (perplexity ≈ 50 after 6
+rounds: two stacked LSTMs leave the unigram plateau late). In the tests a 2-block llama-style decoder goes from perplexity ≈ 380
+to 1.4 on a repetitive corpus in 8 rounds and greedily completes the shared
+opening, and SFT on 8 pairs reproduces every answer.
 
 ## Control
 
