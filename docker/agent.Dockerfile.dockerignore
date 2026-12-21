@@ -1,0 +1,6 @@
+# Build context is rust/: send only what the agent build needs.
+target
+**/target
+rust-toolchain.toml
+**/*.md
+.DS_Store

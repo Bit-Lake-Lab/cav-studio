@@ -1,0 +1,162 @@
+//! The only door from the control to the training engine.
+//!
+//! Every engine call of the control goes through [`Engine`], so the
+//! coordinator can be tested with a toy model ([`crate::toy::ToyEngine`]) and
+//! the real engine ([`crate::engine_real`]) is wired in one place. Blobs cross
+//! this boundary as bytes in their wire formats: datasets as the agent JSONL
+//! (`{"r": record, "h": holdout}` per line), vocabularies as engine JSON,
+//! weights and the outer optimizer state as safetensors.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use cav_studio_proto::{
+    Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
+    DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Template, VersionId,
+    VocabParams,
+};
+
+/// An engine failure, worded for the person who asked.
+#[derive(Debug, Clone)]
+pub struct EngineError(pub String);
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+pub type EngineResult<T> = Result<T, EngineError>;
+
+pub fn err<T>(msg: impl Into<String>) -> EngineResult<T> {
+    Err(EngineError(msg.into()))
+}
+
+/// A dataset version produced by the engine.
+#[derive(Debug, Clone)]
+pub struct Materialized {
+    pub version_id: VersionId,
+    /// Agent wire format.
+    pub jsonl: Vec<u8>,
+    /// Word → group, for synthetic data (kept beside the JSONL).
+    pub categories: BTreeMap<String, String>,
+    pub stats: DatasetStats,
+}
+
+/// A dataset version as the control holds it.
+#[derive(Debug, Clone, Copy)]
+pub struct DatasetRef<'a> {
+    /// Version id: a cache key for the engine.
+    pub id: &'a str,
+    pub kind: DatasetKind,
+    pub jsonl: &'a [u8],
+    pub categories: &'a BTreeMap<String, String>,
+}
+
+/// A run's vocabulary.
+#[derive(Debug, Clone, Copy)]
+pub struct VocabRef<'a> {
+    pub id: &'a str,
+    pub json: &'a [u8],
+}
+
+#[derive(Debug, Clone)]
+pub struct VocabInfo {
+    pub json: Vec<u8>,
+    /// BLAKE3 hex of `json`.
+    pub id: String,
+    pub size: u32,
+    /// Classifier labels (empty otherwise).
+    pub labels: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OuterStep {
+    pub weights: Vec<u8>,
+    pub state: Vec<u8>,
+    /// L2 norm of the averaged pseudo-gradient.
+    pub update_norm: f64,
+}
+
+pub trait Engine: Send + Sync + 'static {
+    fn templates(&self) -> Vec<Template>;
+    fn analyze(&self, req: &AnalyzeRequest) -> Analysis;
+
+    fn dataset_from_source(
+        &self,
+        kind: DatasetKind,
+        source: &DatasetSource,
+        holdout_fraction: f64,
+        seed: u64,
+    ) -> EngineResult<Materialized>;
+    fn dataset_apply(&self, base: &DatasetRef, ops: &[DatasetOp]) -> EngineResult<Materialized>;
+
+    fn vocab_build(&self, data: &DatasetRef, params: &VocabParams) -> EngineResult<VocabInfo>;
+    fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo>;
+
+    fn init_weights(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        num_labels: Option<u32>,
+        seed: u64,
+    ) -> EngineResult<Vec<u8>>;
+    /// Tensor names and shapes of a weights blob; an error when it does not
+    /// parse or holds a non-finite value. Two blobs with the same signature
+    /// can be averaged.
+    fn weights_signature(&self, weights: &[u8]) -> EngineResult<String>;
+
+    /// Sampler seed of shard `shard` in 1-based `round` (`WorkUnit.seed`).
+    fn work_seed(&self, recipe_seed: u64, round: u32, shard: u32) -> u64 {
+        crate::util::unit_seed(recipe_seed, round, shard)
+    }
+    /// Inner learning rate of 1-based `round`, schedule and warmup applied.
+    fn inner_lr(&self, recipe: &Recipe, round: u32) -> f64;
+    /// DiLoCo outer step. `results` are the members' weights with their
+    /// weights in the average (summing to 1); `state = None` is a fresh state.
+    fn outer_step(
+        &self,
+        global: &[u8],
+        results: &[(&[u8], f64)],
+        opt: &OuterOptimizer,
+        state: Option<&[u8]>,
+    ) -> EngineResult<OuterStep>;
+
+    fn evaluate(
+        &self,
+        spec: &ArchitectureSpec,
+        recipe: &Recipe,
+        vocab: &VocabRef,
+        data: &DatasetRef,
+        weights: &[u8],
+        round: u32,
+    ) -> EngineResult<EvalReport>;
+    #[allow(clippy::too_many_arguments)]
+    fn infer(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        data: &DatasetRef,
+        weights: &[u8],
+        op: &InferOp,
+        round: u32,
+    ) -> EngineResult<InferResponse>;
+    /// `embeddings.tsv` and `metadata.tsv` (word and group per line) for
+    /// models that have word vectors.
+    fn embeddings_tsv(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        categories: &BTreeMap<String, String>,
+        weights: &[u8],
+    ) -> EngineResult<Option<(String, String)>>;
+}
+
+pub type SharedEngine = Arc<dyn Engine>;
+
+/// The engine the binary uses.
+pub fn default_engine() -> crate::engine_real::RealEngine {
+    crate::engine_real::RealEngine::default()
+}

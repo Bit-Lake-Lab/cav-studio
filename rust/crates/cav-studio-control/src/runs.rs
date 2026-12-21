@@ -1,0 +1,517 @@
+//! Runs (create, fork, promote, delete), their records, inference, export,
+//! and the architecture catalog.
+
+use std::io::Write;
+use std::sync::Arc;
+
+use cav_studio_proto::{
+    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, Checkpoint,
+    CreateArchitecture, CreateRun, DatasetKind, InferRequest, InferResponse, Member, MetricsPage,
+    Promote, Recipe, RoundRecord, Run, RunState, Task, defaults,
+};
+
+use crate::engine::VocabRef;
+use crate::error::{ApiErr, ApiResult};
+use crate::state::{App, Phase, RunRt};
+use crate::store::RunExtra;
+use crate::util::{new_id, now_ms, write_atomic};
+
+pub const METRICS_PAGE: u32 = 10_000;
+
+pub fn dataset_kind_for(task: Task) -> DatasetKind {
+    match task {
+        Task::EmbeddingSgns => DatasetKind::Text,
+        Task::EmbeddingContrastive => DatasetKind::Pairs,
+        Task::Classifier => DatasetKind::Labeled,
+    }
+}
+
+/// Checks a recipe and fills the task parameters it lacks with defaults.
+pub fn validate_recipe(task: Task, mut r: Recipe) -> Result<Recipe, String> {
+    let d = defaults::recipe(task);
+    if r.rounds == 0 || r.rounds > 1_000_000 {
+        return Err("rounds must be between 1 and 1000000".into());
+    }
+    if r.inner_steps == 0 {
+        return Err("inner_steps must be at least 1".into());
+    }
+    if r.global_batch == 0 {
+        return Err("global_batch must be at least 1".into());
+    }
+    if !(r.inner_lr.is_finite() && r.inner_lr > 0.0) {
+        return Err("inner_lr must be a positive number".into());
+    }
+    if !(r.outer.lr.is_finite() && r.outer.lr > 0.0) {
+        return Err("outer.lr must be a positive number".into());
+    }
+    if !(0.0..1.0).contains(&r.outer.momentum) {
+        return Err("outer.momentum must be in [0, 1)".into());
+    }
+    if !(r.weight_decay.is_finite() && r.weight_decay >= 0.0) {
+        return Err("weight_decay must be zero or positive".into());
+    }
+    if let cav_studio_proto::Schedule::Wsd { decay_fraction } = r.schedule
+        && !(0.0..=1.0).contains(&decay_fraction)
+    {
+        return Err("schedule.decay_fraction must be in [0, 1]".into());
+    }
+    if r.vocab.max_size < 2 {
+        return Err("vocab.max_size must be at least 2".into());
+    }
+    if r.eval_every_rounds == 0 {
+        r.eval_every_rounds = 1;
+    }
+    if r.round_timeout_secs == 0 {
+        r.round_timeout_secs = d.round_timeout_secs;
+    }
+    if r.min_nodes == 0 {
+        r.min_nodes = 1;
+    }
+    if task == Task::EmbeddingSgns && r.sgns.is_none() {
+        r.sgns = d.sgns;
+    }
+    if task == Task::EmbeddingContrastive && r.contrastive.is_none() {
+        r.contrastive = d.contrastive;
+    }
+    Ok(r)
+}
+
+pub fn resolve_architecture(
+    app: &App,
+    r: &ArchitectureRef,
+) -> ApiResult<(ArchitectureSpec, Option<String>)> {
+    match r {
+        ArchitectureRef::Saved { id } => {
+            let a = app
+                .lock()
+                .store
+                .get_architecture(id)?
+                .ok_or_else(|| ApiErr::invalid(format!("unknown architecture {id}")))?;
+            Ok((a.spec, Some(a.id)))
+        }
+        ArchitectureRef::Template { id } => app
+            .engine
+            .templates()
+            .into_iter()
+            .find(|t| &t.id == id)
+            .map(|t| (t.spec, None))
+            .ok_or_else(|| ApiErr::invalid(format!("unknown template {id}"))),
+        ArchitectureRef::Inline { spec } => Ok((spec.clone(), None)),
+    }
+}
+
+pub fn get(app: &App, id: &str) -> ApiResult<Run> {
+    app.lock()
+        .runs
+        .get(id)
+        .map(|r| r.run.clone())
+        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))
+}
+
+pub fn list(app: &App) -> Vec<Run> {
+    let g = app.lock();
+    let mut runs: Vec<Run> = g.runs.values().map(|r| r.run.clone()).collect();
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+    runs
+}
+
+pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ApiErr::invalid("the run needs a name"));
+    }
+    let (version, kind) = app
+        .lock()
+        .store
+        .find_version(&req.dataset_version)?
+        .ok_or_else(|| {
+            ApiErr::invalid(format!("unknown dataset version {}", req.dataset_version))
+        })?;
+    let (spec, architecture_id) = resolve_architecture(app, &req.architecture)?;
+    if dataset_kind_for(spec.task) != kind {
+        return Err(ApiErr::invalid(
+            format!(
+                "a {:?} model trains on {:?} data, but this dataset is {:?}",
+                spec.task,
+                dataset_kind_for(spec.task),
+                kind
+            )
+            .to_lowercase(),
+        ));
+    }
+    let recipe = validate_recipe(spec.task, req.recipe.clone()).map_err(ApiErr::invalid)?;
+    {
+        let g = app.lock();
+        for n in &req.nodes.ids {
+            match g.nodes.get(n) {
+                None => return Err(ApiErr::invalid(format!("unknown node {n}"))),
+                Some(rt) if rt.revoked => {
+                    return Err(ApiErr::invalid(format!("node {n} is revoked")));
+                }
+                _ => {}
+            }
+        }
+    }
+    let id = new_id("run");
+    let data = crate::data::load(app, &version.id)?;
+
+    // Vocabulary and initial weights: built, or taken from the parent checkpoint.
+    let parent_blobs = match &req.parent {
+        Some(p) => {
+            let parent = get(app, &p.run_id)
+                .map_err(|_| ApiErr::invalid(format!("unknown parent run {}", p.run_id)))?;
+            let has = app
+                .lock()
+                .store
+                .list_checkpoints(&p.run_id)?
+                .iter()
+                .any(|c| c.round == p.round);
+            let ckpt_path = app.paths.checkpoint(&p.run_id, p.round);
+            if !has || !ckpt_path.exists() {
+                return Err(ApiErr::invalid(format!(
+                    "run {} has no checkpoint of round {}",
+                    p.run_id, p.round
+                )));
+            }
+            if parent.architecture.task != spec.task {
+                return Err(ApiErr::invalid("a fork keeps the task of its parent"));
+            }
+            Some((
+                std::fs::read(app.paths.vocab(&p.run_id))?,
+                std::fs::read(ckpt_path)?,
+            ))
+        }
+        None => None,
+    };
+    let engine = app.engine.clone();
+    let spec2 = spec.clone();
+    let recipe2 = recipe.clone();
+    let prepared = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let vocab = match &parent_blobs {
+            Some((v, _)) => engine.vocab_parse(v).map_err(|e| e.0)?,
+            None => engine
+                .vocab_build(&data.view(), &recipe2.vocab)
+                .map_err(|e| e.0)?,
+        };
+        let num_labels = (spec2.task == Task::Classifier).then_some(vocab.labels.len() as u32);
+        if num_labels.is_some_and(|n| n < 2) {
+            return Err("a classifier needs at least 2 labels in the training split".into());
+        }
+        let analysis = engine.analyze(&AnalyzeRequest {
+            spec: spec2.clone(),
+            vocab_size: vocab.size,
+            num_labels,
+            recipe: Some(recipe2.clone()),
+        });
+        if !analysis.valid {
+            return Err(format!(
+                "invalid architecture: {}",
+                analysis.errors.join("; ")
+            ));
+        }
+        let vref = VocabRef {
+            id: &vocab.id,
+            json: &vocab.json,
+        };
+        let fresh = engine
+            .init_weights(&spec2, &vref, num_labels, recipe2.seed)
+            .map_err(|e| e.0)?;
+        let signature = engine.weights_signature(&fresh).map_err(|e| e.0)?;
+        let initial = match parent_blobs {
+            Some((_, ckpt)) => {
+                let parent_sig = engine.weights_signature(&ckpt).map_err(|e| e.0)?;
+                if parent_sig != signature {
+                    return Err("the architecture does not have the parent's shapes".into());
+                }
+                ckpt
+            }
+            None => fresh,
+        };
+        Ok((vocab, num_labels, analysis.params, signature, initial))
+    })
+    .await?
+    .map_err(ApiErr::invalid)?;
+    let (vocab, num_labels, params, signature, initial) = prepared;
+
+    write_atomic(&app.paths.vocab(&id), &vocab.json)?;
+    write_atomic(&app.paths.checkpoint(&id, 0), &initial)?;
+    let now = now_ms();
+    let queued_members: Vec<Member> = {
+        let mut ids = req.nodes.ids.clone();
+        ids.dedup();
+        ids.into_iter()
+            .map(|node_id| Member {
+                node_id,
+                joined_round: 1,
+                left_round: None,
+                pending: None,
+            })
+            .collect()
+    };
+    let run = Run {
+        id: id.clone(),
+        name,
+        state: RunState::Queued,
+        created_at: now,
+        started_at: None,
+        finished_at: None,
+        dataset_version: version.id.clone(),
+        architecture: spec,
+        architecture_id,
+        recipe,
+        members: queued_members,
+        round: 0,
+        parent: req.parent.clone(),
+        hypothesis: req.hypothesis.clone(),
+        champion: None,
+        best: None,
+        last_eval: None,
+        vocab_size: Some(vocab.size),
+        params: Some(params),
+        error: None,
+    };
+    let extra = RunExtra {
+        kind,
+        vocab_id: vocab.id,
+        num_labels,
+        signature,
+        failed_attempts: 0,
+        auto: req.nodes.ids.is_empty() && req.nodes.auto,
+        max_nodes: req.nodes.max,
+    };
+    {
+        let mut g = app.lock();
+        let ckpt = Checkpoint {
+            round: 0,
+            created_at: now,
+            bytes: initial.len() as u64,
+            eval: None,
+        };
+        g.store.transaction(|s| {
+            s.save_run(&run, &extra)?;
+            s.insert_checkpoint(&id, &ckpt)
+        })?;
+        g.runs.insert(
+            id.clone(),
+            RunRt {
+                run: run.clone(),
+                extra,
+                phase: Phase::Idle,
+                speeds: Default::default(),
+                last_failure: None,
+            },
+        );
+        g.emit_run(&app.events, &id);
+    }
+    tracing::info!(run = %id, "run created");
+    app.wake.notify_one();
+    Ok(run)
+}
+
+pub fn delete(app: &App, id: &str) -> ApiResult<()> {
+    let mut g = app.lock();
+    let rt = g
+        .runs
+        .get(id)
+        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
+    if rt.run.state == RunState::Running || matches!(rt.phase, Phase::Closing(_)) {
+        return Err(ApiErr::conflict("the run is running; stop it first"));
+    }
+    g.store.transaction(|s| s.delete_run(id))?;
+    g.runs.remove(id);
+    drop(g);
+    let _ = std::fs::remove_dir_all(app.paths.run_dir(id));
+    Ok(())
+}
+
+pub fn rounds(app: &App, id: &str) -> ApiResult<Vec<RoundRecord>> {
+    let g = app.lock();
+    if !g.runs.contains_key(id) {
+        return Err(ApiErr::not_found(format!("run {id}")));
+    }
+    Ok(g.store.list_rounds(id)?)
+}
+
+pub fn checkpoints(app: &App, id: &str) -> ApiResult<Vec<Checkpoint>> {
+    let g = app.lock();
+    if !g.runs.contains_key(id) {
+        return Err(ApiErr::not_found(format!("run {id}")));
+    }
+    Ok(g.store.list_checkpoints(id)?)
+}
+
+pub fn metrics(
+    app: &App,
+    id: &str,
+    since: u64,
+    names: &[String],
+    node: Option<&str>,
+) -> ApiResult<MetricsPage> {
+    let g = app.lock();
+    if !g.runs.contains_key(id) {
+        return Err(ApiErr::not_found(format!("run {id}")));
+    }
+    let points = g
+        .store
+        .query_metrics(id, since, names, node, METRICS_PAGE)?;
+    let next_seq = points.last().map(|p| p.seq).unwrap_or(since);
+    Ok(MetricsPage { points, next_seq })
+}
+
+pub fn promote(app: &App, id: &str, req: Promote) -> ApiResult<Run> {
+    let mut g = app.lock();
+    let rt = g
+        .runs
+        .get(id)
+        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
+    let round = req
+        .round
+        .or(rt.run.best.as_ref().map(|b| b.round))
+        .ok_or_else(|| ApiErr::invalid("no evaluated round to promote yet"))?;
+    if !g
+        .store
+        .list_checkpoints(id)?
+        .iter()
+        .any(|c| c.round == round)
+    {
+        return Err(ApiErr::invalid(format!("round {round} has no checkpoint")));
+    }
+    g.runs.get_mut(id).expect("checked").run.champion = Some(round);
+    g.save_run(id);
+    g.emit_run(&app.events, id);
+    Ok(g.runs[id].run.clone())
+}
+
+/// The round served by inference and export: the asked one, else the
+/// champion, else the latest checkpoint.
+fn pick_round(app: &App, id: &str, asked: Option<u32>) -> ApiResult<(Run, RunExtra, u32)> {
+    let g = app.lock();
+    let rt = g
+        .runs
+        .get(id)
+        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
+    let ckpts = g.store.list_checkpoints(id)?;
+    let round = asked
+        .or(rt.run.champion)
+        .or(ckpts.iter().map(|c| c.round).max())
+        .ok_or_else(|| ApiErr::not_found("the run has no checkpoint"))?;
+    if !ckpts.iter().any(|c| c.round == round) {
+        return Err(ApiErr::not_found(format!(
+            "round {round} has no checkpoint"
+        )));
+    }
+    Ok((rt.run.clone(), rt.extra.clone(), round))
+}
+
+pub async fn infer(app: &Arc<App>, id: &str, req: InferRequest) -> ApiResult<InferResponse> {
+    let (run, extra, round) = pick_round(app, id, req.round)?;
+    let app2 = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let data = crate::data::load(&app2, &run.dataset_version)?;
+        let vocab = std::fs::read(app2.paths.vocab(&run.id))?;
+        let weights = std::fs::read(app2.paths.checkpoint(&run.id, round))?;
+        let vref = VocabRef {
+            id: &extra.vocab_id,
+            json: &vocab,
+        };
+        app2.engine
+            .infer(
+                &run.architecture,
+                &vref,
+                &data.view(),
+                &weights,
+                &req.op,
+                round,
+            )
+            .map_err(|e| ApiErr::invalid(e.0))
+    })
+    .await?
+}
+
+/// Zip of a checkpoint: weights, vocabulary, architecture, recipe and, for
+/// word embeddings, `embeddings.tsv` + `metadata.tsv` (TensorBoard projector).
+pub async fn export(app: &Arc<App>, id: &str, asked: Option<u32>) -> ApiResult<(u32, Vec<u8>)> {
+    let (run, extra, round) = pick_round(app, id, asked)?;
+    let app2 = app.clone();
+    tokio::task::spawn_blocking(move || -> ApiResult<(u32, Vec<u8>)> {
+        let vocab = std::fs::read(app2.paths.vocab(&run.id))?;
+        let weights = std::fs::read(app2.paths.checkpoint(&run.id, round))?;
+        let vref = VocabRef {
+            id: &extra.vocab_id,
+            json: &vocab,
+        };
+        let categories = crate::data::load(&app2, &run.dataset_version)
+            .map(|d| d.categories.clone())
+            .unwrap_or_default();
+        let tsv = app2
+            .engine
+            .embeddings_tsv(&run.architecture, &vref, &categories, &weights)
+            .map_err(|e| ApiErr::internal(e.0))?;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let mut files: Vec<(&str, Vec<u8>)> = vec![
+            ("model.safetensors", weights),
+            ("vocab.json", vocab),
+            (
+                "architecture.json",
+                serde_json::to_vec_pretty(&run.architecture)?,
+            ),
+            ("recipe.json", serde_json::to_vec_pretty(&run.recipe)?),
+        ];
+        if let Some((emb, meta)) = tsv {
+            files.push(("embeddings.tsv", emb.into_bytes()));
+            files.push(("metadata.tsv", meta.into_bytes()));
+        }
+        for (name, bytes) in files {
+            zip.start_file(name, opts)
+                .map_err(|e| ApiErr::internal(e.to_string()))?;
+            zip.write_all(&bytes)?;
+        }
+        let cursor = zip.finish().map_err(|e| ApiErr::internal(e.to_string()))?;
+        Ok((round, cursor.into_inner()))
+    })
+    .await?
+}
+
+// ───────────────────────────── architectures ─────────────────────────────
+
+/// Validates a spec with a nominal vocabulary (and 2 labels for classifiers).
+pub fn check_spec(app: &App, spec: &ArchitectureSpec) -> ApiResult<()> {
+    if spec.schema != 1 {
+        return Err(ApiErr::invalid("schema must be 1"));
+    }
+    let analysis = app.engine.analyze(&AnalyzeRequest {
+        spec: spec.clone(),
+        vocab_size: 1000,
+        num_labels: (spec.task == Task::Classifier).then_some(2),
+        recipe: None,
+    });
+    if !analysis.valid {
+        return Err(ApiErr::invalid(format!(
+            "invalid architecture: {}",
+            analysis.errors.join("; ")
+        )));
+    }
+    Ok(())
+}
+
+pub fn create_architecture(app: &App, req: CreateArchitecture) -> ApiResult<Architecture> {
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ApiErr::invalid("the architecture needs a name"));
+    }
+    check_spec(app, &req.spec)?;
+    let a = Architecture {
+        id: new_id("ar"),
+        name,
+        spec: req.spec,
+        created_at: now_ms(),
+        source: req
+            .source
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "user".into()),
+    };
+    app.lock().store.insert_architecture(&a)?;
+    Ok(a)
+}

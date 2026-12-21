@@ -33,8 +33,8 @@ allowed), `gone` (410: enrollment code expired), `internal` (500).
 | `DELETE /v1/enroll-codes/{prefix}` | — | 204 (prefix = first 4 characters) |
 | `GET /v1/nodes` | — | `[Node]` |
 | `GET /v1/nodes/{id}` | — | `Node` |
-| `PATCH /v1/nodes/{id}` | `UpdateNode` | `Node` |
-| `DELETE /v1/nodes/{id}` | — | 204; revokes the token, removes it from runs at the next boundary |
+| `PATCH /v1/nodes/{id}` | `UpdateNode` | `Node` (`drain`: the node finishes its current unit, takes no more and is skipped at round starts until undrained) |
+| `DELETE /v1/nodes/{id}` | — | 204; revokes the token, removes it from runs at the next boundary (its current unit is dropped). On a node already revoked: forgets it (`node_removed`) |
 | `GET /v1/nodes/{id}/system?since=` | — | `[SystemSample]` (last 10 min) |
 | `GET /v1/templates` | — | `[Template]` |
 | `GET /v1/architectures` | — | `[Architecture]` |
@@ -55,7 +55,7 @@ allowed), `gone` (410: enrollment code expired), `internal` (500).
 | `POST /v1/runs/{id}/pause` · `/resume` · `/stop` | — | `Run` |
 | `PUT /v1/runs/{id}/members` | `MembershipChange` | `Run` (changes are `pending` until the next round boundary) |
 | `GET /v1/runs/{id}/rounds` | — | `[RoundRecord]` |
-| `GET /v1/runs/{id}/metrics?since=0&names=a,b&node=` | — | `MetricsPage` |
+| `GET /v1/runs/{id}/metrics?since=0&names=a,b&node=` | — | `MetricsPage` (at most 10 000 points per page; points with `seq > since`) |
 | `GET /v1/runs/{id}/checkpoints` | — | `[Checkpoint]` |
 | `POST /v1/runs/{id}/promote` | `Promote` | `Run` |
 | `POST /v1/runs/{id}/infer` | `InferRequest` | `InferResponse` |
@@ -75,15 +75,29 @@ the dataset version and the recipe.
 | `POST /v1/agent/heartbeat` | `Heartbeat` | `HeartbeatResponse` |
 | `POST /v1/agent/calibration` | `Calibration` | 204 |
 | `GET /v1/agent/calibration/blob?bytes=` | — | random bytes (≤ 16 MiB) for the download test |
-| `POST /v1/agent/claim` | `{}` | `WorkUnit`, or 204 when there is none |
+| `POST /v1/agent/claim` | `{}` | `WorkUnit`, or 204 when there is none (a unit already claimed by the node is answered again, with a fresh lease) |
+| `POST /v1/agent/leave` | — | 204; the node revokes itself (`cav-studio-agent leave`) |
 | `GET /v1/agent/datasets/{vid}` | — | the version's records as JSONL, each line `{"r": <record>, "h": <bool holdout>}`; `ETag` = vid |
 | `GET /v1/agent/runs/{run}/vocab` | — | vocabulary JSON (engine format); `ETag` = vocab id |
-| `GET /v1/agent/runs/{run}/weights/{round}` | — | safetensors of the global weights *before* `round` |
+| `GET /v1/agent/runs/{run}/weights/{round}` | — | safetensors of the global weights *before* `round` (checkpoint `round − 1`) |
 | `POST /v1/agent/work/{id}/metrics` | `WorkMetrics` | `WorkLeaseResponse` (also renews the lease) |
 | `POST /v1/agent/work/{id}/lease` | `{}` | `WorkLeaseResponse` |
 | `PUT /v1/agent/work/{id}/result` | safetensors body, header `X-Cav-Result: <WorkResultMeta JSON>` | 204, or 409 when the round closed / lease lost / member removed |
 | `POST /v1/agent/work/{id}/fail` | `WorkFailure` | 204 |
 
-Agents poll `claim` every 2 s when idle and send a heartbeat every
+Agents poll `claim` every 2 s when idle (every 200 ms for 10 s after
+finishing a unit, when the next round usually starts) and send a heartbeat every
 `heartbeat_secs` (default 5). A lease is `lease_secs` (default 30) and is
-renewed by every metrics post or lease call.
+renewed by every metrics post or lease call. A unit not claimed within
+`lease_secs` of its round's start times out like a lost lease. Every
+authenticated agent call counts as a sign of life. `EnrollRequest.labels`
+(the agent's `--labels`) are added to the code's labels.
+
+## Rounds and metrics
+
+Rounds are numbered from 1 (`Run.round` = rounds completed); checkpoint 0
+is the initial weights (for a fork, the parent's checkpoint). A work unit's
+`global_step_base` is `(round − 1) × inner_steps`. Besides the series listed
+in `MetricPoint`, the control records `round/outer_update_norm` per round.
+A run fails after 3 retried rounds in a row in which every member failed;
+`Run.error` then holds the last member's error.
