@@ -335,3 +335,8 @@ val MemberOutcome.wire: String get() = name.lowercase()
 @Composable
 fun versionCount(n: Int): String =
     if (n == 1) stringResource(Res.string.data_version_one) else stringResource(Res.string.data_versions_count, n.toString())
+
+/** "1 instancia" / "N instancias". */
+@Composable
+fun memberCount(n: Int): String =
+    if (n == 1) stringResource(Res.string.run_members_one) else stringResource(Res.string.run_members_count, n.toString())

@@ -423,7 +423,8 @@ private fun EnginesBlock(node: Node) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         node.engines.forEach { e ->
             Tag(
-                engineTitle(e.kind) + " · " + e.version.substringAfter(' ').substringBefore('+'),
+                // agents that list no engine get `native` from the control, without a version
+                listOf(engineTitle(e.kind), e.version.substringAfter(' ').substringBefore('+').trim()).filter { it.isNotEmpty() }.joinToString(" · "),
                 Modifier.testTag("engine-${node.id}-${e.kind.name.lowercase()}"),
                 color = if (e.kind == EngineKind.Pytorch) Brand.Violet.copy(red = 0.7f, green = 0.55f) else Brand.TextDim,
             )

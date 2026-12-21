@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -43,37 +48,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.bitlakelab.cavstudio.app.LocalPlatform
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
 import com.bitlakelab.cavstudio.api.ListQuery
+import com.bitlakelab.cavstudio.app.LocalPlatform
 import com.bitlakelab.cavstudio.data.Line
 import com.bitlakelab.cavstudio.data.PagedList
 import com.bitlakelab.cavstudio.data.SeriesKey
 import com.bitlakelab.cavstudio.data.Studio
-import com.bitlakelab.cavstudio.model.Event
-import com.bitlakelab.cavstudio.ui.components.FilterChips
-import com.bitlakelab.cavstudio.ui.components.ListFilter
-import com.bitlakelab.cavstudio.ui.components.ListFooter
-import com.bitlakelab.cavstudio.ui.components.ListStatus
-import com.bitlakelab.cavstudio.ui.components.NewItemsBanner
-import com.bitlakelab.cavstudio.ui.components.OnEvents
-import com.bitlakelab.cavstudio.ui.components.SearchBar
-import com.bitlakelab.cavstudio.ui.components.SortMenu
-import com.bitlakelab.cavstudio.ui.components.collect
-import com.bitlakelab.cavstudio.ui.components.rangeText
-import com.bitlakelab.cavstudio.ui.components.rememberPagedList
-import com.bitlakelab.cavstudio.ui.engineBadge
-import kotlinx.coroutines.flow.MutableStateFlow
 import com.bitlakelab.cavstudio.domain.Fmt
 import com.bitlakelab.cavstudio.domain.Hint
 import com.bitlakelab.cavstudio.domain.HintKind
 import com.bitlakelab.cavstudio.domain.Insights
 import com.bitlakelab.cavstudio.domain.Severity
 import com.bitlakelab.cavstudio.model.Checkpoint
+import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.MemberOutcome
 import com.bitlakelab.cavstudio.model.MetricNames
 import com.bitlakelab.cavstudio.model.Node
@@ -86,10 +73,11 @@ import com.bitlakelab.cavstudio.model.Run
 import com.bitlakelab.cavstudio.model.RunState
 import com.bitlakelab.cavstudio.model.Task
 import com.bitlakelab.cavstudio.resources.*
+import com.bitlakelab.cavstudio.ui.LocalExpert
 import com.bitlakelab.cavstudio.ui.LocalNotifier
 import com.bitlakelab.cavstudio.ui.LocalNow
-import com.bitlakelab.cavstudio.ui.ScreenHeader
 import com.bitlakelab.cavstudio.ui.Screen
+import com.bitlakelab.cavstudio.ui.ScreenHeader
 import com.bitlakelab.cavstudio.ui.UiState
 import com.bitlakelab.cavstudio.ui.WizardSeed
 import com.bitlakelab.cavstudio.ui.charts.ChartCard
@@ -102,21 +90,34 @@ import com.bitlakelab.cavstudio.ui.color
 import com.bitlakelab.cavstudio.ui.components.Caption
 import com.bitlakelab.cavstudio.ui.components.ConfirmDialog
 import com.bitlakelab.cavstudio.ui.components.Dot
+import com.bitlakelab.cavstudio.ui.components.FilterChips
 import com.bitlakelab.cavstudio.ui.components.InfoNote
 import com.bitlakelab.cavstudio.ui.components.KeyValue
+import com.bitlakelab.cavstudio.ui.components.ListFilter
+import com.bitlakelab.cavstudio.ui.components.ListFooter
+import com.bitlakelab.cavstudio.ui.components.ListStatus
 import com.bitlakelab.cavstudio.ui.components.Mono
+import com.bitlakelab.cavstudio.ui.components.NewItemsBanner
+import com.bitlakelab.cavstudio.ui.components.OnEvents
 import com.bitlakelab.cavstudio.ui.components.Panel
 import com.bitlakelab.cavstudio.ui.components.PrimaryButton
 import com.bitlakelab.cavstudio.ui.components.ProgressBar
+import com.bitlakelab.cavstudio.ui.components.SearchBar
 import com.bitlakelab.cavstudio.ui.components.SecondaryButton
 import com.bitlakelab.cavstudio.ui.components.SectionHeader
 import com.bitlakelab.cavstudio.ui.components.SmallIconButton
+import com.bitlakelab.cavstudio.ui.components.SortMenu
 import com.bitlakelab.cavstudio.ui.components.StateChip
 import com.bitlakelab.cavstudio.ui.components.Tag
+import com.bitlakelab.cavstudio.ui.components.collect
+import com.bitlakelab.cavstudio.ui.components.rangeText
+import com.bitlakelab.cavstudio.ui.components.rememberPagedList
+import com.bitlakelab.cavstudio.ui.engineBadge
 import com.bitlakelab.cavstudio.ui.label
-import com.bitlakelab.cavstudio.ui.wire
-import com.bitlakelab.cavstudio.ui.LocalExpert
+import com.bitlakelab.cavstudio.ui.memberCount
 import com.bitlakelab.cavstudio.ui.theme.Brand
+import com.bitlakelab.cavstudio.ui.wire
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -477,7 +478,7 @@ private fun MembersPanel(studio: Studio, run: Run, nodes: Map<NodeId, Node>, rou
     Panel(Modifier.fillMaxWidth().testTag("members")) {
         SectionHeader(
             stringResource(Res.string.run_members_title),
-            subtitle = stringResource(Res.string.run_members_count, active.toString()) +
+            subtitle = memberCount(active) +
                 if (joining > 0) " · " + stringResource(Res.string.run_members_joining, joining.toString()) else "",
         )
         Spacer(Modifier.height(8.dp))
@@ -677,7 +678,7 @@ fun <T> PageControls(page: PagedList.State<T>, onPrev: () -> Unit, onNext: () ->
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Spacer(Modifier.weight(1f))
         SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(Res.string.page_prev), onPrev, Modifier.testTag("$tag-prev"), enabled = page.hasPrev && !page.loading)
-        Text(rangeText(page.firstIndex, page.lastIndex, page.total), Modifier.testTag("$tag-range"), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim)
+        Text(rangeText(page.firstIndex, page.lastIndex, page.knownTotal), Modifier.testTag("$tag-range"), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim)
         SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(Res.string.page_next), onNext, Modifier.testTag("$tag-next"), enabled = page.nextCursor != null && !page.loading)
     }
 }

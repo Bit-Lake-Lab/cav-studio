@@ -56,6 +56,7 @@ import com.bitlakelab.cavstudio.resources.list_empty_search
 import com.bitlakelab.cavstudio.resources.list_load_more
 import com.bitlakelab.cavstudio.resources.list_loading
 import com.bitlakelab.cavstudio.resources.list_new
+import com.bitlakelab.cavstudio.resources.list_new_one
 import com.bitlakelab.cavstudio.resources.list_range
 import com.bitlakelab.cavstudio.resources.list_range_many
 import com.bitlakelab.cavstudio.ui.theme.Brand
@@ -212,7 +213,7 @@ fun <T> ListFooter(state: PagedList.State<T>, onMore: () -> Unit, modifier: Modi
         if (state.items.isNotEmpty()) {
             val shown = state.items.size.toLong()
             Text(
-                state.total?.let { stringResource(Res.string.list_count, Fmt.int(shown), Fmt.int(it)) } ?: stringResource(Res.string.list_count_many, Fmt.int(shown)),
+                state.knownTotal?.let { stringResource(Res.string.list_count, Fmt.int(shown), Fmt.int(it)) } ?: stringResource(Res.string.list_count_many, Fmt.int(shown)),
                 style = MaterialTheme.typography.labelSmall, color = Brand.TextFaint,
             )
         }
@@ -251,13 +252,14 @@ fun NewItemsBanner(count: Int, onRefresh: () -> Unit, modifier: Modifier = Modif
     ) {
         Icon(Icons.Outlined.Refresh, null, Modifier.size(15.dp), tint = Brand.Accent)
         Spacer(Modifier.width(7.dp))
-        Text(stringResource(Res.string.list_new, count), style = MaterialTheme.typography.labelMedium, color = Brand.Text)
+        Text(if (count == 1) stringResource(Res.string.list_new_one) else stringResource(Res.string.list_new, count), style = MaterialTheme.typography.labelMedium, color = Brand.Text)
     }
 }
 
 /**
  * What a list says when it has no rows to show: loading, an error with a retry, nothing found for
- * the search, or [empty] when the collection itself is empty. Nothing when there are rows.
+ * the reader's search or filters, or [empty] when what the screen lists is empty (a screen's own
+ * filter, like the Panel's active runs, is not a search). Nothing when there are rows.
  */
 @Composable
 fun <T> ListStatus(state: PagedList.State<T>, onRetry: () -> Unit, modifier: Modifier = Modifier, empty: @Composable () -> Unit = {}) {
@@ -269,7 +271,7 @@ fun <T> ListStatus(state: PagedList.State<T>, onRetry: () -> Unit, modifier: Mod
             Text(stringResource(Res.string.list_loading), style = MaterialTheme.typography.bodySmall, color = Brand.TextDim)
         }
         state.error != null -> ErrorLine(state.error, onRetry, modifier)
-        !state.query.unfiltered -> Text(
+        state.narrowed -> Text(
             stringResource(Res.string.list_empty_search), modifier.fillMaxWidth().padding(20.dp).testTag("list-empty-search"),
             style = MaterialTheme.typography.bodyMedium, color = Brand.TextDim,
         )

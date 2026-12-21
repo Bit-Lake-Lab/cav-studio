@@ -160,6 +160,7 @@
     <string name="list_load_more">Cargar más</string>
     <string name="list_loading">Cargando…</string>
     <string name="list_new">%1$d nuevos — actualizar</string>
+    <string name="list_new_one">1 nuevo — actualizar</string>
     <string name="list_range">%1$s–%2$s de %3$s</string>
     <string name="list_range_many">%1$s–%2$s de muchos</string>
     <string name="members_more">%1$s más</string>
@@ -219,6 +220,7 @@
     <string name="recipe_vocab_size">Tamaño del vocabulario</string>
     <string name="rounds_engine">Motor · dispositivo</string>
     <string name="run_engines_round">Motores en la ronda %1$s</string>
+    <string name="run_members_one">1 instancia</string>
     <string name="run_waiting_members">Esperando instancias que puedan entrenar esta prueba: %1$s</string>
     <string name="runs_search">Buscar entrenamientos…</string>
     <string name="sort_catalog">Catálogo</string>

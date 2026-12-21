@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,46 +22,32 @@ import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.bitlakelab.cavstudio.app.LocalPlatform
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.key
-import kotlinx.coroutines.awaitCancellation
-import androidx.compose.runtime.LaunchedEffect
 import com.bitlakelab.cavstudio.api.ListQuery
+import com.bitlakelab.cavstudio.app.LocalPlatform
 import com.bitlakelab.cavstudio.data.Studio
-import com.bitlakelab.cavstudio.model.ActivityItem
-import com.bitlakelab.cavstudio.model.Event
-import com.bitlakelab.cavstudio.model.RunState
-import com.bitlakelab.cavstudio.ui.components.ListFooter
-import com.bitlakelab.cavstudio.ui.components.ListStatus
-import com.bitlakelab.cavstudio.ui.components.LoadMoreTrigger
-import com.bitlakelab.cavstudio.ui.components.NewItemsBanner
-import com.bitlakelab.cavstudio.ui.components.OnEvents
-import com.bitlakelab.cavstudio.ui.components.collect
-import com.bitlakelab.cavstudio.ui.components.rememberPagedList
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import com.bitlakelab.cavstudio.domain.Fmt
 import com.bitlakelab.cavstudio.domain.Insights
+import com.bitlakelab.cavstudio.model.ActivityItem
+import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.Node
 import com.bitlakelab.cavstudio.model.NodeState
 import com.bitlakelab.cavstudio.model.RoundRecord
 import com.bitlakelab.cavstudio.model.Run
+import com.bitlakelab.cavstudio.model.RunState
 import com.bitlakelab.cavstudio.model.SystemSample
 import com.bitlakelab.cavstudio.resources.*
 import com.bitlakelab.cavstudio.ui.LocalNow
-import com.bitlakelab.cavstudio.ui.ScreenHeader
 import com.bitlakelab.cavstudio.ui.Screen
+import com.bitlakelab.cavstudio.ui.ScreenHeader
 import com.bitlakelab.cavstudio.ui.UiState
 import com.bitlakelab.cavstudio.ui.charts.Sparkline
 import com.bitlakelab.cavstudio.ui.color
@@ -67,7 +55,12 @@ import com.bitlakelab.cavstudio.ui.components.Caption
 import com.bitlakelab.cavstudio.ui.components.CopyBox
 import com.bitlakelab.cavstudio.ui.components.Dot
 import com.bitlakelab.cavstudio.ui.components.EmptyState
+import com.bitlakelab.cavstudio.ui.components.ListFooter
+import com.bitlakelab.cavstudio.ui.components.ListStatus
+import com.bitlakelab.cavstudio.ui.components.LoadMoreTrigger
 import com.bitlakelab.cavstudio.ui.components.Mono
+import com.bitlakelab.cavstudio.ui.components.NewItemsBanner
+import com.bitlakelab.cavstudio.ui.components.OnEvents
 import com.bitlakelab.cavstudio.ui.components.Panel
 import com.bitlakelab.cavstudio.ui.components.PrimaryButton
 import com.bitlakelab.cavstudio.ui.components.ProgressBar
@@ -75,8 +68,16 @@ import com.bitlakelab.cavstudio.ui.components.SecondaryButton
 import com.bitlakelab.cavstudio.ui.components.SectionHeader
 import com.bitlakelab.cavstudio.ui.components.StatTile
 import com.bitlakelab.cavstudio.ui.components.StateChip
+import com.bitlakelab.cavstudio.ui.components.collect
+import com.bitlakelab.cavstudio.ui.components.rememberPagedList
 import com.bitlakelab.cavstudio.ui.label
+import com.bitlakelab.cavstudio.ui.memberCount
 import com.bitlakelab.cavstudio.ui.theme.Brand
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -125,7 +126,8 @@ fun PanelScreen(studio: Studio, ui: UiState) {
                 }
             }
             is Event.NodeUpdated -> {
-                if (!fleet.patch(e.node)) fleet.noteNew()
+                // the fleet card is a short top list, not a feed: a node it lacks is read in (and counted)
+                if (!fleet.patch(e.node)) { fleet.refreshSoon(); allNodes.refreshSoon() }
                 busy.refresh()
             }
             is Event.NodeRemoved -> fleet.remove(e.nodeId)
@@ -290,7 +292,7 @@ fun RunProgressCard(run: Run, rounds: List<RoundRecord>, liveStep: Long?, now: L
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 members.take(8).forEach { m -> Dot(nodes[m.nodeId]?.state?.color ?: Brand.Idle) }
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(Res.string.run_members_count, members.size.toString()), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim)
+                Text(memberCount(members.size), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim)
             }
         }
     }

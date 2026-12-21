@@ -390,7 +390,7 @@ private fun PreviewPanel(studio: Studio, dataset: Dataset, version: DatasetVersi
                 SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(Res.string.page_prev), { cursors.removeAt(cursors.lastIndex) }, Modifier.testTag("preview-prev"), enabled = cursors.size > 1 && !loading)
                 val first = (cursors.size - 1).toLong() * PREVIEW_PAGE + 1
                 Text(
-                    if (p.records.isEmpty()) "" else rangeText(first, first + p.records.size - 1, p.total),
+                    if (p.records.isEmpty()) "" else rangeText(first, first + p.records.size - 1, p.total ?: if (p.nextCursor == null) first + p.records.size - 1 else null),
                     Modifier.testTag("preview-range"), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim,
                 )
                 SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(Res.string.page_next), { cursors.add(p.nextCursor) }, Modifier.testTag("preview-next"), enabled = p.nextCursor != null && !loading)

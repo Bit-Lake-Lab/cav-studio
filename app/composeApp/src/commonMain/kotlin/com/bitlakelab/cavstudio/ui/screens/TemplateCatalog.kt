@@ -122,7 +122,8 @@ private fun TemplateRow(t: Template, highlighted: Boolean) {
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Mono(Fmt.compact(t.params.toDouble()), color = if (highlighted) Brand.Text else Brand.TextDim, size = 13f, modifier = Modifier.testTag("template-params-${t.id}"))
+            // a control that does not count a template's parameters sends 0: nothing to show then
+            Mono(if (t.params > 0) Fmt.compact(t.params.toDouble()) else "—", color = if (highlighted) Brand.Text else Brand.TextDim, size = 13f, modifier = Modifier.testTag("template-params-${t.id}"))
             Spacer(Modifier.height(4.dp))
             TrainableBadges(t.trainableWith)
         }
@@ -156,8 +157,10 @@ private fun TemplateDetail(studio: Studio, t: Template, name: String, onName: (S
             Spacer(Modifier.height(8.dp))
             Text(t.description, style = MaterialTheme.typography.bodyMedium, color = Brand.TextDim)
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Fmt.compact(t.params.toDouble()), style = MaterialTheme.typography.headlineSmall, color = Brand.Text)
+            // the catalog's count, else the analysis of the template at its reference vocabulary
+            val params = t.params.takeIf { it > 0 } ?: analysis?.params
+            if (params != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Fmt.compact(params.toDouble()), style = MaterialTheme.typography.headlineSmall, color = Brand.Text)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(Res.string.catalog_params_at, Fmt.int(t.referenceVocab.toLong())), style = MaterialTheme.typography.bodySmall, color = Brand.TextDim)
             }

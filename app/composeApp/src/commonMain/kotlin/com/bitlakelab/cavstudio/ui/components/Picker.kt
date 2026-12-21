@@ -348,7 +348,7 @@ fun <T> PickerDialog(
             ) {
                 SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(Res.string.page_prev), { state.prevPage() }, Modifier.testTag("$tag-prev"), enabled = page.hasPrev && !page.loading)
                 Text(
-                    if (page.items.isEmpty()) "" else rangeText(page.firstIndex, page.lastIndex, page.total),
+                    if (page.items.isEmpty()) "" else rangeText(page.firstIndex, page.lastIndex, page.knownTotal),
                     Modifier.testTag("$tag-range"), style = MaterialTheme.typography.labelMedium, color = Brand.TextDim,
                 )
                 SmallIconButton(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(Res.string.page_next), { state.nextPage() }, Modifier.testTag("$tag-next"), enabled = page.nextCursor != null && !page.loading)

@@ -325,6 +325,38 @@ class PagedListTest {
     }
 
     @Test
+    fun anEmptyListReadsItselfAgainInsteadOfCounting() = runTest {
+        // a list opened before anything existed: nothing on screen can jump, so no banner
+        val rows = mutableListOf<String>()
+        var reads = 0
+        val list = PagedList(backgroundScope, ListQuery(limit = 10), key = { it }) { reads++; Page(rows.toList(), null, rows.size.toLong()) }
+        list.start()
+        runCurrent()
+        assertTrue(list.items.isEmpty())
+        rows += listOf("a", "b", "c")
+        list.offer("a"); list.offer("b"); list.noteNew()
+        runCurrent()
+        assertEquals(1, reads, "the events of a burst wait for one read")
+        advanceTimeBy(PagedList.REFRESH_SOON_MS + 1)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(listOf("a", "b", "c"), list.items)
+        assertEquals(0, list.state.value.newCount)
+        // with rows on screen, a new one is counted again
+        list.offer("d")
+        assertEquals(1, list.state.value.newCount)
+
+        // a filter the screen opened with is not the reader's search: its empty state is the screen's
+        val active = PagedList(backgroundScope, ListQuery(filters = mapOf("state" to listOf("training"))), key = { it }) { Page(emptyList<String>(), null, 0) }
+        assertTrue(!active.state.value.narrowed)
+        active.setFilter("state", listOf("paused"))
+        assertTrue(active.state.value.narrowed)
+        active.setFilter("state", listOf("training"))
+        active.search("llama")
+        assertTrue(active.state.value.narrowed)
+    }
+
+    @Test
     fun anErrorShowsAndARetryRecovers() = runTest {
         val api = FakeStudioApi()
         api.failWith = ApiException(503, "busy", "control busy")

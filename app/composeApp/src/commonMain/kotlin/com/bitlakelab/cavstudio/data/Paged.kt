@@ -58,13 +58,22 @@ class PagedList<T>(
         val newCount: Int = 0,
         /** Append mode stopped at the bound: narrow the search to see the rest. */
         val capped: Boolean = false,
+        /** The query the list opened with: the screen's own filters, not the reader's. */
+        val base: ListQuery = query,
     ) {
+        /** The reader searched or changed the filters (an empty answer is then "nothing matches"). */
+        val narrowed: Boolean
+            get() = query.q.isNotBlank() || query.filters.filterValues { it.isNotEmpty() } != base.filters.filterValues { it.isNotEmpty() }
+
         val hasMore: Boolean get() = nextCursor != null && !capped
         val hasPrev: Boolean get() = page > 0
 
         /** 1-based index of the first row shown, in page mode. */
         val firstIndex: Long get() = offset + 1
         val lastIndex: Long get() = firstIndex + items.size - 1
+
+        /** [total], or the rows seen once the last page is reached (the control may not count them). */
+        val knownTotal: Long? get() = total ?: if (loaded && nextCursor == null) offset + items.size else null
     }
 
     private val _state = MutableStateFlow(State<T>(initial))
@@ -216,17 +225,36 @@ class PagedList<T>(
         }
     }
 
-    /** A row from an event: patched when loaded, else counted as new (the banner offers a refresh). */
+    /**
+     * A row from an event: patched when loaded, else counted as new (the banner offers a refresh).
+     * An empty list has nothing to jump under the reader, so it reads itself again instead.
+     */
     fun offer(item: T) {
         if (patch(item)) return
         if (!_state.value.loaded) return
-        _state.update { it.copy(newCount = it.newCount + 1) }
+        if (showsNothing()) refreshSoon() else _state.update { it.copy(newCount = it.newCount + 1) }
     }
 
     /** Counts rows that appeared without having them (a creation seen only as an activity line). */
     fun noteNew(count: Int = 1) {
-        _state.update { it.copy(newCount = it.newCount + count) }
+        if (showsNothing()) refreshSoon() else _state.update { it.copy(newCount = it.newCount + count) }
     }
+
+    /**
+     * Reads the first page again shortly; calls in the meantime share that one read, so a burst of
+     * events costs at most one request per [REFRESH_SOON_MS].
+     */
+    fun refreshSoon() {
+        if (soonJob?.isActive == true) return
+        soonJob = scope.launch {
+            delay(REFRESH_SOON_MS)
+            reload()
+        }
+    }
+
+    private var soonJob: Job? = null
+
+    private fun showsNothing(): Boolean = _state.value.let { it.loaded && it.items.isEmpty() && it.page == 0 && it.error == null }
 
     companion object {
         const val MAX_LOADED = 1_000
@@ -234,5 +262,8 @@ class PagedList<T>(
 
         /** Extra requests one load may make to fill a short page. */
         const val MAX_HOPS = 8
+
+        /** How long [refreshSoon] gathers events before it reads. */
+        const val REFRESH_SOON_MS = 1_000L
     }
 }

@@ -89,6 +89,8 @@ tasks.withType<Test>().configureEach {
     providers.gradleProperty("cavstudio.screens.copy").orNull?.let { systemProperty("cavstudio.screens.copy", it) }
     // -Pcavstudio.live=<dir with cav-studio-control and cav-studio-agent> runs LiveControlTest against them
     providers.gradleProperty("cavstudio.live").orNull?.let { systemProperty("cavstudio.live", file(it).absolutePath) }
+    // -Pcavstudio.live.docker=<agent image> adds an agent in a container to LiveBrowseTest
+    providers.gradleProperty("cavstudio.live.docker").orNull?.let { systemProperty("cavstudio.live.docker", it) }
     doFirst { home.get().asFile.mkdirs() }
     maxHeapSize = "2g"
 }

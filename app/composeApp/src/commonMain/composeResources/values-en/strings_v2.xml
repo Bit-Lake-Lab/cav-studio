@@ -160,6 +160,7 @@
     <string name="list_load_more">Load more</string>
     <string name="list_loading">Loading…</string>
     <string name="list_new">%1$d new — refresh</string>
+    <string name="list_new_one">1 new — refresh</string>
     <string name="list_range">%1$s–%2$s of %3$s</string>
     <string name="list_range_many">%1$s–%2$s of many</string>
     <string name="members_more">%1$s more</string>
@@ -219,6 +220,7 @@
     <string name="recipe_vocab_size">Vocabulary size</string>
     <string name="rounds_engine">Engine · device</string>
     <string name="run_engines_round">Engines in round %1$s</string>
+    <string name="run_members_one">1 instance</string>
     <string name="run_waiting_members">Waiting for members that can train this run: %1$s</string>
     <string name="runs_search">Search trainings…</string>
     <string name="sort_catalog">Catalog</string>
