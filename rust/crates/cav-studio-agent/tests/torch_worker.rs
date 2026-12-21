@@ -13,7 +13,7 @@ use cav_studio_agent::torch::{EngineTrainer, TorchTrainer, WORK_DIR, WORKER_DIR}
 use cav_studio_agent::trainer::{InnerInput, TrainError, Trainer};
 use cav_studio_agent::trainer_real::RealTrainer;
 use cav_studio_engine::data::{self, synth};
-use cav_studio_engine::model::{self, Weights};
+use cav_studio_engine::model::Weights;
 use cav_studio_engine::vocab::Vocab;
 use cav_studio_proto::{
     ArchitectureSpec, DatasetKind, EngineKind, Layer, Shard, StepPoint, Task, VocabParams,
@@ -47,9 +47,14 @@ fn fixture() -> Fixture {
             scale_by_sqrt_dim: false,
         }],
     };
-    let global = model::init(&spec, &vocab, None, 1)
-        .unwrap()
-        .to_safetensors();
+    // SGNS weights by their contract names: the worker is faked, only names and shapes matter.
+    let v = vocab.len();
+    let mut w = Weights::new();
+    w.insert("embedding.weight", vec![v, 8], vec![0.01; v * 8])
+        .unwrap();
+    w.insert("context.weight", vec![v, 8], vec![0.0; v * 8])
+        .unwrap();
+    let global = w.to_safetensors();
     let unit = WorkUnit {
         id: "w_1".into(),
         run_id: "r_1".into(),
@@ -321,20 +326,20 @@ fn abort_terminates_the_worker() {
         std::thread::sleep(Duration::from_millis(200));
         a2.store(true, Ordering::SeqCst);
     });
-    let start = Instant::now();
+    // Timed from the first step: starting a new script can take seconds on
+    // macOS (it is checked on first run); the worker sleeps 30 s after its steps.
+    let mut first: Option<Instant> = None;
     let err = t
         .run_unit(f.input(Some(&abort)), &mut |_| {
+            first.get_or_insert_with(Instant::now);
             steps.fetch_add(1, Ordering::SeqCst);
             true
         })
         .unwrap_err();
     assert_eq!(err, TrainError::Aborted);
     assert_eq!(steps.load(Ordering::SeqCst), 3);
-    assert!(
-        start.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        start.elapsed()
-    );
+    let took = first.unwrap().elapsed();
+    assert!(took < Duration::from_secs(10), "{took:?}");
     let pid = std::fs::read_to_string(f.path().join("pid")).unwrap();
     assert!(!alive(pid.trim()), "the worker {pid} still runs");
     assert!(!f.path().join("data").join(WORK_DIR).join("w_1").exists());
@@ -344,17 +349,20 @@ fn abort_terminates_the_worker() {
 fn a_step_callback_saying_stop_terminates_the_worker() {
     let f = fixture();
     let t = f.trainer(&format!("{STEPS}\nsleep 30\n{OK}"));
-    let start = Instant::now();
     let mut seen = 0;
+    let mut first: Option<Instant> = None;
     let err = t
         .run_unit(f.input(None), &mut |_| {
+            first.get_or_insert_with(Instant::now);
             seen += 1;
             seen < 2
         })
         .unwrap_err();
     assert_eq!(err, TrainError::Aborted);
     assert_eq!(seen, 2);
-    assert!(start.elapsed() < Duration::from_secs(5));
+    // Not the 30 s the worker would still sleep (timed from its first step).
+    let took = first.unwrap().elapsed();
+    assert!(took < Duration::from_secs(10), "{took:?}");
 }
 
 #[test]

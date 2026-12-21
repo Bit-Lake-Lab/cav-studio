@@ -18,7 +18,9 @@
 #      reported,
 #   7. tears everything down, also on failure.
 #
-# Needs: Docker, cargo, curl, jq, python3. Env: CAV_STUDIO_E2E_PORT (7711),
+# Needs: Docker, cargo, curl, jq, python3, and the contract-v2 control and
+# engine (template catalog with llama-tiny, native causal_lm, PyTorch in
+# Analysis.trainable_with). Env: CAV_STUDIO_E2E_PORT (7793),
 # CAV_STUDIO_E2E_ROUNDS (6), CAV_STUDIO_E2E_TEMPLATE (llama-tiny),
 # CAV_STUDIO_E2E_DATA (samples/llm/stories/en), CAV_STUDIO_PYTHON (the host
 # agent's Python; unset = no host agent), CAV_STUDIO_E2E_KEEP=1 to keep the
@@ -27,11 +29,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${CAV_STUDIO_E2E_PORT:-7711}"
+PORT="${CAV_STUDIO_E2E_PORT:-7793}"
 ROUNDS="${CAV_STUDIO_E2E_ROUNDS:-6}"
 TEMPLATE="${CAV_STUDIO_E2E_TEMPLATE:-llama-tiny}"
 DATA="${CAV_STUDIO_E2E_DATA:-$ROOT/samples/llm/stories/en}"
-PROJECT="cav-studio-e2e-torch"
+PROJECT="${CAV_STUDIO_E2E_PROJECT:-cav-studio-torch-e2e}"
 COMPOSE=(docker compose -p "$PROJECT" -f "$ROOT/docker/compose.yml" --profile torch)
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cav-studio-e2e-torch.XXXXXX")"
 BASE="http://127.0.0.1:$PORT"
@@ -90,9 +92,6 @@ wait_for() { # wait_for DESCRIPTION TIMEOUT_SECS COMMAND...
     done
 }
 
-# A list endpoint answers a Page ({items}) or, on older controls, an array.
-items() { jq '(.items? // .)'; }
-
 log "building the control$([ "$HOST_AGENT" = 1 ] && echo " and the host agent")"
 PACKAGES=(-p cav-studio-control)
 [ "$HOST_AGENT" = 1 ] && PACKAGES+=(-p cav-studio-agent)
@@ -124,12 +123,12 @@ if [ "$HOST_AGENT" = 1 ]; then
     HOST_PID=$!
     EXPECTED=3
 fi
-online() { [ "$(api GET /v1/nodes | items | jq '[.[] | select(.state == "online" or .state == "busy")] | length')" -ge "$EXPECTED" ]; }
+online() { [ "$(api GET '/v1/nodes?state=online,busy' | jq '.items | length')" -ge "$EXPECTED" ]; }
 wait_for "$EXPECTED online nodes" 180 online
 # PyTorch is probed at start (a few seconds): wait until agent-torch reports it.
-has_torch() { api GET /v1/nodes | items | jq -e '.[] | select(.name == "agent-torch") | any(.engines[]; .kind == "pytorch")' >/dev/null; }
+has_torch() { api GET '/v1/nodes?engine=pytorch' | jq -e 'any(.items[]; .name == "agent-torch")' >/dev/null; }
 wait_for "agent-torch to report the pytorch engine" 120 has_torch
-NODES="$(api GET /v1/nodes | items)"
+NODES="$(api GET /v1/nodes | jq .items)"
 jq -r '.[] | "  \(.name)  \(.id)  \(.hardware.os)/\(.hardware.arch)  container=\(.hardware.container)  " +
     ([.engines[] | "\(.kind) [\([.devices[] | "\(.id)\(if .tflops then " \(.tflops * 100 | round / 100) TFLOPS" else "" end)"] | join(", "))]"] | join("  "))' <<<"$NODES"
 N1="$(jq -r '.[] | select(.name == "agent-1") | .id' <<<"$NODES")"
@@ -139,20 +138,25 @@ export NH; NH="$(jq -r '.[] | select(.name == "host") | .id' <<<"$NODES")"
 ALL="$(jq -c '[.[].id]' <<<"$NODES")"
 
 log "creating a text dataset from $DATA (one record per paragraph)"
-DS="$(api POST /v1/datasets "$(jq -n --arg path "$DATA" \
-    '{name: "stories", kind: "text", source: {type: "path", path: $path, split: "paragraphs"}}')")"
-VID="$(jq -r '(.latest // .versions[0]).id' <<<"$DS")"
-jq -r '(.latest // .versions[0]) | "  version \(.id): \(.stats.records) records, \(.stats.holdout_records) held out"' <<<"$DS"
+# Uploaded as text (the body is a file: a few MB do not fit in an argument).
+cat "$DATA"/*.txt >"$WORK/text.txt"
+jq -n --rawfile text "$WORK/text.txt" \
+    '{name: "stories", kind: "text", source: {type: "text", text: $text, split: "paragraphs"}}' >"$WORK/dataset.json"
+DS="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data-binary "@$WORK/dataset.json" "$BASE/v1/datasets")"
+VID="$(jq -r '.first.id' <<<"$DS")"
+jq -r '.first | "  version \(.id): \(.stats.records) records, \(.stats.holdout_records) held out, \(.stats.tokens) tokens"' <<<"$DS"
 
-TEMPLATES="$(api GET "/v1/templates" | items)"
-jq -e --arg t "$TEMPLATE" 'any(.[]; .id == $t)' <<<"$TEMPLATES" >/dev/null \
-    || fail "the control has no template $TEMPLATE (it needs the contract-v2 template catalog)"
+TPL="$(api GET "/v1/templates/$TEMPLATE" 2>/dev/null)" \
+    || fail "the control has no template $TEMPLATE (it needs the engine's contract-v2 template catalog)"
+jq -e 'any(.trainable_with[]; . == "pytorch")' <<<"$TPL" >/dev/null \
+    || fail "the engine does not list pytorch for $TEMPLATE (trainable_with: $(jq -c .trainable_with <<<"$TPL"))"
 
 create_run() { # create_run NAME ENGINE ROUNDS NODES_JSON
     local recipe
-    recipe="$(jq --arg t "$TEMPLATE" --arg engine "$2" --argjson rounds "$3" \
-        '.[] | select(.id == $t) | .presets.quick | .rounds = $rounds | .eval_every_rounds = 1
-         | .round_timeout_secs = 600 | .engine = $engine | .precision = "fp32"' <<<"$TEMPLATES")"
+    recipe="$(jq --arg engine "$2" --argjson rounds "$3" \
+        '.presets.quick | .rounds = $rounds | .eval_every_rounds = 1
+         | .round_timeout_secs = 600 | .engine = $engine | .precision = "fp32"' <<<"$TPL")"
     api POST /v1/runs "$(jq -n --arg name "$1" --arg vid "$VID" --arg t "$TEMPLATE" \
         --argjson recipe "$recipe" --argjson ids "$4" \
         '{name: $name, dataset_version: $vid, architecture: {type: "template", id: $t},
@@ -182,7 +186,7 @@ log "run 1: $TEMPLATE, engine auto, $ROUNDS rounds on every node"
 RID="$(create_run "e2e torch mixed" auto "$ROUNDS" "$ALL" | jq -r .id)"
 wait_run "$RID" 1800
 RUN="$(api GET "/v1/runs/$RID")"
-R1="$(api GET "/v1/runs/$RID/rounds?sort=round" | items)"
+R1="$(api GET "/v1/runs/$RID/rounds?sort=round&limit=500" | jq .items)"
 show_rounds "$R1"
 STATE="$(jq -r .state <<<"$RUN")"
 ENGINES="$(jq -c '[.[].members[] | select(.outcome == "done") | .engine] | unique' <<<"$R1")"
@@ -206,7 +210,7 @@ check "perplexity reported ($PPL)" '[ -n "$PPL" ]'
 log "run 2: $TEMPLATE, engine pytorch, 3 rounds on agent-torch (PyTorch on CPU in Docker)"
 RID2="$(create_run "e2e torch cpu" pytorch 3 "[\"$NT\"]" | jq -r .id)"
 wait_run "$RID2" 1200
-R2="$(api GET "/v1/runs/$RID2/rounds?sort=round" | items)"
+R2="$(api GET "/v1/runs/$RID2/rounds?sort=round&limit=500" | jq .items)"
 show_rounds "$R2"
 STATE2="$(api GET "/v1/runs/$RID2" | jq -r .state)"
 check "run 2 completed (state: $STATE2)" '[ "$STATE2" = completed ]'
@@ -215,6 +219,6 @@ check "agent-torch trained run 2 with PyTorch on cpu" \
 check "tokens per second reported" \
     'jq -e "any(.[].members[]; (.tokens_per_sec // 0) > 0)" <<<"$R2" >/dev/null'
 
-GEN="$(api POST "/v1/runs/$RID/infer" '{"op":"generate","prompt":"Once upon a time","max_tokens":40}' || true)"
-[ -n "$GEN" ] && echo "  run 1 continues \"Once upon a time\": $(jq -c '.text // .items // .' <<<"$GEN" | head -c 300)"
+GEN="$(api POST "/v1/runs/$RID/infer" '{"op":"generate","prompt":"Once upon a time","max_tokens":40,"temperature":0,"top_k":0}' || true)"
+[ -n "$GEN" ] && echo "  run 1 continues \"Once upon a time\": $(jq -r '.text // .' <<<"$GEN" | head -c 300)"
 [ "$FAILED" -eq 0 ] || fail "some checks failed"
