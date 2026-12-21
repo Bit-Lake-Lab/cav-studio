@@ -201,3 +201,144 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
     a.stop().await.unwrap();
     b.stop().await.unwrap();
 }
+
+/// The first `n` stories of the Spanish sample (one per paragraph).
+fn cuentos(n: usize) -> String {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../samples/llm/stories/es/cuentos.txt"
+    );
+    let text = std::fs::read_to_string(path).expect("samples/llm/stories/es/cuentos.txt");
+    text.split("\n\n").take(n).collect::<Vec<_>>().join("\n\n")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "slow without optimizations: runs with `cargo test --release`"
+)]
+async fn a_small_language_model_on_two_agents() {
+    let h = Harness::start_with(Arc::new(RealEngine::default())).await;
+    let a = h.spawn_agent("a", Arc::new(RealTrainer::default())).await;
+    let b = h.spawn_agent("b", Arc::new(RealTrainer::default())).await;
+    h.wait_online(&[&a.node_id, &b.node_id]).await;
+
+    // A folder on the control's machine: the control reads it, the engine
+    // splits it into one record per story.
+    let dir = h.dir.path().join("cuentos");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("cuentos.txt"), cuentos(400)).unwrap();
+    let ds: Dataset = h
+        .post(
+            "/v1/datasets",
+            CreateDataset {
+                name: "cuentos".into(),
+                kind: DatasetKind::Text,
+                source: DatasetSource::Path {
+                    path: dir.to_string_lossy().into_owned(),
+                    split: TextSplit::Paragraphs,
+                },
+            },
+        )
+        .await;
+    let version = ds.first.as_ref().unwrap();
+    assert_eq!(version.stats.records, 400);
+
+    // The catalog answers in the language asked for.
+    let es: Template = h
+        .http
+        .get(h.path("/v1/templates/llama-tiny"))
+        .bearer_auth(&h.token)
+        .header("Accept-Language", "es-ES,es;q=0.9")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let en: Template = h.get("/v1/templates/llama-tiny").await;
+    assert_ne!(es.title, en.title);
+    assert_eq!(es.spec.layers, en.spec.layers);
+    let quick = &en.presets["quick"];
+    assert_eq!(quick.tokenizer.kind, TokenizerKind::ByteBpe);
+
+    let recipe = Recipe {
+        rounds: 6,
+        inner_steps: 20,
+        global_batch: 8,
+        eval_every_rounds: 1,
+        tokenizer: TokenizerSpec {
+            kind: TokenizerKind::ByteBpe,
+            vocab_size: 1024,
+        },
+        lm: Some(LmParams { seq_len: 64 }),
+        ..quick.clone()
+    };
+    let run: Run = h
+        .post(
+            "/v1/runs",
+            CreateRun {
+                name: "cuentos".into(),
+                dataset_version: version.id.clone(),
+                architecture: ArchitectureRef::Template {
+                    id: "llama-tiny".into(),
+                },
+                recipe: recipe.clone(),
+                nodes: ids(&[&a.node_id, &b.node_id]),
+                parent: None,
+                hypothesis: Some("the perplexity falls".into()),
+            },
+        )
+        .await;
+    let vocab = run.vocab_size.unwrap();
+    assert!((258..=1024).contains(&vocab), "byte BPE of {vocab} ids");
+    let run = h
+        .wait_state(&run.id, RunState::Completed, Duration::from_secs(600))
+        .await;
+
+    let rounds = h.rounds(&run.id).await;
+    assert_eq!(rounds.len(), 6);
+    let evals: Vec<&EvalReport> = rounds.iter().filter_map(|r| r.eval.as_ref()).collect();
+    assert_eq!(evals.len(), 6);
+    let ppl: Vec<f64> = evals.iter().map(|e| e.perplexity.unwrap()).collect();
+    let loss: Vec<f64> = rounds.iter().map(|r| r.train_loss.unwrap()).collect();
+    let tps: Vec<f64> = rounds
+        .iter()
+        .flat_map(|r| r.members.iter().filter_map(|m| m.tokens_per_sec))
+        .collect();
+    println!(
+        "train loss {loss:.2?}\nheld-out perplexity {ppl:.1?} (vocabulary {vocab})\ntokens/s per member {tps:.0?}"
+    );
+    for (e, p) in evals.iter().zip(&ppl) {
+        assert!((e.holdout_loss.exp() - p).abs() < 1e-6 * p);
+    }
+    assert!(loss[5] < loss[0], "train loss {loss:?}");
+    assert!(ppl[5] < 0.8 * ppl[0], "perplexity {ppl:?}");
+    assert!(ppl[5] < vocab as f64 / 10.0, "perplexity {ppl:?}");
+    assert!(!tps.is_empty() && tps.iter().all(|t| *t > 0.0));
+
+    // Playground: a continuation and the perplexity of a text.
+    let out: InferResponse = h
+        .post(
+            &format!("/v1/runs/{}/infer", run.id),
+            serde_json::json!({"op": "generate", "prompt": "Había una vez", "max_tokens": 24, "temperature": 0.0, "top_k": 0}),
+        )
+        .await;
+    let InferResponse::Generate { text, tokens, .. } = out else {
+        panic!("generate")
+    };
+    println!("\"Había una vez\" → {text:?}");
+    assert!(tokens > 0 && !text.is_empty());
+    let p: InferResponse = h
+        .post(
+            &format!("/v1/runs/{}/infer", run.id),
+            serde_json::json!({"op": "perplexity", "text": "Había una vez un gato que vivía en un pueblo."}),
+        )
+        .await;
+    let InferResponse::Perplexity { value, tokens, .. } = p else {
+        panic!("perplexity")
+    };
+    assert!(value.is_finite() && value > 1.0 && tokens > 5);
+    a.stop().await.unwrap();
+    b.stop().await.unwrap();
+}

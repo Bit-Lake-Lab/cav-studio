@@ -182,6 +182,10 @@ fn lm_recipe(seq: u32, vocab: u32) -> Recipe {
 }
 
 #[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "slow without optimizations: runs with `cargo test --release`"
+)]
 fn every_trainable_template_trains_and_the_others_say_why_not() {
     let corpus = stories(120);
     let mut trained = 0;
@@ -249,6 +253,10 @@ fn the_first_batch_loss_of_a_fresh_model_is_near_uniform() {
 }
 
 #[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "slow without optimizations: runs with `cargo test --release`"
+)]
 fn a_tiny_llama_learns_a_repetitive_corpus() {
     let data = text_data(&stories(400), 3);
     let mut recipe = lm_recipe(32, 400);

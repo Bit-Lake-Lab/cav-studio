@@ -52,6 +52,8 @@ struct T {
     vocab: u32,
     tokenizer: TokenizerKind,
     schema: u32,
+    /// Scales the inner learning rate of the language-model presets.
+    lr_scale: f64,
 }
 
 impl T {
@@ -85,6 +87,7 @@ impl T {
                 TokenizerKind::Word
             },
             schema: 2,
+            lr_scale: 1.0,
         }
     }
 
@@ -607,30 +610,35 @@ fn catalog() -> Vec<T> {
                 decoder(128, 4, pre_norm(&r, attn(llama), mlp(384, Swiglu, false)), r.clone(), true),
             )
         },
-        T::new(
-            "lstm-lm",
-            F::Llm,
-            lm,
-            ("LSTM language model", "Modelo de lenguaje LSTM"),
-            (
-                "Two LSTM layers predict the next token: the classic recurrent language model, with no attention.",
-                "Dos capas LSTM predicen el siguiente token: el modelo de lenguaje recurrente clásico, sin atención.",
-            ),
-            &["lstm", "recurrent"],
-            vec![
-                emb(128),
-                Layer::Recurrent {
-                    cell: RnnCell::Lstm,
-                    hidden: 256,
-                },
-                Layer::Dropout { p: 0.1 },
-                Layer::Recurrent {
-                    cell: RnnCell::Lstm,
-                    hidden: 256,
-                },
-                head(false),
-            ],
-        ),
+        // Without normalization layers the recurrent model needs a larger
+        // step to leave the unigram plateau early (measured on the stories).
+        T {
+            lr_scale: 3.0,
+            ..T::new(
+                "lstm-lm",
+                F::Llm,
+                lm,
+                ("LSTM language model", "Modelo de lenguaje LSTM"),
+                (
+                    "Two LSTM layers predict the next token: the classic recurrent language model, with no attention.",
+                    "Dos capas LSTM predicen el siguiente token: el modelo de lenguaje recurrente clásico, sin atención.",
+                ),
+                &["lstm", "recurrent"],
+                vec![
+                    emb(128),
+                    Layer::Recurrent {
+                        cell: RnnCell::Lstm,
+                        hidden: 256,
+                    },
+                    Layer::Dropout { p: 0.1 },
+                    Layer::Recurrent {
+                        cell: RnnCell::Lstm,
+                        hidden: 256,
+                    },
+                    head(false),
+                ],
+            )
+        },
         // ── moe ──
         T::new(
             "mixtral-tiny",
@@ -1109,10 +1117,16 @@ pub fn all(lang: Lang) -> Vec<Template> {
                 Lang::En,
             );
             let presets = match t.task {
-                Task::CausalLm => lm_presets(
-                    t.tokenizer,
-                    crate::net::max_positions(&spec).map(|m| m as u32),
-                ),
+                Task::CausalLm => {
+                    let mut p = lm_presets(
+                        t.tokenizer,
+                        crate::net::max_positions(&spec).map(|m| m as u32),
+                    );
+                    for r in p.values_mut() {
+                        r.inner_lr *= t.lr_scale;
+                    }
+                    p
+                }
                 _ if trainable => defaults::presets(t.task),
                 _ => BTreeMap::new(),
             };

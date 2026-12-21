@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use cav_studio_engine as eng;
+use cav_studio_engine::Tokenizer;
 use cav_studio_engine::data::DatasetContent;
 use cav_studio_engine::model::Weights;
-use cav_studio_engine::Tokenizer;
 use cav_studio_engine::outer::OuterState;
 use cav_studio_proto::{
     Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource, EvalReport,
@@ -79,7 +79,9 @@ impl RealEngine {
     }
 
     fn vocab(&self, v: &VocabRef) -> EngineResult<Arc<Tokenizer>> {
-        cached(&self.vocabs, v.id, || Tokenizer::from_json(v.json).map_err(e))
+        cached(&self.vocabs, v.id, || {
+            Tokenizer::from_json(v.json).map_err(e)
+        })
     }
 }
 
