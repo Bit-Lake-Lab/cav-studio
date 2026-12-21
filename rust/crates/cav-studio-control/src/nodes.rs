@@ -3,9 +3,11 @@
 use std::collections::VecDeque;
 
 use cav_studio_proto::{
-    AgentCommand, Calibration, CreateEnrollCode, EnrollCode, EnrollCodeCreated, EnrollRequest,
-    EnrollResponse, Event, Heartbeat, HeartbeatResponse, Node, NodeState, SystemSample, UpdateNode,
+    AgentCommand, AgentEngines, Calibration, CreateEnrollCode, EnrollCode, EnrollCodeCreated,
+    EnrollRequest, EnrollResponse, Event, Heartbeat, HeartbeatResponse, Node, NodeState,
+    SystemSample, UpdateNode,
 };
+use serde_json::json;
 
 use crate::error::{ApiErr, ApiResult};
 use crate::state::{App, NodeRt};
@@ -14,14 +16,12 @@ use crate::util::{format_code, hash_secret, new_code, new_id, new_token, normali
 
 pub const DEFAULT_CODE_TTL_SECS: u64 = 600;
 pub const MAX_CODE_TTL_SECS: u64 = 7 * 24 * 3600;
-/// Used and expired codes stay listed this long.
-const RECENT_MS: i64 = 24 * 3600 * 1000;
 
 fn masked(prefix: &str) -> String {
     format!("{prefix}-****")
 }
 
-fn code_view(c: &CodeRow, clear: Option<&str>) -> EnrollCode {
+pub(crate) fn code_view(c: &CodeRow, clear: Option<&str>) -> EnrollCode {
     EnrollCode {
         code: clear.map(format_code).unwrap_or_else(|| masked(&c.prefix)),
         labels: c.labels.clone(),
@@ -73,16 +73,6 @@ pub fn create_code(app: &App, req: CreateEnrollCode) -> ApiResult<EnrollCodeCrea
             "docker run -d -e CAV_STUDIO_SERVER={url} -e CAV_STUDIO_CODE={shown} cav-studio-agent"
         ),
     })
-}
-
-pub fn list_codes(app: &App) -> ApiResult<Vec<EnrollCode>> {
-    let now = now_ms();
-    let g = app.lock();
-    Ok(g.store
-        .list_codes(now, now - RECENT_MS)?
-        .iter()
-        .map(|c| code_view(c, None))
-        .collect())
 }
 
 pub fn delete_code(app: &App, prefix: &str) -> ApiResult<()> {
@@ -146,6 +136,7 @@ fn enroll_locked(app: &App, code: &str, req: EnrollRequest) -> ApiResult<EnrollR
     let name = Some(req.name.trim().to_string())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| req.hardware.hostname.clone());
+    let cpu_gflops = req.calibration.as_ref().map(|c| c.cpu_gflops);
     let node = Node {
         id: id.clone(),
         name,
@@ -158,7 +149,7 @@ fn enroll_locked(app: &App, code: &str, req: EnrollRequest) -> ApiResult<EnrollR
         last_seen: now,
         system: None,
         work: None,
-        engines: req.engines,
+        engines: crate::engines::normalized(req.engines, cpu_gflops),
     };
     row.uses += 1;
     row.used_by.push(id.clone());
@@ -191,6 +182,14 @@ fn enroll_locked(app: &App, code: &str, req: EnrollRequest) -> ApiResult<EnrollR
         code: masked(&row.prefix),
         node_id: id.clone(),
     });
+    let engines: Vec<_> = g.nodes[&id].node.engines.iter().map(|e| e.kind).collect();
+    g.activity(
+        &app.events,
+        "node_enrolled",
+        None,
+        Some(&id),
+        json!({"code": masked(&row.prefix), "engines": engines}),
+    );
     tracing::info!(node = %id, "node enrolled");
     drop(g);
     app.wake.notify_one();
@@ -222,6 +221,13 @@ pub fn authenticate(app: &App, token: &str) -> ApiResult<(String, bool)> {
         rt.offline = false;
         tracing::info!(node = %id, "node back online");
         g.emit_node(&app.events, &id);
+        g.activity(
+            &app.events,
+            "node_state",
+            None,
+            Some(&id),
+            json!({"state": "online", "from": "offline"}),
+        );
         app.wake.notify_one();
     }
     Ok((id, revoked))
@@ -286,9 +292,22 @@ pub fn calibration(app: &App, id: &str, c: Calibration) {
     g.emit_node(&app.events, id);
 }
 
-pub fn list(app: &App) -> Vec<Node> {
-    let g = app.lock();
-    g.nodes.keys().filter_map(|id| g.node_view(id)).collect()
+/// `POST /v1/agent/engines`: the agent's engines changed (PyTorch installed,
+/// a GPU added); the calibration may come with them.
+pub fn set_engines(app: &App, id: &str, req: AgentEngines) {
+    let mut g = app.lock();
+    if let Some(rt) = g.nodes.get_mut(id) {
+        if let Some(c) = req.calibration {
+            rt.node.calibration = Some(c);
+        }
+        let cpu = rt.node.calibration.as_ref().map(|c| c.cpu_gflops);
+        rt.node.engines = crate::engines::normalized(req.engines, cpu);
+        tracing::info!(node = id, engines = ?rt.node.engines.iter().map(|e| e.kind).collect::<Vec<_>>(), "node engines changed");
+    }
+    persist(&g, id);
+    g.emit_node(&app.events, id);
+    drop(g);
+    app.wake.notify_one();
 }
 
 pub fn get(app: &App, id: &str) -> ApiResult<Node> {
@@ -315,6 +334,7 @@ pub fn update(app: &App, id: &str, req: UpdateNode) -> ApiResult<Node> {
     if let Some(labels) = req.labels {
         rt.node.labels = clean_labels(labels);
     }
+    let mut drained = None;
     if let Some(drain) = req.drain
         && drain != rt.draining
     {
@@ -326,8 +346,23 @@ pub fn update(app: &App, id: &str, req: UpdateNode) -> ApiResult<Node> {
         } else {
             AgentCommand::Undrain
         });
+        drained = Some(drain);
     }
     persist(&g, id);
+    if let Some(d) = drained {
+        let (state, from) = if d {
+            ("draining", "online")
+        } else {
+            ("online", "draining")
+        };
+        g.activity(
+            &app.events,
+            "node_state",
+            None,
+            Some(id),
+            json!({"state": state, "from": from}),
+        );
+    }
     g.emit_node(&app.events, id);
     let node = g.node_view(id).expect("exists");
     drop(g);

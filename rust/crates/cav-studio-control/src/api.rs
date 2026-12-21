@@ -1,37 +1,43 @@
 //! HTTP routes of docs/API.md.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body as AxBody, Bytes};
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, Request, State};
+use axum::handler::Handler;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use cav_studio_proto::{
-    API_VERSION, AnalyzeRequest, Calibration, CreateArchitecture, CreateDataset, CreateEnrollCode,
-    CreateRun, CreateVersion, EnrollRequest, Heartbeat, InferRequest, MembershipChange, NodeState,
-    Promote, RunState, Status, UpdateNode, WorkFailure, WorkLeaseResponse, WorkMetrics,
-    WorkResultMeta,
+    API_VERSION, AgentEngines, AnalyzeRequest, Calibration, CreateArchitecture, CreateDataset,
+    CreateEnrollCode, CreateRun, CreateVersion, EnrollRequest, Heartbeat, InferRequest,
+    MembershipChange, NodeState, Promote, RunState, SeriesSet, Status, UpdateNode, WorkFailure,
+    WorkLeaseResponse, WorkMetrics, WorkResultMeta,
 };
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 
 use crate::coord::{self, Action};
+use crate::engine::Lang;
 use crate::error::{ApiErr, ApiResult, Body};
+use crate::page::ListParams;
 use crate::state::SharedApp;
-use crate::{data, nodes, runs};
+use crate::{data, lists, nodes, runs, series};
 
 use axum::Json as J;
 
 /// Largest result upload.
 pub const MAX_RESULT_BYTES: usize = 2 << 30;
-/// Largest admin request (datasets pasted as text or JSONL).
-pub const MAX_ADMIN_BODY: usize = 512 << 20;
+/// Largest admin request, but for dataset creation.
+pub const MAX_ADMIN_BODY: usize = 16 << 20;
+/// Largest `POST /v1/datasets` (datasets pasted as text, JSONL or files).
+pub const MAX_DATASET_BODY: usize = 1 << 30;
 pub const MAX_CALIBRATION_BLOB: u64 = 16 << 20;
 
 pub fn router(app: SharedApp) -> Router {
@@ -47,7 +53,9 @@ pub fn router(app: SharedApp) -> Router {
             get(get_node).patch(update_node).delete(delete_node),
         )
         .route("/v1/nodes/{id}/system", get(node_system))
-        .route("/v1/templates", get(templates))
+        .route("/v1/labels", get(list_labels))
+        .route("/v1/templates", get(list_templates))
+        .route("/v1/templates/{id}", get(get_template))
         .route(
             "/v1/architectures",
             get(list_architectures).post(create_architecture),
@@ -57,9 +65,16 @@ pub fn router(app: SharedApp) -> Router {
             "/v1/architectures/{id}",
             get(get_architecture).delete(delete_architecture),
         )
-        .route("/v1/datasets", get(list_datasets).post(create_dataset))
+        .route(
+            "/v1/datasets",
+            get(list_datasets).post(create_dataset.layer(DefaultBodyLimit::max(MAX_DATASET_BODY))),
+        )
         .route("/v1/datasets/{id}", get(get_dataset).delete(delete_dataset))
-        .route("/v1/datasets/{id}/versions", post(create_version))
+        .route(
+            "/v1/datasets/{id}/versions",
+            get(list_versions).post(create_version),
+        )
+        .route("/v1/datasets/{id}/versions/{vid}", get(get_version))
         .route("/v1/datasets/{id}/versions/{vid}/preview", get(preview))
         .route("/v1/runs", get(list_runs).post(create_run))
         .route("/v1/runs/{id}", get(get_run).delete(delete_run))
@@ -68,11 +83,14 @@ pub fn router(app: SharedApp) -> Router {
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/runs/{id}/members", put(members))
         .route("/v1/runs/{id}/rounds", get(rounds))
+        .route("/v1/runs/{id}/rounds/{round}", get(get_round))
+        .route("/v1/runs/{id}/series", get(run_series))
         .route("/v1/runs/{id}/metrics", get(metrics))
         .route("/v1/runs/{id}/checkpoints", get(checkpoints))
         .route("/v1/runs/{id}/promote", post(promote))
         .route("/v1/runs/{id}/infer", post(infer))
         .route("/v1/runs/{id}/export", get(export))
+        .route("/v1/activity", get(activity))
         .route("/v1/events", get(events))
         .layer(DefaultBodyLimit::max(MAX_ADMIN_BODY))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_admin));
@@ -80,6 +98,7 @@ pub fn router(app: SharedApp) -> Router {
         .route("/v1/agent/enroll", post(enroll))
         .route("/v1/agent/heartbeat", post(heartbeat))
         .route("/v1/agent/calibration", post(calibration))
+        .route("/v1/agent/engines", post(agent_engines))
         .route("/v1/agent/calibration/blob", get(calibration_blob))
         .route("/v1/agent/claim", post(claim))
         .route("/v1/agent/leave", post(leave))
@@ -99,6 +118,33 @@ pub fn router(app: SharedApp) -> Router {
         .merge(agent)
         .fallback(|| async { ApiErr::not_found("no such route") })
         .with_state(app)
+}
+
+/// The language of `Accept-Language` (`es` or `en`, default `en`).
+pub struct AcceptLang(pub Lang);
+
+impl<S: Send + Sync> FromRequestParts<S> for AcceptLang {
+    type Rejection = Infallible;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        let header = parts
+            .headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok());
+        Ok(AcceptLang(Lang::from_accept_language(header)))
+    }
+}
+
+/// The query string of a list (`limit`, `cursor`, `q`, `sort`, filters).
+pub struct List(pub ListParams);
+
+impl<S: Send + Sync> FromRequestParts<S> for List {
+    type Rejection = ApiErr;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiErr> {
+        let Query(raw) = Query::<HashMap<String, String>>::from_request_parts(parts, state)
+            .await
+            .map_err(|e| ApiErr::invalid(e.body_text()))?;
+        Ok(List(ListParams::new(raw)?))
+    }
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -186,8 +232,8 @@ async fn create_code(
     Ok(J(nodes::create_code(&app, req)?))
 }
 
-async fn list_codes(State(app): State<SharedApp>) -> ApiResult<impl IntoResponse> {
-    Ok(J(nodes::list_codes(&app)?))
+async fn list_codes(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::codes(&app, &p)?))
 }
 
 async fn delete_code(
@@ -198,8 +244,12 @@ async fn delete_code(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_nodes(State(app): State<SharedApp>) -> impl IntoResponse {
-    J(nodes::list(&app))
+async fn list_nodes(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::nodes(&app, &p)?))
+}
+
+async fn list_labels(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::labels(&app, &p)?))
 }
 
 async fn get_node(
@@ -240,12 +290,30 @@ async fn node_system(
 
 // ───────────────────────────── architectures ─────────────────────────────
 
-async fn templates(State(app): State<SharedApp>) -> impl IntoResponse {
-    J(app.engine.templates())
+async fn list_templates(
+    State(app): State<SharedApp>,
+    AcceptLang(lang): AcceptLang,
+    List(p): List,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::templates(&app, &p, lang)?))
 }
 
-async fn list_architectures(State(app): State<SharedApp>) -> ApiResult<impl IntoResponse> {
-    Ok(J(app.lock().store.list_architectures()?))
+async fn get_template(
+    State(app): State<SharedApp>,
+    AcceptLang(lang): AcceptLang,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let t = app.engine.templates(lang).into_iter().find(|t| t.id == id);
+    Ok(J(t.ok_or_else(|| {
+        ApiErr::not_found(format!("template {id}"))
+    })?))
+}
+
+async fn list_architectures(
+    State(app): State<SharedApp>,
+    List(p): List,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::architectures(&app, &p)?))
 }
 
 async fn create_architecture(
@@ -269,26 +337,29 @@ async fn delete_architecture(
     State(app): State<SharedApp>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    if !app.lock().store.delete_architecture(&id)? {
-        return Err(ApiErr::not_found(format!("architecture {id}")));
-    }
+    runs::delete_architecture(&app, &id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn analyze(
     State(app): State<SharedApp>,
+    AcceptLang(lang): AcceptLang,
     Body(req): Body<AnalyzeRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let engine = app.engine.clone();
-    Ok(J(
-        tokio::task::spawn_blocking(move || engine.analyze(&req)).await?
-    ))
+    Ok(J(tokio::task::spawn_blocking(move || {
+        engine.analyze(&req, lang)
+    })
+    .await?))
 }
 
 // ───────────────────────────── datasets ─────────────────────────────
 
-async fn list_datasets(State(app): State<SharedApp>) -> ApiResult<impl IntoResponse> {
-    Ok(J(data::list(&app)?))
+async fn list_datasets(
+    State(app): State<SharedApp>,
+    List(p): List,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::datasets(&app, &p)?))
 }
 
 async fn create_dataset(
@@ -313,6 +384,14 @@ async fn delete_dataset(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn list_versions(
+    State(app): State<SharedApp>,
+    Path(id): Path<String>,
+    List(p): List,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::versions(&app, &id, &p)?))
+}
+
 async fn create_version(
     State(app): State<SharedApp>,
     Path(id): Path<String>,
@@ -321,23 +400,27 @@ async fn create_version(
     Ok(J(data::create_version(&app, &id, req).await?))
 }
 
-#[derive(Deserialize)]
-struct LimitQuery {
-    limit: Option<u32>,
+async fn get_version(
+    State(app): State<SharedApp>,
+    Path((id, vid)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(data::get_version(&app, &id, &vid)?))
 }
 
 async fn preview(
     State(app): State<SharedApp>,
     Path((id, vid)): Path<(String, String)>,
-    Query(q): Query<LimitQuery>,
+    List(p): List,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(J(data::preview(&app, &id, &vid, q.limit.unwrap_or(20))?))
+    let pq = data::PreviewQuery::parse(&p)?;
+    let page = tokio::task::spawn_blocking(move || data::preview(&app, &id, &vid, &pq)).await??;
+    Ok(J(page))
 }
 
 // ───────────────────────────── runs ─────────────────────────────
 
-async fn list_runs(State(app): State<SharedApp>) -> impl IntoResponse {
-    J(runs::list(&app))
+async fn list_runs(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::runs(&app, &p)?))
 }
 
 async fn create_run(
@@ -391,8 +474,51 @@ async fn members(
 async fn rounds(
     State(app): State<SharedApp>,
     Path(id): Path<String>,
+    List(p): List,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(J(runs::rounds(&app, &id)?))
+    Ok(J(lists::rounds(&app, &id, &p)?))
+}
+
+async fn get_round(
+    State(app): State<SharedApp>,
+    Path((id, round)): Path<(String, u32)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::round(&app, &id, round)?))
+}
+
+fn number<T: std::str::FromStr>(p: &ListParams, name: &str) -> ApiResult<Option<T>> {
+    p.get(name)
+        .map(|v| {
+            v.parse::<T>()
+                .map_err(|_| ApiErr::invalid(format!("{name} must be a number")))
+        })
+        .transpose()
+}
+
+async fn run_series(
+    State(app): State<SharedApp>,
+    Path(id): Path<String>,
+    List(p): List,
+) -> ApiResult<J<SeriesSet>> {
+    let names = p.list("names");
+    let node = series::NodeSel::parse(p.get("node"));
+    let max_points = number::<usize>(&p, "max_points")?
+        .unwrap_or(series::DEFAULT_MAX_POINTS)
+        .clamp(1, series::MAX_POINTS);
+    let from = number::<u64>(&p, "from_step")?;
+    let to = number::<u64>(&p, "to_step")?;
+    runs::get(&app, &id)?;
+    let set = tokio::task::spawn_blocking(move || -> ApiResult<SeriesSet> {
+        let conn = app.read();
+        let rows = series::find(&conn, &id, &names, &node)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            out.push(series::points(&conn, row, from, to, max_points)?.0);
+        }
+        Ok(SeriesSet { series: out })
+    })
+    .await??;
+    Ok(J(set))
 }
 
 #[derive(Deserialize)]
@@ -400,6 +526,7 @@ struct MetricsQuery {
     since: Option<u64>,
     names: Option<String>,
     node: Option<String>,
+    limit: Option<u32>,
 }
 
 async fn metrics(
@@ -423,14 +550,20 @@ async fn metrics(
         q.since.unwrap_or(0),
         &names,
         node,
+        q.limit.unwrap_or(runs::METRICS_PAGE),
     )?))
 }
 
 async fn checkpoints(
     State(app): State<SharedApp>,
     Path(id): Path<String>,
+    List(p): List,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(J(runs::checkpoints(&app, &id)?))
+    Ok(J(lists::checkpoints(&app, &id, &p)?))
+}
+
+async fn activity(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::activity(&app, &p)?))
 }
 
 async fn promote(
@@ -522,6 +655,15 @@ async fn calibration(
     Body(c): Body<Calibration>,
 ) -> StatusCode {
     nodes::calibration(&app, &id, c);
+    StatusCode::NO_CONTENT
+}
+
+async fn agent_engines(
+    State(app): State<SharedApp>,
+    NodeAuth(id): NodeAuth,
+    Body(e): Body<AgentEngines>,
+) -> StatusCode {
+    nodes::set_engines(&app, &id, e);
     StatusCode::NO_CONTENT
 }
 

@@ -49,6 +49,15 @@ impl Fixture {
     }
 
     async fn node(&self, name: &str) -> String {
+        self.node_with(name, vec![], None).await
+    }
+
+    async fn node_with(
+        &self,
+        name: &str,
+        engines: Vec<EngineInfo>,
+        calibration: Option<Calibration>,
+    ) -> String {
         let code = crate::nodes::create_code(self.app(), CreateEnrollCode::default()).unwrap();
         let req = EnrollRequest {
             code: code.enroll.code,
@@ -62,9 +71,9 @@ impl Fixture {
                 gpus: vec![],
                 container: true,
             },
-            calibration: None,
+            calibration,
             agent_version: "t".into(),
-            engines: vec![],
+            engines,
             labels: vec![],
         };
         crate::nodes::enroll(self.app(), req).await.unwrap().node_id
@@ -146,15 +155,6 @@ impl Fixture {
         weights: &[f32],
         examples: u64,
     ) -> ApiResult<()> {
-        let (run, sig) = result_target(self.app(), node, work)?;
-        assert_eq!(
-            self.app()
-                .engine
-                .weights_signature(&encode(weights))
-                .unwrap(),
-            sig
-        );
-        write_atomic(&self.app().paths.work_result(&run, work), &encode(weights)).unwrap();
         let meta = WorkResultMeta {
             examples,
             steps: 4,
@@ -164,6 +164,25 @@ impl Fixture {
             device: None,
             tokens: None,
         };
+        self.upload_meta(node, work, weights, meta).await
+    }
+
+    async fn upload_meta(
+        &self,
+        node: &str,
+        work: &str,
+        weights: &[f32],
+        meta: WorkResultMeta,
+    ) -> ApiResult<()> {
+        let (run, sig) = result_target(self.app(), node, work)?;
+        assert_eq!(
+            self.app()
+                .engine
+                .weights_signature(&encode(weights))
+                .unwrap(),
+            sig
+        );
+        write_atomic(&self.app().paths.work_result(&run, work), &encode(weights)).unwrap();
         accept_result(self.app(), node, work, meta, 64)
     }
 }
@@ -433,4 +452,178 @@ async fn a_removed_member_is_dropped_and_leaves_at_the_boundary() {
         .await;
     assert_eq!(done.members.iter().filter(|m| m.node_id == b).count(), 1);
     assert!(done.members.iter().all(|m| m.pending.is_none()));
+}
+
+fn cuda(tflops: f64) -> EngineInfo {
+    EngineInfo {
+        kind: EngineKind::Pytorch,
+        version: "torch 2.9.0+cu128".into(),
+        devices: vec![
+            Device {
+                kind: DeviceKind::Cpu,
+                id: "cpu".into(),
+                name: "CPU".into(),
+                mem_bytes: None,
+                tflops: Some(0.2),
+            },
+            Device {
+                kind: DeviceKind::Cuda,
+                id: "cuda:0".into(),
+                name: "RTX".into(),
+                mem_bytes: Some(12 << 30),
+                tflops: Some(tflops),
+            },
+        ],
+    }
+}
+
+fn calibration(cpu_gflops: f64) -> Calibration {
+    Calibration {
+        cpu_gflops,
+        accelerator_tflops: None,
+        download_mbps: None,
+        latency_ms: None,
+        measured_at: 0,
+    }
+}
+
+fn result(examples: u64, duration_ms: u64, engine: EngineKind, device: &str) -> WorkResultMeta {
+    WorkResultMeta {
+        examples,
+        steps: 4,
+        final_loss: 0.5,
+        duration_ms,
+        engine,
+        device: Some(device.into()),
+        tokens: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn members_train_with_their_engine_and_share_the_batch_by_speed() {
+    let f = Fixture::new().await;
+    // a: CPU only (native). b: PyTorch on a GPU about 300× a's CPU.
+    let a = f.node_with("a", vec![], Some(calibration(100.0))).await;
+    let b = f
+        .node_with("b", vec![cuda(30.0)], Some(calibration(100.0)))
+        .await;
+    assert_eq!(
+        crate::nodes::get(f.app(), &a).unwrap().engines[0].kind,
+        EngineKind::Native,
+        "v1-style agents get the native engine"
+    );
+    let run = f
+        .run(&[&a, &b], |r| {
+            r.rounds = 2;
+            r.global_batch = 40;
+            r.balance = Balance::BySpeed;
+        })
+        .await;
+    let units = f
+        .wait("round 1", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 2)
+        })
+        .await;
+    // The first split follows the priors: the GPU takes almost everything.
+    let batch = |n: &str, u: &[(String, String, u32, u32)]| u.iter().find(|x| x.0 == n).unwrap().2;
+    assert_eq!(batch(&a, &units), 1);
+    assert_eq!(batch(&b, &units), 39);
+    let ua = claim(f.app(), &a).unwrap();
+    let ub = claim(f.app(), &b).unwrap();
+    assert_eq!(
+        (ua.engine, ua.device.as_deref()),
+        (EngineKind::Native, Some("cpu"))
+    );
+    assert_eq!(
+        (ub.engine, ub.device.as_deref()),
+        (EngineKind::Pytorch, Some("cuda:0"))
+    );
+    // Measured: a 2 examples/s, b 78 examples/s.
+    f.upload_meta(
+        &a,
+        &ua.id,
+        &[1.0; 16],
+        result(1, 500, EngineKind::Native, "cpu"),
+    )
+    .await
+    .unwrap();
+    f.upload_meta(
+        &b,
+        &ub.id,
+        &[1.0; 16],
+        result(39, 500, EngineKind::Pytorch, "cuda:0"),
+    )
+    .await
+    .unwrap();
+    let units2 = f
+        .wait("round 2", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 2 && u[0].1 != ua.id && u[1].1 != ua.id)
+        })
+        .await;
+    assert_eq!(batch(&a, &units2), 1);
+    assert_eq!(batch(&b, &units2), 39);
+    let rounds = f.app().lock().store.list_rounds(&run.id).unwrap();
+    let mb = rounds[0].members.iter().find(|m| m.node_id == b).unwrap();
+    assert_eq!(mb.engine, EngineKind::Pytorch);
+    assert_eq!(mb.device.as_deref(), Some("cuda:0"));
+    assert!((mb.examples_per_sec - 78.0).abs() < 1e-9);
+    assert_eq!(mb.tokens_per_sec, None, "not a language model");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pytorch_recipe_waits_for_a_node_with_pytorch() {
+    let f = Fixture::new().await;
+    let a = f.node("a").await;
+    let run = f.run(&[&a], |r| r.engine = EngineChoice::Pytorch).await;
+    let waiting = f
+        .wait("the reason to wait", || {
+            Some(f.get(&run.id)).filter(|r| r.error.is_some())
+        })
+        .await;
+    assert_eq!(waiting.state, RunState::Queued);
+    assert!(
+        waiting
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("no PyTorch engine"),
+        "{:?}",
+        waiting.error
+    );
+    // The agent installs PyTorch (CPU only) and says so.
+    crate::nodes::set_engines(
+        f.app(),
+        &a,
+        AgentEngines {
+            engines: vec![EngineInfo {
+                kind: EngineKind::Pytorch,
+                version: "torch 2.9.0".into(),
+                devices: vec![Device {
+                    kind: DeviceKind::Cpu,
+                    id: "cpu".into(),
+                    name: "CPU".into(),
+                    mem_bytes: None,
+                    tflops: None,
+                }],
+            }],
+            calibration: None,
+        },
+    );
+    f.wait("round 1", || {
+        Some(f.units(&run.id)).filter(|u| !u.is_empty())
+    })
+    .await;
+    let unit = claim(f.app(), &a).unwrap();
+    assert_eq!(
+        (unit.engine, unit.device.as_deref()),
+        (EngineKind::Pytorch, Some("cpu"))
+    );
+    let r = f.get(&run.id);
+    assert_eq!(r.state, RunState::Running);
+    assert_eq!(r.error, None, "the reason to wait is cleared");
+    let node = crate::nodes::get(f.app(), &a).unwrap();
+    assert_eq!(
+        node.engines.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        vec![EngineKind::Native, EngineKind::Pytorch]
+    );
 }

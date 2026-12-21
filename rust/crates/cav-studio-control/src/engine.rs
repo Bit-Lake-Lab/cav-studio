@@ -12,9 +12,47 @@ use std::sync::Arc;
 
 use cav_studio_proto::{
     Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
-    DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Template, VersionId,
-    VocabParams,
+    DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template,
+    TokenizerSpec, VersionId, VocabParams,
 };
+
+/// Language of the texts the engine writes for people: template titles and
+/// descriptions, analysis errors and warnings (`Accept-Language`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Lang {
+    #[default]
+    En,
+    Es,
+}
+
+impl Lang {
+    /// The preferred of `es` and `en` in an `Accept-Language` header
+    /// (`es-ES,es;q=0.9,en;q=0.8`); `en` when neither is there.
+    pub fn from_accept_language(header: Option<&str>) -> Lang {
+        let Some(h) = header else {
+            return Lang::En;
+        };
+        let mut best: Option<(f32, Lang)> = None;
+        for part in h.split(',') {
+            let mut it = part.split(';');
+            let tag = it.next().unwrap_or("").trim().to_ascii_lowercase();
+            let q = it
+                .find_map(|p| p.trim().strip_prefix("q="))
+                .and_then(|q| q.trim().parse::<f32>().ok())
+                .unwrap_or(1.0);
+            let primary = tag.split('-').next().unwrap_or("");
+            let lang = match primary {
+                "es" => Lang::Es,
+                "en" => Lang::En,
+                _ => continue,
+            };
+            if q > 0.0 && best.is_none_or(|(bq, _)| q > bq) {
+                best = Some((q, lang));
+            }
+        }
+        best.map(|(_, l)| l).unwrap_or(Lang::En)
+    }
+}
 
 /// An engine failure, worded for the person who asked.
 #[derive(Debug, Clone)]
@@ -81,8 +119,9 @@ pub struct OuterStep {
 }
 
 pub trait Engine: Send + Sync + 'static {
-    fn templates(&self) -> Vec<Template>;
-    fn analyze(&self, req: &AnalyzeRequest) -> Analysis;
+    /// The template catalog, in catalog order.
+    fn templates(&self, lang: Lang) -> Vec<Template>;
+    fn analyze(&self, req: &AnalyzeRequest, lang: Lang) -> Analysis;
 
     fn dataset_from_source(
         &self,
@@ -93,7 +132,16 @@ pub trait Engine: Send + Sync + 'static {
     ) -> EngineResult<Materialized>;
     fn dataset_apply(&self, base: &DatasetRef, ops: &[DatasetOp]) -> EngineResult<Materialized>;
 
-    fn vocab_build(&self, data: &DatasetRef, params: &VocabParams) -> EngineResult<VocabInfo>;
+    /// The run's vocabulary: words (`Recipe.vocab`) or, for the tokenizers
+    /// of `Recipe.tokenizer` (`char`, `byte_bpe`), a tokenizer trained on the
+    /// training split.
+    fn vocab_build(
+        &self,
+        task: Task,
+        data: &DatasetRef,
+        tokenizer: &TokenizerSpec,
+        params: &VocabParams,
+    ) -> EngineResult<VocabInfo>;
     fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo>;
 
     fn init_weights(
@@ -159,4 +207,23 @@ pub type SharedEngine = Arc<dyn Engine>;
 /// The engine the binary uses.
 pub fn default_engine() -> crate::engine_real::RealEngine {
     crate::engine_real::RealEngine::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lang;
+
+    #[test]
+    fn accept_language_picks_the_preferred_known_language() {
+        assert_eq!(Lang::from_accept_language(None), Lang::En);
+        assert_eq!(Lang::from_accept_language(Some("es")), Lang::Es);
+        assert_eq!(Lang::from_accept_language(Some("es-MX,es;q=0.9")), Lang::Es);
+        assert_eq!(Lang::from_accept_language(Some("en-US,es;q=0.5")), Lang::En);
+        assert_eq!(
+            Lang::from_accept_language(Some("fr,es;q=0.4,en;q=0.3")),
+            Lang::Es
+        );
+        assert_eq!(Lang::from_accept_language(Some("de, fr")), Lang::En);
+        assert_eq!(Lang::from_accept_language(Some("es;q=0")), Lang::En);
+    }
 }

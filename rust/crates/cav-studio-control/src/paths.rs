@@ -5,6 +5,7 @@
 //! admin.token                     admin bearer token (0600)
 //! secret.key                      key of the token and code hashes (0600)
 //! datasets/<vid>.jsonl            dataset version, agent wire format
+//! datasets/<vid>.idx             offset of every 128th record (preview pages)
 //! datasets/<vid>.categories.json  word → group (synthetic data)
 //! runs/<id>/vocab.json            the run's vocabulary
 //! runs/<id>/rounds/<r>.safetensors  global weights after round r (0 = initial)
@@ -36,6 +37,9 @@ impl Paths {
     }
     pub fn dataset(&self, vid: &str) -> PathBuf {
         self.root.join("datasets").join(format!("{vid}.jsonl"))
+    }
+    pub fn dataset_index(&self, vid: &str) -> PathBuf {
+        self.root.join("datasets").join(format!("{vid}.idx"))
     }
     pub fn categories(&self, vid: &str) -> PathBuf {
         self.root

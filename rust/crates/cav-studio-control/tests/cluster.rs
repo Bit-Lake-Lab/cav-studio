@@ -127,7 +127,9 @@ async fn full_run_with_two_agents() {
     assert_eq!(evals.points.len(), 6);
 
     // Checkpoints, promotion, inference, export.
-    let ckpts: Vec<Checkpoint> = h.get(&format!("/v1/runs/{}/checkpoints", run.id)).await;
+    let ckpts: Vec<Checkpoint> = h
+        .all(&format!("/v1/runs/{}/checkpoints?sort=round", run.id))
+        .await;
     assert_eq!(
         ckpts.iter().map(|c| c.round).collect::<Vec<_>>(),
         vec![0, 1, 2, 3, 4, 5, 6]
@@ -495,7 +497,7 @@ async fn enrollment_codes_expire_and_run_out() {
 
     // Listing masks codes; deleting by prefix disables a code.
     let fresh = h.code(None, None).await;
-    let listed: Vec<EnrollCode> = h.get("/v1/enroll-codes").await;
+    let listed: Vec<EnrollCode> = h.all("/v1/enroll-codes").await;
     assert!(listed.iter().all(|c| c.code.ends_with("-****")));
     assert!(listed.iter().any(|c| c.code.starts_with(&fresh[..4])));
     let (s, _) = h
@@ -791,7 +793,7 @@ async fn auto_selection_and_datasets() {
         )
         .await;
     assert!(analysis.valid);
-    let templates: Vec<Template> = h.get("/v1/templates").await;
+    let templates: Vec<Template> = h.all("/v1/templates").await;
     assert_eq!(templates[0].id, "toy");
 
     // Auto: every free online node.

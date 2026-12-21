@@ -29,6 +29,9 @@ struct Args {
     /// Work unit lease.
     #[arg(long, default_value_t = 30, hide = true)]
     lease_secs: u32,
+    /// Largest total size of the files a `path` dataset source may read.
+    #[arg(long, env = "CAV_STUDIO_MAX_PATH_BYTES", default_value_t = cav_studio_control::state::DEFAULT_MAX_PATH_BYTES)]
+    max_path_bytes: u64,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -51,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     cfg.advertise = args.advertise;
     cfg.heartbeat_secs = args.heartbeat_secs.max(1);
     cfg.lease_secs = args.lease_secs.max(2);
+    cfg.max_path_bytes = args.max_path_bytes;
     let control = start(
         cfg.clone(),
         Arc::new(cav_studio_control::engine::default_engine()),
