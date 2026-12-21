@@ -10,17 +10,17 @@ use cav_studio_engine::proto::{
 };
 use cav_studio_engine::train::{self, InnerJob, InnerState};
 use cav_studio_engine::vocab::Vocab;
-use cav_studio_engine::{eval, schedule, templates};
+use cav_studio_engine::{Lang, Tokenizer, eval, schedule, templates};
 
 pub struct Setup {
     pub spec: ArchitectureSpec,
     pub recipe: Recipe,
     pub data: DatasetContent,
-    pub vocab: Vocab,
+    pub vocab: Tokenizer,
 }
 
 pub fn template(id: &str) -> ArchitectureSpec {
-    templates::all()
+    templates::all(Lang::En)
         .into_iter()
         .find(|t| t.id == id)
         .expect("template")
@@ -44,7 +44,7 @@ pub fn setup(task: Task, records: u32) -> Setup {
         128
     };
     let data = synth::semantic_toy(kind, records, 7);
-    let vocab = Vocab::build(&data, &recipe.vocab);
+    let vocab = Tokenizer::from_vocab(Vocab::build(&data, &recipe.vocab));
     Setup {
         spec: template(id),
         recipe,

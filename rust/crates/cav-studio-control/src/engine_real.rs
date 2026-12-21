@@ -6,12 +6,11 @@ use std::sync::{Arc, Mutex};
 use cav_studio_engine as eng;
 use cav_studio_engine::data::DatasetContent;
 use cav_studio_engine::model::Weights;
+use cav_studio_engine::Tokenizer;
 use cav_studio_engine::outer::OuterState;
-use cav_studio_engine::vocab::Vocab;
 use cav_studio_proto::{
     Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource, EvalReport,
-    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, TokenizerKind, TokenizerSpec,
-    VocabParams,
+    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, TokenizerSpec, VocabParams,
 };
 
 use crate::engine::{
@@ -24,13 +23,20 @@ use crate::engine::{
 #[derive(Default)]
 pub struct RealEngine {
     datasets: Mutex<HashMap<String, Arc<DatasetContent>>>,
-    vocabs: Mutex<HashMap<String, Arc<Vocab>>>,
+    vocabs: Mutex<HashMap<String, Arc<Tokenizer>>>,
 }
 
 const CACHE_ENTRIES: usize = 8;
 
 fn e(err: eng::Error) -> EngineError {
     EngineError(err.to_string())
+}
+
+fn lang(l: Lang) -> eng::Lang {
+    match l {
+        Lang::En => eng::Lang::En,
+        Lang::Es => eng::Lang::Es,
+    }
 }
 
 fn materialize(c: &DatasetContent) -> Materialized {
@@ -72,29 +78,27 @@ impl RealEngine {
         })
     }
 
-    fn vocab(&self, v: &VocabRef) -> EngineResult<Arc<Vocab>> {
-        cached(&self.vocabs, v.id, || Vocab::from_json(v.json).map_err(e))
+    fn vocab(&self, v: &VocabRef) -> EngineResult<Arc<Tokenizer>> {
+        cached(&self.vocabs, v.id, || Tokenizer::from_json(v.json).map_err(e))
     }
 }
 
-fn info(v: &Vocab) -> VocabInfo {
+fn info(v: &Tokenizer) -> VocabInfo {
     VocabInfo {
         json: v.to_json(),
         id: v.id(),
         size: v.len() as u32,
-        labels: v.labels.clone(),
+        labels: v.labels().to_vec(),
     }
 }
 
 impl Engine for RealEngine {
-    // The engine answers in English until its v2 (`templates::all(lang)`,
-    // `analyze(req, lang)`) is wired in.
-    fn templates(&self, _lang: Lang) -> Vec<Template> {
-        eng::templates::all()
+    fn templates(&self, l: Lang) -> Vec<Template> {
+        eng::templates::all(lang(l))
     }
 
-    fn analyze(&self, req: &AnalyzeRequest, _lang: Lang) -> Analysis {
-        eng::analyze::analyze(req)
+    fn analyze(&self, req: &AnalyzeRequest, l: Lang) -> Analysis {
+        eng::analyze::analyze(req, lang(l))
     }
 
     fn dataset_from_source(
@@ -122,22 +126,19 @@ impl Engine for RealEngine {
 
     fn vocab_build(
         &self,
-        _task: Task,
+        task: Task,
         data: &DatasetRef,
         tokenizer: &TokenizerSpec,
         params: &VocabParams,
     ) -> EngineResult<VocabInfo> {
-        if tokenizer.kind != TokenizerKind::Word {
-            return Err(EngineError(
-                format!("this engine has no {:?} tokenizer yet", tokenizer.kind).to_lowercase(),
-            ));
-        }
         let c = self.content(data)?;
-        Ok(info(&Vocab::build(&c, params)))
+        Ok(info(
+            &Tokenizer::build(&c, tokenizer, params, task).map_err(e)?,
+        ))
     }
 
     fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo> {
-        Ok(info(&Vocab::from_json(json).map_err(e)?))
+        Ok(info(&Tokenizer::from_json(json).map_err(e)?))
     }
 
     fn init_weights(
@@ -277,7 +278,7 @@ mod tests {
             .vocab_build(Task::EmbeddingSgns, &d, &recipe.tokenizer, &recipe.vocab)
             .unwrap();
         assert!(vocab.size > 10);
-        let spec = eng::templates::all()
+        let spec = eng::templates::all(eng::Lang::En)
             .into_iter()
             .find(|t| t.id == "word2vec")
             .unwrap()

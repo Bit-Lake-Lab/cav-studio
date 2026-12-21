@@ -1,12 +1,15 @@
 //! The native training engine of CavStudio. See docs/ARCHITECTURE.md § Engine.
 //!
 //! Everything a run needs lives here: datasets and their versions
-//! ([`data`]), the vocabulary ([`vocab`]), weights ([`model`]), the inner
+//! ([`data`]), the tokenizers ([`tokenizer`], with the v1 word vocabulary in
+//! [`vocab`]), weights ([`model`]), the inner
 //! steps a member takes in a round ([`train`]), the outer step of the control
 //! ([`outer`]), evaluation ([`eval`]), inference ([`infer`]), the static
 //! analysis of an architecture ([`analyze`]), the built-in templates
-//! ([`templates`]), calibration ([`calib`]) and the inner learning-rate
-//! schedule ([`schedule`]).
+//! ([`templates`]), the shard file of the PyTorch worker ([`shard`]),
+//! calibration ([`calib`]) and the inner learning-rate schedule
+//! ([`schedule`]). Texts shown to people come in English or Spanish
+//! ([`Lang`]).
 //!
 //! The engine runs on the CPU with `candle`. It is deterministic: the same
 //! inputs give the same bits on the same machine and thread count.
@@ -16,19 +19,25 @@ pub mod calib;
 pub mod data;
 pub mod eval;
 pub mod infer;
+pub mod lang;
 pub mod model;
 pub mod outer;
 pub mod schedule;
+pub mod shard;
 pub mod templates;
+pub mod tokenizer;
 pub mod train;
 pub mod vocab;
 
 mod net;
+mod plan;
 mod rnd;
 mod sgns;
 mod tensors;
 
 pub use cav_studio_proto as proto;
+pub use lang::Lang;
+pub use tokenizer::Tokenizer;
 
 /// Errors of the engine.
 #[derive(Debug, thiserror::Error)]

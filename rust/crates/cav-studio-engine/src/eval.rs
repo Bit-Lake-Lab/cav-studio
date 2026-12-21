@@ -11,6 +11,12 @@
 //!   categorized word encoded as a one-word text.
 //! - **Classifier**: mean cross-entropy and accuracy (argmax, ties to the
 //!   lowest label index).
+//! - **Language model**: mean cross-entropy per predicted token and its
+//!   exponential, the perplexity. Text: the held-out token stream (each
+//!   document then `eos`) in non-overlapping windows of `seq_len` from
+//!   position 0; pairs: every held-out pair, loss on the answer and its
+//!   `eos`. At most 65,536 predicted tokens, so a round's evaluation stays
+//!   bounded.
 //!
 //! `neighbor_accuracy`: for each categorized word in the vocabulary, the
 //! share of its 5 nearest categorized words (cosine) that are of its group;
@@ -18,34 +24,38 @@
 
 use cav_studio_proto::{ArchitectureSpec, DatasetKind, EvalReport, Recipe, Task};
 
-use crate::analyze::{sgns_params, temperature};
+use crate::analyze::{seq_len, sgns_params, temperature};
 use crate::data::{DatasetContent, text_of};
 use crate::infer::{View, eval_records, neighbor_accuracy};
 use crate::model::{CONTEXT, EMBEDDING, Weights};
-use crate::net;
+use crate::net::{self, Fwd, Net};
 use crate::rnd;
 use crate::sgns::{Corpus, NegTable};
-use crate::vocab::Vocab;
+use crate::tokenizer::Tokenizer;
+use crate::train::{lm_loss, lm_pair, lm_stream};
 use crate::{Result, invalid};
 
 const MAX_EVAL_PAIRS: usize = 50_000;
 const SGNS_CHUNK: usize = 8_192;
 const INFONCE_CHUNK: usize = 256;
 const CLASSIFIER_CHUNK: usize = 1_024;
+/// Predicted tokens a language model is evaluated on, at most.
+pub const MAX_EVAL_TOKENS: usize = 65_536;
+/// Windows per forward pass when evaluating a language model.
+const LM_CHUNK: usize = 16;
 /// Neighbors scored per word.
 pub const NEIGHBORS: usize = 5;
 
 pub fn evaluate(
     spec: &ArchitectureSpec,
     recipe: &Recipe,
-    vocab: &Vocab,
+    vocab: &Tokenizer,
     data: &DatasetContent,
     weights: &Weights,
     round: u32,
 ) -> Result<EvalReport> {
     let view = View::new(spec, vocab, weights)?;
     let records = eval_records(data);
-    let lookup = &view.lookup;
     let t = view.tensors();
     let mut report = EvalReport {
         round,
@@ -59,23 +69,19 @@ pub fn evaluate(
             let p = sgns_params(recipe);
             let window = p.window.max(1) as usize;
             let k = p.negatives as usize;
-            let mut corpus = Corpus::new(
-                records
-                    .iter()
-                    .map(|r| vocab.encode(lookup, &text_of(&r.value))),
-            );
+            let mut corpus = Corpus::new(records.iter().map(|r| vocab.encode(&text_of(&r.value))));
             if !corpus.has_pairs() {
                 corpus = Corpus::new(
                     data.records
                         .iter()
-                        .map(|r| vocab.encode(lookup, &text_of(&r.value))),
+                        .map(|r| vocab.encode(&text_of(&r.value))),
                 );
             }
             let (centers, contexts) = corpus.all_pairs(window, MAX_EVAL_PAIRS);
             if centers.is_empty() {
                 return Err(invalid("no sentence with two known words to evaluate on"));
             }
-            let neg = NegTable::new(&vocab.counts)?;
+            let neg = NegTable::new(vocab.counts())?;
             let mut r = rnd::rng(0, "eval/negatives");
             let mut negs = Vec::new();
             let mut sum = 0.0;
@@ -99,10 +105,7 @@ pub fn evaluate(
                 return Err(invalid("InfoNCE needs at least two pairs to evaluate on"));
             }
             let field = |k: &str, r: &&crate::data::Record| {
-                vocab.encode(
-                    lookup,
-                    r.value.get(k).and_then(|v| v.as_str()).unwrap_or(""),
-                )
+                vocab.encode(r.value.get(k).and_then(|v| v.as_str()).unwrap_or(""))
             };
             let a: Vec<Vec<u32>> = recs.iter().map(|r| field("a", r)).collect();
             let b: Vec<Vec<u32>> = recs.iter().map(|r| field("b", r)).collect();
@@ -131,7 +134,7 @@ pub fn evaluate(
             for r in &records {
                 let label = r.value.get("label").and_then(|v| v.as_str()).unwrap_or("");
                 if let Some(i) = vocab.label_index(label) {
-                    x.push(vocab.encode(lookup, &text_of(&r.value)));
+                    x.push(vocab.encode(&text_of(&r.value)));
                     y.push(i as u32);
                 }
             }
@@ -157,14 +160,75 @@ pub fn evaluate(
             report.holdout_loss = sum / x.len() as f64;
             report.accuracy = Some(right as f64 / x.len() as f64);
         }
-        _ => {
+        Task::CausalLm => {
+            let seq = seq_len(recipe)
+                .ok_or_else(|| invalid("a language model needs recipe.lm (its seq_len)"))?;
+            let rows = if data.kind == DatasetKind::Pairs {
+                let mut rows = Vec::new();
+                let mut count = 0;
+                for r in &records {
+                    let row = lm_pair(vocab, r, seq);
+                    count += row.0.len().saturating_sub(1).saturating_sub(row.1);
+                    rows.push(row);
+                    if count >= MAX_EVAL_TOKENS {
+                        break;
+                    }
+                }
+                rows
+            } else {
+                text_windows(
+                    &lm_stream(vocab, records.iter().copied()),
+                    seq,
+                    MAX_EVAL_TOKENS,
+                )
+            };
+            let model = Net::new(spec, t)?;
+            let (sum, count) = lm_nll(&model, &rows, vocab.pad_id())?;
+            if count == 0 {
+                return Err(invalid(
+                    "no held-out text to evaluate the language model on",
+                ));
+            }
+            report.holdout_loss = sum / count as f64;
+            report.perplexity = Some(report.holdout_loss.exp());
+        }
+        other => {
             return Err(invalid(format!(
-                "{:?} is not supported by this engine yet",
-                spec.task
+                "{} models are for design and analysis only: CavStudio cannot train them yet",
+                crate::plan::task_name(other)
             )));
         }
     }
     Ok(report)
+}
+
+/// Non-overlapping windows of `seq` predicted tokens from position 0 (each
+/// `seq + 1` tokens long, the last one shorter), at most `cap` predicted
+/// tokens in all.
+pub(crate) fn text_windows(stream: &[u32], seq: usize, cap: usize) -> Vec<(Vec<u32>, usize)> {
+    let mut rows = Vec::new();
+    let (mut s, mut count) = (0usize, 0usize);
+    while s + 1 < stream.len() && count < cap {
+        let end = (s + seq + 1)
+            .min(stream.len())
+            .min((s + 1).saturating_add(cap - count));
+        rows.push((stream[s..end].to_vec(), 0));
+        count += end - s - 1;
+        s += seq;
+    }
+    rows
+}
+
+/// Summed negative log-likelihood and number of predicted tokens of
+/// language-model rows (see `train::lm_loss`).
+pub(crate) fn lm_nll(model: &Net, rows: &[(Vec<u32>, usize)], pad: u32) -> Result<(f64, usize)> {
+    let (mut sum, mut count) = (0.0f64, 0usize);
+    for chunk in rows.chunks(LM_CHUNK) {
+        let (loss, n) = lm_loss(model, chunk, pad, &mut Fwd::new(None))?;
+        sum += net::scalar(&loss)? * n as f64;
+        count += n;
+    }
+    Ok((sum, count))
 }
 
 fn rows_tensor(rows: &[Vec<f32>]) -> Result<candle_core::Tensor> {
@@ -184,8 +248,8 @@ fn category_accuracy(view: &View, data: &DatasetContent) -> Result<Option<f64>> 
     let mut ids = Vec::new();
     let mut groups = Vec::new();
     for (word, group) in &data.categories {
-        if let Some(&id) = view.lookup.get(word.as_str())
-            && id != 0
+        if let Some(id) = view.tok.exact_id(word)
+            && id >= view.tok.first_regular_id()
         {
             ids.push(id);
             groups.push(group.as_str());

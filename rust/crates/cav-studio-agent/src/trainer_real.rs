@@ -4,10 +4,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cav_studio_engine as eng;
+use cav_studio_engine::Tokenizer;
 use cav_studio_engine::data::DatasetContent;
 use cav_studio_engine::model::Weights;
 use cav_studio_engine::train::{InnerJob, InnerState};
-use cav_studio_engine::vocab::Vocab;
 use cav_studio_proto::{DatasetKind, StepPoint, Task};
 
 use crate::trainer::{InnerInput, InnerResult, TrainError, Trainer};
@@ -17,7 +17,7 @@ use crate::trainer::{InnerInput, InnerResult, TrainError, Trainer};
 #[derive(Default)]
 pub struct RealTrainer {
     data: Mutex<Option<(String, Arc<DatasetContent>)>>,
-    vocab: Mutex<Option<(String, Arc<Vocab>)>>,
+    vocab: Mutex<Option<(String, Arc<Tokenizer>)>>,
 }
 
 /// The dataset kind a task trains on (the control enforces it per run).
@@ -63,12 +63,16 @@ impl Trainer for RealTrainer {
         on_step: &mut dyn FnMut(StepPoint) -> bool,
     ) -> Result<InnerResult, TrainError> {
         let unit = input.unit;
-        let kind = kind_for(unit.architecture.task);
+        // A language model trains on text or on prompt/answer pairs.
+        let kind = match unit.architecture.task {
+            Task::CausalLm => eng::data::sniff_kind(input.dataset),
+            task => kind_for(task),
+        };
         let data = last(&self.data, &unit.dataset_version, || {
             eng::data::from_jsonl(kind, input.dataset).map_err(failed)
         })?;
         let vocab = last(&self.vocab, &unit.vocab_id, || {
-            Vocab::from_json(input.vocab).map_err(failed)
+            Tokenizer::from_json(input.vocab).map_err(failed)
         })?;
         let global = Weights::from_safetensors(input.global).map_err(failed)?;
         // A state that does not parse is dropped: the engine starts fresh.

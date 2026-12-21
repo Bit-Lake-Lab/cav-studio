@@ -1,23 +1,20 @@
 //! Weights: named f32 tensors, serialized as safetensors.
 //!
-//! Tensor names (row-major, f32):
-//!
-//! | Name | Shape | What |
-//! |---|---|---|
-//! | `embedding.weight` | `[vocab, dim]` | the Embedding of layer 0 (SGNS: the input vectors, the ones exported) |
-//! | `context.weight` | `[vocab, dim]` | SGNS only: the context (output) vectors |
-//! | `layers.{i}.weight` | `[out, in]` | Linear at spec index `i` |
-//! | `layers.{i}.bias` | `[out]` | its bias, when `bias = true` |
-//! | `layers.{i}.weight`, `layers.{i}.bias` | `[dim]` | LayerNorm at index `i`: gain and shift |
+//! Tensor names (row-major, f32) follow docs/ARCHITECTURE.md § Tensor names
+//! and math: `embedding.weight` `[vocab, dim]` for the Embedding of layer 0,
+//! `context.weight` for the SGNS context table, `layers.{i}.…` for the other
+//! layers (`layers.{i}.{j}.…` inside a Residual, `layers.{i}.{r}.{j}.…`
+//! inside a Repeat).
 
 use std::collections::BTreeMap;
 
 use cav_studio_proto::{ArchitectureSpec, Task};
 
-use crate::analyze::{PlannedLayer, plan};
+use crate::analyze::plan;
+use crate::plan::{Init, PNode};
 use crate::rnd;
 use crate::tensors::{self, TensorMap, numel};
-use crate::vocab::Vocab;
+use crate::tokenizer::Tokenizer;
 use crate::{Result, invalid};
 
 /// Name of the embedding table (layer 0).
@@ -138,10 +135,10 @@ impl Weights {
     }
 
     /// Fails unless the tensors are exactly the ones `plan` builds.
-    pub(crate) fn check_plan(&self, plan: &[PlannedLayer]) -> Result<()> {
+    pub(crate) fn check_plan(&self, plan: &[PNode]) -> Result<()> {
         let mut expected = BTreeMap::new();
-        for (name, shape) in plan.iter().flat_map(|l| l.params.iter()) {
-            expected.insert(name.as_str(), shape.as_slice());
+        for t in crate::plan::tensors(plan) {
+            expected.insert(t.name.as_str(), t.shape.as_slice());
         }
         for (name, shape) in &expected {
             match self.get(name) {
@@ -174,66 +171,81 @@ pub(crate) fn num_labels_of(spec: &ArchitectureSpec, weights: &Weights) -> Optio
         .map(|(s, _)| s[0] as u32)
 }
 
-/// The layers of `spec` for `vocab` with shapes checked against `weights`.
+/// The layers of `spec` for `tok` with shapes checked against `weights`.
 pub(crate) fn checked_plan(
     spec: &ArchitectureSpec,
-    vocab: &Vocab,
+    tok: &Tokenizer,
     weights: &Weights,
-) -> Result<Vec<PlannedLayer>> {
+) -> Result<Vec<PNode>> {
+    design_only(spec)?;
     let plan =
-        plan(spec, vocab.len(), num_labels_of(spec, weights)).map_err(|e| invalid(e.join("; ")))?;
+        plan(spec, tok.len(), num_labels_of(spec, weights)).map_err(|e| invalid(e.join("; ")))?;
     weights.check_plan(&plan)?;
     if let Some(out) = num_labels_of(spec, weights)
-        && (out as usize) < vocab.labels.len()
+        && (out as usize) < tok.labels().len()
     {
         return Err(invalid(format!(
             "the classifier has {out} outputs but the vocabulary has {} labels",
-            vocab.labels.len()
+            tok.labels().len()
         )));
     }
     Ok(plan)
 }
 
-/// Initial weights. SGNS: input vectors uniform in ±0.5/dim and context
-/// vectors at 0 (word2vec). Pooled models: embeddings N(0, 1), Linear weight
-/// and bias uniform in ±1/√in, LayerNorm gain 1 and shift 0 (PyTorch's
-/// defaults). `num_labels` defaults to the vocabulary's label count.
+/// Image and audio models are for design and analysis only.
+pub(crate) fn design_only(spec: &ArchitectureSpec) -> Result<()> {
+    if crate::analyze::token_input(spec.task) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "{} models are for design and analysis only: CavStudio cannot train them yet",
+            crate::plan::task_name(spec.task)
+        )))
+    }
+}
+
+/// Initial weights, drawn in plan order from the `init` stream of `seed`
+/// (docs/ARCHITECTURE.md § Initialization). The v1 tasks keep v1's rules
+/// bit for bit: SGNS input vectors uniform in ±0.5/dim and context vectors
+/// at 0 (word2vec); pooled models embeddings N(0, 1), Linear weight and bias
+/// uniform in ±1/√in, LayerNorm gain 1 and shift 0 (PyTorch's defaults).
+/// Language models: embeddings and projections N(0, 0.02), output
+/// projections N(0, 0.02/√(2L)), biases 0, norms 1. `num_labels` defaults
+/// to the tokenizer's label count.
 pub fn init(
     spec: &ArchitectureSpec,
-    vocab: &Vocab,
+    tok: &Tokenizer,
     num_labels: Option<u32>,
     seed: u64,
 ) -> Result<Weights> {
+    design_only(spec)?;
     let labels =
-        num_labels.or_else(|| (!vocab.labels.is_empty()).then_some(vocab.labels.len() as u32));
-    let plan = plan(spec, vocab.len(), labels).map_err(|e| invalid(e.join("; ")))?;
+        num_labels.or_else(|| (!tok.labels().is_empty()).then_some(tok.labels().len() as u32));
+    let plan = plan(spec, tok.len(), labels).map_err(|e| invalid(e.join("; ")))?;
     let mut r = rnd::rng(seed, "init");
     let mut w = Weights::new();
-    for layer in &plan {
-        for (name, shape) in &layer.params {
-            let n = numel(shape);
-            let data: Vec<f32> = match (layer.kind, name.as_str()) {
-                ("embedding", _) if spec.task == Task::EmbeddingSgns => {
-                    let b = 0.5 / shape[1] as f64;
-                    (0..n)
-                        .map(|_| ((rnd::unit(&mut r) * 2.0 - 1.0) * b) as f32)
-                        .collect()
-                }
-                ("embedding", _) => (0..n).map(|_| rnd::normal(&mut r) as f32).collect(),
-                ("context_embedding", _) => vec![0.0; n],
-                ("linear", _) => {
-                    // The weight is [out, in]; weight and bias share its fan-in.
-                    let fan_in = layer.params[0].1[1];
-                    let b = 1.0 / (fan_in as f64).sqrt();
-                    (0..n)
-                        .map(|_| ((rnd::unit(&mut r) * 2.0 - 1.0) * b) as f32)
-                        .collect()
-                }
-                ("layer_norm", n2) if n2.ends_with(".weight") => vec![1.0; n],
-                _ => vec![0.0; n],
-            };
-            w.insert(name.clone(), shape.clone(), data)?;
-        }
+    for t in crate::plan::tensors(&plan) {
+        let n = numel(&t.shape);
+        let data: Vec<f32> = match t.init {
+            Init::Normal(s) => (0..n).map(|_| (rnd::normal(&mut r) * s) as f32).collect(),
+            Init::Uniform(b) => (0..n)
+                .map(|_| ((rnd::unit(&mut r) * 2.0 - 1.0) * b) as f32)
+                .collect(),
+            Init::Const(c) => vec![c; n],
+            Init::ALog => {
+                let states = t.shape[1];
+                (0..n).map(|i| ((i % states) as f32 + 1.0).ln()).collect()
+            }
+            Init::DtBias => (0..n)
+                .map(|_| {
+                    let (lo, hi) = (0.001f64.ln(), 0.1f64.ln());
+                    let dt = (lo + rnd::unit(&mut r) * (hi - lo)).exp().max(1e-4);
+                    // The inverse of softplus: dt + log(1 − e^−dt).
+                    (dt + (-(-dt).exp_m1()).ln()) as f32
+                })
+                .collect(),
+        };
+        w.insert(t.name.clone(), t.shape.clone(), data)?;
     }
     Ok(w)
 }
@@ -242,27 +254,33 @@ pub fn init(
 /// left out) and `metadata.tsv` (header `word\tgroup`, then each word and
 /// its group or empty), the format of the TensorFlow Embedding Projector.
 pub fn export_tsv(
-    vocab: &Vocab,
+    tok: &Tokenizer,
     weights: &Weights,
     categories: &BTreeMap<String, String>,
 ) -> Result<(String, String)> {
     let (shape, data) = weights
         .get(EMBEDDING)
         .ok_or_else(|| invalid("no embedding table"))?;
-    if shape.len() != 2 || shape[0] != vocab.len() {
+    if shape.len() != 2 || shape[0] != tok.len() {
         return Err(invalid("the embedding table does not match the vocabulary"));
     }
     let dim = shape[1];
     let mut emb = String::new();
     let mut meta = String::from("word\tgroup\n");
-    for (i, word) in vocab.tokens.iter().enumerate().skip(1) {
+    for i in tok.first_regular_id() as usize..tok.len() {
         let row = &data[i * dim..(i + 1) * dim];
         let cells: Vec<String> = row.iter().map(|x| format!("{x}")).collect();
         emb.push_str(&cells.join("\t"));
         emb.push('\n');
-        meta.push_str(word);
+        let word = tok.token(i as u32);
+        let shown = word
+            .replace('\\', "\\\\")
+            .replace('\t', "\\t")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r");
+        meta.push_str(&shown);
         meta.push('\t');
-        meta.push_str(categories.get(word).map(String::as_str).unwrap_or(""));
+        meta.push_str(categories.get(&word).map(String::as_str).unwrap_or(""));
         meta.push('\n');
     }
     Ok((emb, meta))
@@ -272,20 +290,24 @@ pub fn export_tsv(
 mod tests {
     use super::*;
     use crate::templates;
+    use crate::{Lang, vocab::Vocab};
 
-    fn vocab(n: usize) -> Vocab {
+    fn vocab(n: usize) -> Tokenizer {
         let mut tokens = vec!["<unk>".to_string()];
         tokens.extend((1..n).map(|i| format!("w{i}")));
-        Vocab {
+        Tokenizer::from_vocab(Vocab {
             counts: vec![1; n],
             tokens,
             labels: vec!["a".into(), "b".into(), "c".into()],
-        }
+        })
     }
 
     #[test]
     fn safetensors_round_trip_is_exact() {
-        for t in templates::all() {
+        for t in templates::all(Lang::En) {
+            if !crate::analyze::token_input(t.spec.task) || t.spec.task == Task::CausalLm {
+                continue;
+            }
             let w = init(&t.spec, &vocab(50), None, 3).unwrap();
             let bytes = w.to_safetensors();
             let back = Weights::from_safetensors(&bytes).unwrap();
@@ -319,7 +341,7 @@ mod tests {
 
     #[test]
     fn init_names_shapes_and_determinism() {
-        let t = templates::all();
+        let t = templates::all(Lang::En);
         let sgns = &t.iter().find(|t| t.id == "word2vec").unwrap().spec;
         let w = init(sgns, &vocab(10), None, 1).unwrap();
         assert_eq!(w.names().collect::<Vec<_>>(), [CONTEXT, EMBEDDING]);

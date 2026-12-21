@@ -11,31 +11,96 @@
 //! - `project`: 2-D PCA (power iteration) of the given words, or of the
 //!   `limit` most frequent ones (0 means 200; at most 5,000).
 //! - `classify`: every label with its softmax probability, highest first.
+//! - `generate` (language models): continues the prompt one token at a time
+//!   (the whole context recomputed each step), greedy at temperature 0, else
+//!   sampling from the `top_k` most likely tokens (0 = all) at that
+//!   temperature with the request's seed; `<pad>` is never drawn, `<eos>`
+//!   ends the text. A model trained on text reads `eos + prompt` (as if a
+//!   new document began); one trained on prompt/answer pairs reads
+//!   `prompt + eos` and writes the answer. The context keeps the last
+//!   positions the model takes (2,048 when nothing bounds them).
+//! - `perplexity` (language models): `exp` of the mean cross-entropy of the
+//!   text's tokens and the `eos` after it, read after a leading `eos`, in
+//!   windows of the positions the model takes (512 when nothing bounds them).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
+use std::time::Instant;
 
 use candle_core::Tensor;
-use cav_studio_proto::{ArchitectureSpec, InferOp, InferResponse, Point2, Scored, Task};
+use cav_studio_proto::{
+    ArchitectureSpec, DatasetKind, InferOp, InferResponse, Point2, Scored, Task,
+};
 
 use crate::data::{DatasetContent, Record};
 use crate::model::{EMBEDDING, Weights, checked_plan};
-use crate::net::{self, Net};
-use crate::vocab::Vocab;
+use crate::net::{self, Fwd, Net};
+use crate::rnd;
+use crate::tokenizer::Tokenizer;
 use crate::{Result, invalid};
 
 const MAX_CANDIDATE_TEXTS: usize = 5_000;
 const ENCODE_CHUNK: usize = 512;
+/// Context of generation when nothing bounds the positions.
+pub const MAX_CONTEXT: usize = 2_048;
+/// Tokens a `generate` writes at most (0 asks for 64).
+pub const MAX_GENERATE: u32 = 4_096;
+/// Perplexity window when nothing bounds the positions.
+const PERPLEXITY_WINDOW: usize = 512;
 
 pub fn infer(
     spec: &ArchitectureSpec,
-    vocab: &Vocab,
+    vocab: &Tokenizer,
     data: &DatasetContent,
     weights: &Weights,
     op: &InferOp,
     round: u32,
 ) -> Result<InferResponse> {
     let view = View::new(spec, vocab, weights)?;
+    let lm = spec.task == Task::CausalLm;
     match op {
+        InferOp::Generate { .. } | InferOp::Perplexity { .. } if !lm => Err(invalid(
+            "generate and perplexity need a language model (causal_lm)",
+        )),
+        InferOp::Generate {
+            prompt,
+            max_tokens,
+            temperature,
+            top_k,
+            seed,
+        } => {
+            let pairs = data.kind == DatasetKind::Pairs;
+            let t0 = Instant::now();
+            let ids = generate(
+                spec,
+                vocab,
+                view.tensors(),
+                prompt,
+                pairs,
+                if *max_tokens == 0 {
+                    64
+                } else {
+                    (*max_tokens).min(MAX_GENERATE)
+                },
+                *temperature,
+                *top_k,
+                *seed,
+            )?;
+            let secs = t0.elapsed().as_secs_f64().max(1e-9);
+            Ok(InferResponse::Generate {
+                round,
+                text: vocab.decode(&ids),
+                tokens: ids.len() as u32,
+                tokens_per_sec: ids.len() as f64 / secs,
+            })
+        }
+        InferOp::Perplexity { text } => {
+            let (value, tokens) = perplexity(spec, vocab, view.tensors(), text)?;
+            Ok(InferResponse::Perplexity {
+                round,
+                value,
+                tokens: tokens as u32,
+            })
+        }
         InferOp::Neighbors { query, k } => {
             let k = if *k == 0 { 10 } else { (*k as usize).min(1000) };
             let q = view
@@ -60,8 +125,8 @@ pub fn infer(
                     })
                     .collect()
             } else {
-                let exclude: HashSet<u32> = vocab.encode(&view.lookup, query).into_iter().collect();
-                let ids: Vec<u32> = (1..vocab.len() as u32)
+                let exclude: HashSet<u32> = vocab.encode(query).into_iter().collect();
+                let ids: Vec<u32> = (vocab.first_regular_id()..vocab.len() as u32)
                     .filter(|i| !exclude.contains(i))
                     .collect();
                 let vecs = view.word_vectors(&ids)?;
@@ -73,7 +138,7 @@ pub fn infer(
                 top_k(scored, k)
                     .into_iter()
                     .map(|(i, s)| Scored {
-                        item: vocab.tokens[ids[i] as usize].clone(),
+                        item: vocab.token(ids[i]),
                         score: s,
                     })
                     .collect()
@@ -97,9 +162,10 @@ pub fn infer(
             let ids: Vec<u32> = match words {
                 Some(ws) => {
                     let mut seen = HashSet::new();
+                    let first = vocab.first_regular_id();
                     ws.iter()
-                        .filter_map(|w| view.lookup.get(w.to_lowercase().as_str()).copied())
-                        .filter(|&i| i != 0 && seen.insert(i))
+                        .filter_map(|w| vocab.word_id(w))
+                        .filter(|&i| i >= first && seen.insert(i))
                         .collect()
                 }
                 None => {
@@ -108,7 +174,8 @@ pub fn infer(
                     } else {
                         (*limit as usize).min(MAX_CANDIDATE_TEXTS)
                     };
-                    (1..vocab.len().min(n + 1) as u32).collect()
+                    let first = vocab.first_regular_id();
+                    (first..vocab.len().min(first as usize + n) as u32).collect()
                 }
             };
             let vecs = view.word_vectors(&ids)?;
@@ -116,7 +183,7 @@ pub fn infer(
                 .into_iter()
                 .zip(&ids)
                 .map(|((x, y), &id)| {
-                    let item = vocab.tokens[id as usize].clone();
+                    let item = vocab.token(id);
                     let category = data.categories.get(&item).cloned();
                     Point2 {
                         item,
@@ -132,7 +199,7 @@ pub fn infer(
             if spec.task != Task::Classifier {
                 return Err(invalid("classify needs a classifier"));
             }
-            let seq = vocab.encode(&view.lookup, text);
+            let seq = vocab.encode(text);
             let logits = view.encode_seqs(&[seq])?.pop().expect("one row");
             let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let exps: Vec<f64> = logits.iter().map(|&l| f64::from(l - max).exp()).collect();
@@ -142,7 +209,7 @@ pub fn infer(
                 .enumerate()
                 .map(|(i, e)| Scored {
                     item: vocab
-                        .labels
+                        .labels()
                         .get(i)
                         .cloned()
                         .unwrap_or_else(|| format!("#{i}")),
@@ -156,17 +223,131 @@ pub fn infer(
             });
             Ok(InferResponse::Classify { round, labels })
         }
-        _ => Err(invalid(
-            "this operation is not supported by this engine yet",
-        )),
     }
+}
+
+/// The context a language model reads before generating.
+fn lm_context(tok: &Tokenizer, prompt: &str, pairs: bool) -> Vec<u32> {
+    let eos = tok.eos_id();
+    let mut ids = Vec::new();
+    if !pairs {
+        ids.push(eos);
+    }
+    ids.extend(tok.encode(prompt));
+    if pairs {
+        ids.push(eos);
+    }
+    ids
+}
+
+/// Token ids generated after `prompt` (the `eos` that ends them left out).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn generate(
+    spec: &ArchitectureSpec,
+    tok: &Tokenizer,
+    tensors: &BTreeMap<String, Tensor>,
+    prompt: &str,
+    pairs: bool,
+    max_tokens: u32,
+    temperature: f64,
+    top_k: u32,
+    seed: u64,
+) -> Result<Vec<u32>> {
+    if !temperature.is_finite() || temperature < 0.0 {
+        return Err(invalid("temperature must be ≥ 0"));
+    }
+    let model = Net::new(spec, tensors)?;
+    let window = net::max_positions(spec)
+        .unwrap_or(MAX_CONTEXT)
+        .min(MAX_CONTEXT);
+    let mut ctx = lm_context(tok, prompt, pairs);
+    let (pad, eos) = (tok.pad_id(), tok.eos_id());
+    let specials = tok.has_specials();
+    let mut r = rnd::rng(seed, "generate");
+    let mut out = Vec::new();
+    for _ in 0..max_tokens {
+        let start = ctx.len().saturating_sub(window);
+        let input = &ctx[start..];
+        let n = input.len();
+        let batch = net::lm_batch(input.to_vec(), 1, n, vec![n])?;
+        let mut f = Fwd::new(None);
+        f.last_only = true;
+        let logits: Vec<f32> = model.forward(&batch, &mut f)?.flatten_all()?.to_vec1()?;
+        let next = pick(&logits, specials.then_some(pad), temperature, top_k, &mut r);
+        if specials && next == eos {
+            break;
+        }
+        out.push(next);
+        ctx.push(next);
+    }
+    Ok(out)
+}
+
+/// The next token: the most likely (ties to the lower id) at temperature 0,
+/// else a draw from the `top_k` most likely at that temperature.
+fn pick(
+    logits: &[f32],
+    banned: Option<u32>,
+    temperature: f64,
+    top_k: u32,
+    r: &mut rnd::Rng,
+) -> u32 {
+    let mut order: Vec<usize> = (0..logits.len())
+        .filter(|&i| Some(i as u32) != banned && logits[i].is_finite())
+        .collect();
+    if order.is_empty() {
+        return 0;
+    }
+    order.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+    if temperature == 0.0 {
+        return order[0] as u32;
+    }
+    if top_k > 0 {
+        order.truncate(top_k as usize);
+    }
+    let best = f64::from(logits[order[0]]);
+    let weights: Vec<f64> = order
+        .iter()
+        .map(|&i| ((f64::from(logits[i]) - best) / temperature).exp())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let mut x = rnd::unit(r) * total;
+    for (&i, w) in order.iter().zip(&weights) {
+        if x < *w {
+            return i as u32;
+        }
+        x -= w;
+    }
+    *order.last().expect("non-empty") as u32
+}
+
+/// Perplexity of `text` and the number of tokens scored.
+pub(crate) fn perplexity(
+    spec: &ArchitectureSpec,
+    tok: &Tokenizer,
+    tensors: &BTreeMap<String, Tensor>,
+    text: &str,
+) -> Result<(f64, usize)> {
+    let model = Net::new(spec, tensors)?;
+    let window = net::max_positions(spec)
+        .unwrap_or(PERPLEXITY_WINDOW)
+        .min(MAX_CONTEXT);
+    let eos = tok.eos_id();
+    let mut stream = vec![eos];
+    stream.extend(tok.encode(text));
+    stream.push(eos);
+    let rows = crate::eval::text_windows(&stream, window, usize::MAX);
+    let (sum, count) = crate::eval::lm_nll(&model, &rows, tok.pad_id())?;
+    if count == 0 {
+        return Err(invalid("nothing to score"));
+    }
+    Ok(((sum / count as f64).exp(), count))
 }
 
 /// A trained model seen as vectors.
 pub(crate) struct View<'a> {
     spec: &'a ArchitectureSpec,
-    vocab: &'a Vocab,
-    pub(crate) lookup: HashMap<&'a str, u32>,
+    pub(crate) tok: &'a Tokenizer,
     weights: &'a Weights,
     tensors: BTreeMap<String, Tensor>,
 }
@@ -174,14 +355,13 @@ pub(crate) struct View<'a> {
 impl<'a> View<'a> {
     pub(crate) fn new(
         spec: &'a ArchitectureSpec,
-        vocab: &'a Vocab,
+        tok: &'a Tokenizer,
         weights: &'a Weights,
     ) -> Result<Self> {
-        checked_plan(spec, vocab, weights)?;
+        checked_plan(spec, tok, weights)?;
         Ok(View {
             spec,
-            vocab,
-            lookup: vocab.lookup(),
+            tok,
             weights,
             tensors: net::constants(weights)?,
         })
@@ -203,7 +383,8 @@ impl<'a> View<'a> {
         let mut out = Vec::with_capacity(seqs.len());
         for chunk in seqs.chunks(ENCODE_CHUNK) {
             let refs: Vec<&[u32]> = chunk.iter().map(Vec::as_slice).collect();
-            out.extend(net::rows(&model.encode(&net::token_batch(&refs)?, None)?)?);
+            let batch = net::token_batch(&refs, net::max_tokens(self.spec))?;
+            out.extend(net::rows(&model.encode(&batch, None)?)?);
         }
         Ok(out)
     }
@@ -220,10 +401,7 @@ impl<'a> View<'a> {
 
     /// One vector per text; `None` for a text with no known word.
     pub(crate) fn text_vectors(&self, texts: &[&str]) -> Result<Vec<Option<Vec<f32>>>> {
-        let seqs: Vec<Vec<u32>> = texts
-            .iter()
-            .map(|t| self.vocab.encode(&self.lookup, t))
-            .collect();
+        let seqs: Vec<Vec<u32>> = texts.iter().map(|t| self.tok.encode(t)).collect();
         let known = |s: &Vec<u32>| s.iter().any(|&i| i != 0);
         if self.spec.task == Task::EmbeddingContrastive {
             let enc = self.encode_seqs(&seqs)?;
