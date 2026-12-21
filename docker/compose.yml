@@ -1,0 +1,44 @@
+# Two CavStudio agents for a control running on the host.
+#
+#   CAV_STUDIO_CODE_1=XXXX-XXXX CAV_STUDIO_CODE_2=YYYY-YYYY \
+#     docker compose -f docker/compose.yml up -d --build
+#
+# Each agent has its own volume (credentials, caches, optimizer state), so a
+# restart keeps its identity. scripts/e2e-docker.sh drives the whole flow.
+
+x-agent: &agent
+  image: cav-studio-agent:dev
+  build:
+    context: ../rust
+    dockerfile: ../docker/agent.Dockerfile
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  cpus: ${CAV_STUDIO_AGENT_CPUS:-4}
+  restart: "no"
+
+services:
+  agent-1:
+    <<: *agent
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_1:-}
+      CAV_STUDIO_NAME: agent-1
+      CAV_STUDIO_LABELS: docker
+      RAYON_NUM_THREADS: ${CAV_STUDIO_AGENT_THREADS:-3}
+    volumes:
+      - agent-1-data:/var/lib/cav-studio-agent
+
+  agent-2:
+    <<: *agent
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_2:-}
+      CAV_STUDIO_NAME: agent-2
+      CAV_STUDIO_LABELS: docker
+      RAYON_NUM_THREADS: ${CAV_STUDIO_AGENT_THREADS:-3}
+    volumes:
+      - agent-2-data:/var/lib/cav-studio-agent
+
+volumes:
+  agent-1-data:
+  agent-2-data:
