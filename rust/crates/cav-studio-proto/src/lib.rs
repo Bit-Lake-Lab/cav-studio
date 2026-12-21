@@ -787,6 +787,9 @@ pub struct EnrollRequest {
     pub hardware: Hardware,
     pub calibration: Option<Calibration>,
     pub agent_version: String,
+    /// Labels given at join (`--labels`), added to the code's labels.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
