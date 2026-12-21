@@ -197,15 +197,25 @@ pub enum Activation {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Layer {
     /// Token embedding table `vocab × dim`. Always first.
-    Embedding { dim: u32 },
+    Embedding {
+        dim: u32,
+    },
     /// Mean over the tokens of a sequence: `[n, dim] → [dim]`.
     MeanPool,
     /// `out = 0` in the last layer of a classifier means "number of labels".
-    Linear { out: u32, #[serde(default = "yes")] bias: bool },
-    Activation { function: Activation },
+    Linear {
+        out: u32,
+        #[serde(default = "yes")]
+        bias: bool,
+    },
+    Activation {
+        function: Activation,
+    },
     LayerNorm,
     /// Active only while training.
-    Dropout { p: f32 },
+    Dropout {
+        p: f32,
+    },
     L2Normalize,
 }
 
@@ -315,7 +325,11 @@ pub enum DatasetSource {
     /// A built-in generator. `semantic_toy` writes sentences whose words come
     /// from known groups (animals, colors, …) so the embeddings can be scored;
     /// it produces text, pairs or labeled records according to the kind.
-    Synthetic { generator: String, records: u32, seed: u64 },
+    Synthetic {
+        generator: String,
+        records: u32,
+        seed: u64,
+    },
 }
 
 /// A transformation that makes a new version (a "permutation") of a dataset.
@@ -323,8 +337,13 @@ pub enum DatasetSource {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum DatasetOp {
     /// Keep each record with probability `fraction`.
-    Subsample { fraction: f64, seed: u64 },
-    Shuffle { seed: u64 },
+    Subsample {
+        fraction: f64,
+        seed: u64,
+    },
+    Shuffle {
+        seed: u64,
+    },
     /// Keep (or with `exclude`, drop) records whose text contains `contains`
     /// or matches `regex`.
     Filter {
@@ -337,9 +356,16 @@ pub enum DatasetOp {
     Dedup,
     Lowercase,
     /// Re-draw the held-out split. Every version has one; the first is 10 %.
-    Holdout { fraction: f64, seed: u64 },
+    Holdout {
+        fraction: f64,
+        seed: u64,
+    },
     /// Add `copies` noisy copies of each training record: each word dropped with probability `p`.
-    WordDropout { p: f64, copies: u32, seed: u64 },
+    WordDropout {
+        p: f64,
+        copies: u32,
+        seed: u64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -416,7 +442,9 @@ pub enum Schedule {
     /// Cosine from the peak to 10 % of it over all rounds.
     Cosine,
     /// Warmup–stable–decay: linear decay to 0 over the last `decay_fraction` of rounds.
-    Wsd { decay_fraction: f64 },
+    Wsd {
+        decay_fraction: f64,
+    },
 }
 
 /// The outer optimizer of DiLoCo, applied by the control to the average of
@@ -682,7 +710,10 @@ pub enum InferOp {
     /// Cosine similarity of two words or texts.
     Similarity { a: String, b: String },
     /// 2-D PCA projection of the `limit` most frequent words (or `words`).
-    Project { words: Option<Vec<String>>, limit: u32 },
+    Project {
+        words: Option<Vec<String>>,
+        limit: u32,
+    },
     /// Classifier: label probabilities of a text.
     Classify { text: String },
 }
@@ -724,13 +755,27 @@ pub enum InferResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    NodeUpdated { node: Node },
-    NodeRemoved { node_id: NodeId },
-    RunUpdated { run: Run },
-    RoundCompleted { run_id: RunId, round: RoundRecord },
+    NodeUpdated {
+        node: Node,
+    },
+    NodeRemoved {
+        node_id: NodeId,
+    },
+    RunUpdated {
+        run: Run,
+    },
+    RoundCompleted {
+        run_id: RunId,
+        round: RoundRecord,
+    },
     /// New metric points, batched (at most every 500 ms).
-    Metrics { points: Vec<MetricPoint> },
-    EnrollCodeUsed { code: String, node_id: NodeId },
+    Metrics {
+        points: Vec<MetricPoint>,
+    },
+    EnrollCodeUsed {
+        code: String,
+        node_id: NodeId,
+    },
 }
 
 // ─────────────────────────── agent protocol ───────────────────────────
@@ -772,7 +817,9 @@ pub enum AgentCommand {
     Drain,
     Undrain,
     /// Stop this work unit now; do not upload its result.
-    Abort { work_id: WorkId },
+    Abort {
+        work_id: WorkId,
+    },
     Recalibrate,
     /// The token is revoked: delete credentials and exit.
     Revoked,
@@ -865,8 +912,13 @@ mod tests {
             layers: vec![
                 Layer::Embedding { dim: 64 },
                 Layer::MeanPool,
-                Layer::Linear { out: 64, bias: true },
-                Layer::Activation { function: Activation::Gelu },
+                Layer::Linear {
+                    out: 64,
+                    bias: true,
+                },
+                Layer::Activation {
+                    function: Activation::Gelu,
+                },
                 Layer::L2Normalize,
             ],
         };
@@ -889,12 +941,20 @@ mod tests {
         let r: InferRequest =
             serde_json::from_str(r#"{"op":"neighbors","query":"cat","k":5}"#).unwrap();
         assert_eq!(r.round, None);
-        assert_eq!(r.op, InferOp::Neighbors { query: "cat".into(), k: 5 });
+        assert_eq!(
+            r.op,
+            InferOp::Neighbors {
+                query: "cat".into(),
+                k: 5
+            }
+        );
     }
 
     #[test]
     fn events_carry_their_type() {
-        let e = Event::NodeRemoved { node_id: "n_1".into() };
+        let e = Event::NodeRemoved {
+            node_id: "n_1".into(),
+        };
         assert_eq!(serde_json::to_value(&e).unwrap()["type"], "node_removed");
     }
 

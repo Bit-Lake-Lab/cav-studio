@@ -25,9 +25,15 @@ pub fn recipe(task: Task) -> Recipe {
             Task::Classifier => 0.003,
         },
         weight_decay: 0.0,
-        schedule: Schedule::Wsd { decay_fraction: 0.2 },
+        schedule: Schedule::Wsd {
+            decay_fraction: 0.2,
+        },
         warmup_rounds: 1,
-        outer: OuterOptimizer { lr: 0.7, momentum: 0.9, nesterov: true },
+        outer: OuterOptimizer {
+            lr: 0.7,
+            momentum: 0.9,
+            nesterov: true,
+        },
         sgns: (task == Task::EmbeddingSgns).then_some(SgnsParams {
             window: 5,
             negatives: 5,
@@ -35,7 +41,10 @@ pub fn recipe(task: Task) -> Recipe {
         }),
         contrastive: (task == Task::EmbeddingContrastive)
             .then_some(ContrastiveParams { temperature: 0.05 }),
-        vocab: VocabParams { min_count: 2, max_size: 20_000 },
+        vocab: VocabParams {
+            min_count: 2,
+            max_size: 20_000,
+        },
         eval_every_rounds: 1,
         round_timeout_secs: 120,
         min_nodes: 1,
@@ -45,8 +54,17 @@ pub fn recipe(task: Task) -> Recipe {
 
 pub fn presets(task: Task) -> BTreeMap<String, Recipe> {
     let base = recipe(task);
-    let quick = Recipe { rounds: 8, inner_steps: 25, ..base.clone() };
-    let quality = Recipe { rounds: 40, inner_steps: 100, global_batch: 512, ..base.clone() };
+    let quick = Recipe {
+        rounds: 8,
+        inner_steps: 25,
+        ..base.clone()
+    };
+    let quality = Recipe {
+        rounds: 40,
+        inner_steps: 100,
+        global_batch: 512,
+        ..base.clone()
+    };
     BTreeMap::from([
         ("quick".to_string(), quick),
         ("balanced".to_string(), base),
