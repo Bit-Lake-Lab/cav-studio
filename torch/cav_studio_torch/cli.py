@@ -41,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     probe = sub.add_parser("probe", help="print this PyTorch's engine and devices as one JSON line")
     probe.add_argument("--budget-ms", type=int, default=250, help="matmul time per device and precision")
+    probe.add_argument("--threads", type=int, default=0, help="CPU threads (0: PyTorch's default)")
     for name, what in (("train", "train a work unit"), ("loss", "first-batch loss of the weights (parity)")):
         c = sub.add_parser(name, help=what)
         c.add_argument("--job", required=True, help="the job JSON file")
@@ -51,8 +52,12 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "probe":
+            import torch
+
             from .probe import probe
 
+            if args.threads > 0:
+                torch.set_num_threads(args.threads)
             emit(probe(max(args.budget_ms, 1) / 1000.0))
         elif args.command == "train":
             from .train import read_job, train

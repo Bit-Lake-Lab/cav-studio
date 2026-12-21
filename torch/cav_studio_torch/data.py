@@ -101,24 +101,26 @@ class LmText:
         if self.stream.size < 2:
             raise InvalidInput("the shard has no text to learn from")
 
-    def _window(self, start: int) -> tuple[np.ndarray, np.ndarray]:
+    def _window(self, start: int) -> tuple[np.ndarray, np.ndarray, int]:
+        """Inputs `w[:-1]` and targets `w[1:]` of the window `w` at `start`,
+        padded to `seq_len`, and how many positions are real."""
         w = self.stream[start : start + self.seq_len + 1]
+        n = len(w) - 1
         ids = np.full(self.seq_len, self.pad, dtype=np.int64)
         tgt = np.full(self.seq_len, IGNORE, dtype=np.int64)
-        m = min(len(w), self.seq_len)
-        ids[:m] = w[:m]
-        tgt[: len(w) - 1] = w[1:]
-        return ids, tgt
+        ids[:n] = w[:n]
+        tgt[:n] = w[1:]
+        return ids, tgt, n
 
     def _batch(self, starts: list[int]) -> LmBatch:
-        pairs = [self._window(s) for s in starts]
-        ids = np.stack([p[0] for p in pairs])
-        tgt = np.stack([p[1] for p in pairs])
-        short = self.stream.size < self.seq_len + 1
+        rows = [self._window(s) for s in starts]
+        ids = np.stack([r[0] for r in rows])
+        tgt = np.stack([r[1] for r in rows])
         mask = None
-        if short:
+        if any(r[2] < self.seq_len for r in rows):
             m = np.zeros_like(ids, dtype=bool)
-            m[:, : self.stream.size] = True
+            for i, r in enumerate(rows):
+                m[i, : r[2]] = True
             mask = torch.from_numpy(m)
         return LmBatch(Tokens(torch.from_numpy(ids), mask), torch.from_numpy(tgt))
 
@@ -129,8 +131,10 @@ class LmText:
         return self._batch([int(s) for s in rng.integers(0, hi, size=batch)])
 
     def canonical(self, batch: int) -> LmBatch:
-        n = max((self.stream.size - 1) // self.seq_len, 1)
-        return self._batch([k * self.seq_len for k in range(min(batch, n))])
+        """Windows at `0, seq_len, 2·seq_len…` while one token follows the start
+        (the last may be shorter: its missing targets are not predicted)."""
+        starts = [k * self.seq_len for k in range(batch) if k * self.seq_len + 1 < self.stream.size]
+        return self._batch(starts)
 
 
 class LmPairs:
@@ -153,12 +157,13 @@ class LmPairs:
         seq = np.full(self.seq_len + 1, self.pad, dtype=np.int64)
         seq[:real] = full
         ids, tgt = seq[:-1].copy(), seq[1:].copy()
+        ids[real - 1 :] = self.pad  # the last token is only a target
         # Full-sequence positions of b and its eos: [len(a) + 1, len(a) + len(b) + 2).
         lo, hi = len(a) + 1, len(a) + len(b) + 2
         keep = np.zeros(self.seq_len, dtype=bool)
         keep[max(lo - 1, 0) : min(hi - 1, self.seq_len)] = True
         tgt[~keep] = IGNORE
-        return ids, tgt, min(real, self.seq_len)
+        return ids, tgt, real - 1
 
     def _batch(self, rows: np.ndarray) -> LmBatch:
         ex = [self.example(int(r)) for r in rows]
@@ -245,7 +250,7 @@ class Labeled:
 class SgnsBatch:
     centers: Tensor
     contexts: Tensor
-    #: `[B, k]`; None in the canonical batch (positive term only).
+    #: `[B, k]`; None when the recipe asks for no negatives.
     negatives: Tensor | None
 
     def to(self, device: torch.device) -> SgnsBatch:
@@ -282,6 +287,7 @@ class Sgns:
         if self.usable.size == 0:
             raise InvalidInput("no training sentence has two known words: nothing to learn from")
         self.window, self.k = window, negatives
+        self.vocab_size = shard.meta.vocab_size
         counts = shard.counts.astype(np.float64)
         skip = np.zeros(counts.size, dtype=bool)
         if unk is not None and 0 <= unk < counts.size:
@@ -350,10 +356,13 @@ class Sgns:
         return SgnsBatch(torch.from_numpy(centers), torch.from_numpy(contexts), torch.from_numpy(neg))
 
     def canonical(self, batch: int) -> SgnsBatch:
-        """The first `batch` (center, context) pairs within `window`, sentence by sentence."""
+        """The first `batch` (center, context) pairs within `window`, sentence by
+        sentence, with fixed negatives: the `i`-th of the flattened `[B, k]` is
+        `1 + i mod (V − 1)` (as the engine)."""
         centers: list[int] = []
         contexts: list[int] = []
         starts = np.unique(self.start)
+        done = False
         for s in starts:
             e = int(self.end[s])
             for i in range(int(s), e):
@@ -361,6 +370,17 @@ class Sgns:
                     if j != i:
                         centers.append(int(self.flat[i]))
                         contexts.append(int(self.flat[j]))
-                        if len(centers) == batch:
-                            return SgnsBatch(torch.tensor(centers), torch.tensor(contexts), None)
-        return SgnsBatch(torch.tensor(centers), torch.tensor(contexts), None)
+                        done = len(centers) == batch
+                    if done:
+                        break
+                if done:
+                    break
+            if done:
+                break
+        n = len(centers)
+        neg = 1 + np.arange(n * self.k, dtype=np.int64) % max(self.vocab_size - 1, 1)
+        return SgnsBatch(
+            torch.tensor(centers, dtype=torch.long),
+            torch.tensor(contexts, dtype=torch.long),
+            torch.from_numpy(neg.reshape(n, self.k)) if self.k > 0 else None,
+        )

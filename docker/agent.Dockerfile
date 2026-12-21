@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# CavStudio agent image: the agent preinstalled. Build context: rust/
+# CavStudio agent image: the agent preinstalled (native engine). Build
+# context: the repository root (the agent embeds torch/cav_studio_torch).
 #
-#   docker build -f docker/agent.Dockerfile -t cav-studio-agent rust
+#   docker build -f docker/agent.Dockerfile -t cav-studio-agent .
 #   docker run -d -e CAV_STUDIO_SERVER=http://<control>:7700 \
 #       -e CAV_STUDIO_CODE=XXXX-XXXX -v cav-agent:/var/lib/cav-studio-agent cav-studio-agent
 #
@@ -10,13 +11,14 @@
 # stay in the volume) and then trains.
 
 FROM rust:1-bookworm AS build
-WORKDIR /src
-COPY . .
+WORKDIR /src/rust
+COPY rust/ /src/rust/
+COPY torch/cav_studio_torch/ /src/torch/cav_studio_torch/
 # The image's own toolchain builds it; rust-toolchain.toml is left out by
 # agent.Dockerfile.dockerignore so rustup does not download another one.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/src/target,sharing=locked \
+    --mount=type=cache,target=/src/rust/target,sharing=locked \
     cargo build --release --locked -p cav-studio-agent \
     && install -m 0755 target/release/cav-studio-agent /usr/local/bin/cav-studio-agent
 

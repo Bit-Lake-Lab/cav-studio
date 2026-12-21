@@ -3,14 +3,21 @@
 #   CAV_STUDIO_CODE_1=XXXX-XXXX CAV_STUDIO_CODE_2=YYYY-YYYY \
 #     docker compose -f docker/compose.yml up -d --build
 #
+# Profiles add agents with the PyTorch engine: `torch` (agent-torch, CPU
+# wheels, code CAV_STUDIO_CODE_3) and `gpu` (agent-gpu, CUDA wheels on an
+# NVIDIA GPU through the NVIDIA Container Toolkit, code CAV_STUDIO_CODE_4):
+#
+#   CAV_STUDIO_CODE_3=ZZZZ-ZZZZ docker compose -f docker/compose.yml \
+#     --profile torch up -d --build agent-torch
+#
 # Each agent has its own volume (credentials, caches, optimizer state), so a
 # restart keeps its identity. scripts/e2e-docker.sh drives the whole flow.
 
 x-agent: &agent
   image: cav-studio-agent:dev
   build:
-    context: ../rust
-    dockerfile: ../docker/agent.Dockerfile
+    context: ..
+    dockerfile: docker/agent.Dockerfile
   extra_hosts:
     - "host.docker.internal:host-gateway"
   cpus: ${CAV_STUDIO_AGENT_CPUS:-4}
@@ -39,6 +46,47 @@ services:
     volumes:
       - agent-2-data:/var/lib/cav-studio-agent
 
+  agent-torch:
+    <<: *agent
+    profiles: [torch]
+    image: cav-studio-agent-torch:dev
+    build:
+      context: ..
+      dockerfile: docker/agent-torch.Dockerfile
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_3:-}
+      CAV_STUDIO_NAME: agent-torch
+      CAV_STUDIO_LABELS: docker,pytorch
+      RAYON_NUM_THREADS: ${CAV_STUDIO_AGENT_THREADS:-3}
+    volumes:
+      - agent-torch-data:/var/lib/cav-studio-agent
+
+  agent-gpu:
+    <<: *agent
+    profiles: [gpu]
+    image: cav-studio-agent-cuda:dev
+    build:
+      context: ..
+      dockerfile: docker/agent-cuda.Dockerfile
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_4:-}
+      CAV_STUDIO_NAME: agent-gpu
+      CAV_STUDIO_LABELS: docker,pytorch,gpu
+      RAYON_NUM_THREADS: ${CAV_STUDIO_AGENT_THREADS:-3}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - agent-gpu-data:/var/lib/cav-studio-agent
+
 volumes:
   agent-1-data:
   agent-2-data:
+  agent-torch-data:
+  agent-gpu-data:

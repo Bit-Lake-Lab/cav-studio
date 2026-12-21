@@ -557,6 +557,13 @@ impl Agent {
                 tracing::info!("engines: {}", names.join("; "));
                 *self.inner.engines.lock().unwrap_or_else(|p| p.into_inner()) = Some(engines);
             }
+            Err(CallError::Rejected(404 | 405, _)) => {
+                tracing::info!(
+                    "engines: {} (this control does not take engine reports)",
+                    names.join("; ")
+                );
+                *self.inner.engines.lock().unwrap_or_else(|p| p.into_inner()) = Some(engines);
+            }
             Err(e) if self.fatal(&e) => {}
             Err(e) => tracing::warn!("reporting engines: {e}"),
         }

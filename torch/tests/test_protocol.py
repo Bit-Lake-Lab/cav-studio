@@ -144,6 +144,27 @@ def test_loss_command(tmp_path: Path) -> None:
     assert abs(lines[0]["value"] - 3.689) < 0.5
 
 
+@pytest.mark.parametrize("task", ["embedding_contrastive", "classifier", "embedding_sgns"])
+def test_loss_command_for_the_other_tasks(tmp_path: Path, task: str) -> None:
+    shard = tmp_path / "s.safetensors"
+    if task == "embedding_sgns":
+        spec: dict = {"schema": 1, "name": "w", "task": task, "layers": [{"type": "embedding", "dim": 8}]}
+        m = build(spec, 12)
+        SH.write(shard, SH.Meta(task, 12), [[1, 2, 3, 4]] * 5, counts=[0] + [5] * 11)
+        want = 3  # pairs within the default window of 5, capped at the batch
+    else:
+        spec = encoder(task)
+        m = build(spec, 30, num_labels=2 if task == "classifier" else None)
+        recs = [[2, 3], [4, 5, 6], [7]]
+        extra: dict[str, Any] = {"b_records": [[3], [5], [8, 9]]} if task != "classifier" else {"labels": [0, 1, 0]}
+        SH.write(shard, SH.Meta(task, 30, num_labels=2 if task == "classifier" else None), recs, **extra)
+        want = 3
+    w = save_weights(m, tmp_path / "w.safetensors")
+    code, lines, err = run_worker("loss", "--job", str(job(tmp_path, spec, shard, w, batch=3)))
+    assert code == 0, (lines, err)
+    assert lines[0]["type"] == "loss" and lines[0]["examples"] == want and lines[0]["value"] > 0
+
+
 def train_curve(tmp_path: Path, spec: dict, shard: Path, w: Path, **kw: Any) -> list[float]:
     code, lines, err = run_worker("train", "--job", str(job(tmp_path, spec, shard, w, **kw)))
     assert code == 0, (lines, err)

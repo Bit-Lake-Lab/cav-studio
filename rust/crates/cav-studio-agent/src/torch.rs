@@ -339,8 +339,13 @@ impl TorchTrainer {
         let worker = install_worker(&self.data_dir)
             .map_err(|e| format!("writing the PyTorch worker: {e}"))?;
         let mut info = None;
+        let n = threads().map(|n| n.to_string());
+        let mut args = vec!["probe"];
+        if let Some(n) = &n {
+            args.extend(["--threads", n.as_str()]);
+        }
         let run = run_process(
-            self.command(&worker, &["probe"]),
+            self.command(&worker, &args),
             None,
             Some(PROBE_TIMEOUT),
             &mut |v| {

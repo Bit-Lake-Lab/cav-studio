@@ -104,7 +104,14 @@ pub fn export(unit: &WorkUnit, dataset: &[u8], vocab: &[u8]) -> Result<Vec<u8>, 
                     .ok_or_else(|| failed(format!("label {label:?} is not in the run's labels")))?;
                 labels.extend_from_slice(&(idx as i64).to_le_bytes());
             }
-            _ => a.push(vocab.encode(&lookup, &text_of(&r.value))),
+            // SGNS never trains on `<unk>` (id 0): it is left out, as the engine's export.
+            _ => a.push(
+                vocab
+                    .encode(&lookup, &text_of(&r.value))
+                    .into_iter()
+                    .filter(|&i| i != 0)
+                    .collect(),
+            ),
         }
     }
     let (tokens, offsets, nt, no) = concat(&a);

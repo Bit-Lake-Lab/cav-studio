@@ -74,26 +74,39 @@ def test_text_stream_and_canonical_windows(tmp_path: Path) -> None:
         assert tgt == t.stream[s0 + 1 : s0 + 4].tolist()
 
 
+def test_canonical_text_keeps_a_short_last_window(tmp_path: Path) -> None:
+    # As the engine: windows at k·seq_len while a token follows the start.
+    s = shard_of(tmp_path, lm_meta(seq_len=3), [[5, 6, 7], [8, 9, 10]])
+    t = D.LmText(s, 3)
+    assert t.stream.tolist() == [5, 6, 7, 1, 8, 9, 10, 1]
+    b = t.canonical(10)
+    assert b.inputs.ids.tolist() == [[5, 6, 7], [1, 8, 9], [10, 0, 0]]
+    assert b.targets.tolist() == [[6, 7, 1], [8, 9, 10], [1, D.IGNORE, D.IGNORE]]
+    assert b.inputs.mask is not None and b.inputs.mask[2].tolist() == [True, False, False]
+    assert t.canonical(2).inputs.ids.shape == (2, 3)
+
+
 def test_short_stream_is_padded_and_masked(tmp_path: Path) -> None:
     s = shard_of(tmp_path, lm_meta(seq_len=6), [[5, 6]])
     b = D.LmText(s, 6).sample(2, np.random.default_rng(0))
-    assert b.inputs.ids[0].tolist() == [5, 6, 1, 0, 0, 0]
+    # The last token is only a target: inputs 5 6, targets 6 eos.
+    assert b.inputs.ids[0].tolist() == [5, 6, 0, 0, 0, 0]
     assert b.targets[0].tolist() == [6, 1, D.IGNORE, D.IGNORE, D.IGNORE, D.IGNORE]
-    assert b.inputs.mask is not None and b.inputs.mask[0].tolist() == [True, True, True, False, False, False]
+    assert b.inputs.mask is not None and b.inputs.mask[0].tolist() == [True, True, False, False, False, False]
 
 
 def test_pairs_predict_only_the_answer_and_its_eos(tmp_path: Path) -> None:
     s = shard_of(tmp_path, lm_meta(seq_len=6), [[5, 6], [7, 7, 7, 7, 7]], b_records=[[8], [9, 9, 9]])
     p = D.LmPairs(s, 6)
     b = p.canonical(4)
-    # a + eos + b + eos = 5 6 1 8 1 (+ pad to 7)
-    assert b.inputs.ids[0].tolist() == [5, 6, 1, 8, 1, 0]
+    # a + eos + b + eos = 5 6 1 8 1 (+ pad to 7); the last eos is only a target.
+    assert b.inputs.ids[0].tolist() == [5, 6, 1, 8, 0, 0]
     assert b.targets[0].tolist() == [D.IGNORE, D.IGNORE, 8, 1, D.IGNORE, D.IGNORE]
     # 7 7 7 7 7 1 9 | 9 9 1 cut at 7 tokens: only the first answer token is predicted.
     assert b.inputs.ids[1].tolist() == [7, 7, 7, 7, 7, 1]
     assert b.targets[1].tolist() == [D.IGNORE] * 5 + [9]
     assert b.inputs.mask is not None
-    assert b.inputs.mask.tolist() == [[True] * 5 + [False], [True] * 6]
+    assert b.inputs.mask.tolist() == [[True] * 4 + [False] * 2, [True] * 6]
 
 
 def test_contrastive_and_labeled_batches(tmp_path: Path) -> None:
@@ -132,7 +145,9 @@ def test_sgns_canonical_pairs_match_v1(tmp_path: Path) -> None:
     b = s.canonical(100)
     assert b.centers.tolist() == [1, 2, 2, 3, 5, 6]
     assert b.contexts.tolist() == [2, 1, 3, 2, 6, 5]
-    assert b.negatives is None
+    # Fixed negatives, as the engine: the i-th of the flattened [B, k] is 1 + i mod (V − 1).
+    assert b.negatives is not None
+    assert b.negatives.tolist() == [[1, 2], [3, 4], [5, 6], [1, 2], [3, 4], [5, 6]]
 
 
 def test_sgns_samples_stay_in_windows_and_avoid_positives(tmp_path: Path) -> None:

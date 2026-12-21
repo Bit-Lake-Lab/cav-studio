@@ -318,8 +318,8 @@ def first_batch_loss(job: Job) -> tuple[float, int]:
         n = int(batch.centers.shape[0])
     elif isinstance(batch, D.LmBatch):
         n = int(batch.targets.shape[0])
-    else:
-        n = int(batch[1].shape[0])
+    else:  # (a, b) of contrastive pairs or (x, labels): token batches first
+        n = int(batch[0].ids.shape[0])
     with torch.no_grad():
         _, loss = task_loss(p, batch, job.recipe.temperature)
     return float(loss.item()), n
