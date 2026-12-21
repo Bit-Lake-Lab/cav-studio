@@ -116,8 +116,10 @@ pub async fn join(
             download_mbps: None,
             latency_ms: latency.is_finite().then_some(latency),
             measured_at: now_ms(),
+            accelerator_tflops: None,
         }),
         agent_version: env!("CARGO_PKG_VERSION").to_string(),
+        engines: vec![],
         labels: opts.labels,
     };
     let resp = client.enroll(&req).await.map_err(|e| match e {
@@ -175,6 +177,7 @@ async fn calibrate(client: &Client, trainer: &Arc<dyn Trainer>) -> Option<Calibr
         download_mbps: download_mbps(client).await,
         latency_ms: latency,
         measured_at: now_ms(),
+        accelerator_tflops: None,
     })
 }
 
@@ -735,6 +738,9 @@ impl Agent {
                     steps: result.steps,
                     final_loss: result.final_loss,
                     duration_ms,
+                    engine: cav_studio_proto::EngineKind::Native,
+                    device: None,
+                    tokens: None,
                 };
                 let body = result.weights;
                 let sent = self

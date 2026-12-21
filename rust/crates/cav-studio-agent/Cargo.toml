@@ -3,6 +3,7 @@ name = "cav-studio-agent"
 description = "CavStudio node agent: joins a control plane and trains its share of each round"
 version.workspace = true
 edition.workspace = true
+repository.workspace = true
 license.workspace = true
 publish.workspace = true
 

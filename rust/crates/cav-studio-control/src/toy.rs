@@ -139,7 +139,12 @@ impl Engine for ToyEngine {
             title: "Toy".into(),
             description: "Quadratic toy model for tests".into(),
             spec: toy_spec(),
-            dataset_kind: DatasetKind::Text,
+            family: cav_studio_proto::TemplateFamily::Embedding,
+            tags: vec![],
+            params: TOY_DIM as u64,
+            reference_vocab: 0,
+            trainable_with: vec![cav_studio_proto::EngineKind::Native],
+            dataset_kind: Some(DatasetKind::Text),
             presets: defaults::presets(Task::EmbeddingSgns),
         }]
     }
@@ -156,6 +161,8 @@ impl Engine for ToyEngine {
             params: if valid { TOY_DIM as u64 } else { 0 },
             layers: vec![LayerAnalysis {
                 index: 0,
+                path: "0".into(),
+                depth: 0,
                 kind: "embedding".into(),
                 params: TOY_DIM as u64,
                 output_shape: format!("[{TOY_DIM}]"),
@@ -163,6 +170,10 @@ impl Engine for ToyEngine {
             flops_per_example: 6 * TOY_DIM as u64,
             train_memory_bytes: 16 * TOY_DIM as u64,
             warnings: vec![],
+            active_params: if valid { TOY_DIM as u64 } else { 0 },
+            kv_cache_bytes_per_token: None,
+            suggested_tokens: None,
+            trainable_with: vec![cav_studio_proto::EngineKind::Native],
         }
     }
 
@@ -174,7 +185,7 @@ impl Engine for ToyEngine {
         seed: u64,
     ) -> EngineResult<Materialized> {
         let (records, categories): (Vec<Value>, BTreeMap<String, String>) = match source {
-            DatasetSource::Text { text } => (
+            DatasetSource::Text { text, .. } => (
                 text.lines()
                     .filter(|l| !l.trim().is_empty())
                     .map(|l| json!({"text": l.trim()}))
@@ -215,6 +226,11 @@ impl Engine for ToyEngine {
                     .map(|(w, g)| (w.to_string(), g.to_string()))
                     .collect();
                 (recs, cats)
+            }
+            _ => {
+                return crate::engine::err(
+                    "the toy engine reads text, jsonl and synthetic sources",
+                );
             }
         };
         if records.is_empty() {
@@ -387,6 +403,7 @@ impl Engine for ToyEngine {
             holdout_loss: l,
             neighbor_accuracy: (!data.categories.is_empty()).then(|| 1.0 / (1.0 + l)),
             accuracy: None,
+            perplexity: None,
         })
     }
 
@@ -429,6 +446,7 @@ impl Engine for ToyEngine {
                 round,
                 labels: vec![],
             },
+            _ => return crate::engine::err("the toy engine has no language model"),
         })
     }
 
@@ -453,8 +471,10 @@ pub fn toy_spec() -> ArchitectureSpec {
         schema: 1,
         name: "toy".into(),
         task: Task::EmbeddingSgns,
+        input: None,
         layers: vec![Layer::Embedding {
             dim: TOY_DIM as u32,
+            scale_by_sqrt_dim: false,
         }],
     }
 }

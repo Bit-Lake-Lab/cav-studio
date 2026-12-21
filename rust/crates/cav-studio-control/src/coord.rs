@@ -660,6 +660,11 @@ pub fn round_record(round: &RoundRt, now: i64, norm: f64, eval: Option<EvalRepor
                 final_loss: meta.map(|m| m.final_loss),
                 duration_ms,
                 upload_bytes: bytes,
+                engine: meta
+                    .map(|m| m.engine)
+                    .unwrap_or(cav_studio_proto::EngineKind::Native),
+                device: meta.and_then(|m| m.device.clone()),
+                tokens_per_sec: None,
                 examples_per_sec: if duration_ms > 0 {
                     examples as f64 * 1000.0 / duration_ms as f64
                 } else {
@@ -756,6 +761,8 @@ pub fn claim(app: &App, node: &str) -> Option<WorkUnit> {
         seed: u.seed,
         global_step_base: (round.round as u64 - 1) * run.recipe.inner_steps as u64,
         num_labels: extra.num_labels,
+        engine: cav_studio_proto::EngineKind::Native,
+        device: None,
     };
     g.emit_node(&app.events, node);
     Some(unit)

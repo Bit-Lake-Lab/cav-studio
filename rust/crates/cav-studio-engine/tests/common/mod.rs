@@ -33,6 +33,7 @@ pub fn setup(task: Task, records: u32) -> Setup {
         Task::EmbeddingSgns => ("word2vec", DatasetKind::Text),
         Task::EmbeddingContrastive => ("sentence-encoder", DatasetKind::Pairs),
         Task::Classifier => ("bow-classifier", DatasetKind::Labeled),
+        other => panic!("{other:?} has no toy setup"),
     };
     let mut recipe = defaults::recipe(task);
     recipe.rounds = 5;

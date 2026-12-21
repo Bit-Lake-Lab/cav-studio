@@ -210,12 +210,14 @@ mod tests {
             holdout_loss: 2.0,
             neighbor_accuracy: Some(0.3),
             accuracy: None,
+            perplexity: None,
         };
         let b = EvalReport {
             round: 2,
             holdout_loss: 3.0,
             neighbor_accuracy: Some(0.5),
             accuracy: None,
+            perplexity: None,
         };
         assert!(better(&b, Some(&a)));
         assert!(!better(&a, Some(&b)));
@@ -224,12 +226,14 @@ mod tests {
             holdout_loss: 1.0,
             neighbor_accuracy: None,
             accuracy: None,
+            perplexity: None,
         };
         let d = EvalReport {
             round: 4,
             holdout_loss: 0.5,
             neighbor_accuracy: None,
             accuracy: None,
+            perplexity: None,
         };
         assert!(better(&d, Some(&c)));
         assert!(better(&c, None));
@@ -242,12 +246,14 @@ mod tests {
             holdout_loss: 2.6,
             neighbor_accuracy: Some(1.0),
             accuracy: None,
+            perplexity: None,
         };
         let later = EvalReport {
             round: 6,
             holdout_loss: 2.3,
             neighbor_accuracy: Some(1.0),
             accuracy: None,
+            perplexity: None,
         };
         assert!(better(&later, Some(&first)));
         assert!(!better(&first, Some(&later)));

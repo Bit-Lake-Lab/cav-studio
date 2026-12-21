@@ -238,6 +238,227 @@ presets (20 × 50 steps) overfit 3,000 records for the encoder and the
 classifier; 20,000 records keep them healthy.
 `examples/train_toy.rs` runs these rounds in process and prints them.
 
+## Contract v2: language models, PyTorch and the template catalog
+
+This section is the contract between the engine, the PyTorch worker, the
+control and the app for v2. Where it and older text disagree, this wins.
+
+### Engine API additions
+
+```rust
+pub mod tokenizer {
+    /// The run's tokenizer ("vocabulary"): `Word` (the v1 `Vocab`), `Char` or `ByteBpe`.
+    pub enum Tokenizer { .. }
+    impl Tokenizer {
+        pub fn build(&DatasetContent, &TokenizerSpec, &VocabParams) -> Result<Tokenizer>;
+        pub fn to_json(&self) -> Vec<u8>; pub fn from_json(&[u8]) -> Result<Tokenizer>;
+        pub fn id(&self) -> String;                       // BLAKE3 hex of to_json
+        pub fn len(&self) -> usize; pub fn pad_id(&self) -> u32; pub fn eos_id(&self) -> u32;
+        pub fn encode(&self, text: &str) -> Vec<u32>; pub fn decode(&self, ids: &[u32]) -> String;
+    }
+}
+pub mod shard {
+    /// The member's part of the data, tokenized, for an engine that does not
+    /// read the dataset itself (the PyTorch worker). Format below.
+    pub fn export(task: Task, recipe: &Recipe, tok: &Tokenizer, data: &DatasetContent,
+                  shard: Shard, num_labels: Option<u32>) -> Result<Vec<u8>>;
+}
+pub mod train {
+    /// Mean task loss of the first `batch` examples in the canonical order
+    /// (below), no dropout, no training: the parity check with PyTorch.
+    pub fn first_batch_loss(job: &InnerJob, weights: &Weights) -> Result<f64>;
+}
+pub mod analyze { pub fn analyze(&AnalyzeRequest, lang: Lang) -> Analysis; }
+pub mod templates { pub fn all(lang: Lang) -> Vec<Template>; }
+pub enum Lang { En, Es }   // from Accept-Language
+```
+
+`Vocab` stays as the word tokenizer; the functions that took `&Vocab` take
+`&Tokenizer` (the control and the agent move with them). `model::init`
+initializes every token layer below; the PyTorch worker never initializes,
+it always starts from the weights it is given.
+
+### Engines and layers
+
+Both engines train every token-input layer: `Embedding`, `PositionalEmbedding`,
+`MeanPool`, `Linear`, `Activation`, `LayerNorm`, `Norm`, `Dropout`,
+`L2Normalize`, `Attention`, `Mlp`, `Moe`, `Ssm`, `Recurrent`, `Residual`,
+`Repeat`, `LmHead`, for the tasks `embedding_sgns`, `embedding_contrastive`,
+`classifier` and `causal_lm`. Image and audio layers and tasks are design and
+analysis only (`trainable_with` empty) until there are image and audio
+datasets.
+
+### Tensor names and math
+
+All tensors are f32, row-major. A layer's *prefix* is its path:
+`layers.{i}` at the top level, `layers.{i}.{j}` for layer `j` inside the
+`Residual` at `i`, `layers.{i}.{r}.{j}` for layer `j` of repetition `r` of the
+`Repeat` at `i` (nesting continues the same way). `embedding.weight` and
+`context.weight` keep their v1 names, so schema-1 checkpoints load unchanged.
+
+| Layer | Tensors under its prefix `p` | Math |
+|---|---|---|
+| `Embedding` | `embedding.weight` `[V, d]` | `x = E[ids]`, `× √d` when `scale_by_sqrt_dim` |
+| `PositionalEmbedding` | `p.weight` `[max_len, d]` | `x += P[0..n]` |
+| `Linear` | `p.weight` `[out, in]`, `p.bias` `[out]` | `x Wᵀ + b` |
+| `LayerNorm`, `Norm{layer}` | `p.weight`, `p.bias` `[d]` | `(x − μ)/√(σ² + eps) · w + b` (eps 1e-5 for `LayerNorm`) |
+| `Norm{rms}` | `p.weight` `[d]` | `x / √(mean(x²) + eps) · w` |
+| `Attention` | `p.q.weight` `[H·hd, d]`, `p.k.weight`, `p.v.weight` `[KV·hd, d]`, `p.o.weight` `[d, H·hd]`; with `bias`: `p.q.bias`, `p.k.bias`, `p.v.bias`, `p.o.bias`; with `qk_norm`: `p.q_norm.weight`, `p.k_norm.weight` `[hd]` | below |
+| `Mlp` | `p.up.weight` `[h, d]`, `p.down.weight` `[d, h]`, gated (`swiglu`, `geglu`): `p.gate.weight` `[h, d]`; with `bias`: `.bias` of each | `down(act(up x))`; gated `down(act(gate x) ⊙ up x)` |
+| `Moe` | `p.router.weight` `[E, d]`; `p.experts.{e}.{gate,up,down}.weight`; `p.shared.{s}.{gate,up,down}.weight` (no biases; `gate` only when gated) | below |
+| `Ssm` | `p.in_proj.weight` `[2·D, d]`, `p.conv.weight` `[D, 1, k]`, `p.conv.bias` `[D]`, `p.x_proj.weight` `[R + 2N, D]`, `p.dt_proj.weight` `[D, R]`, `p.dt_proj.bias` `[D]`, `p.A_log` `[D, N]`, `p.D` `[D]`, `p.out_proj.weight` `[d, D]`; `D = expand·d`, `R = ⌈d/16⌉` | Mamba-1, below |
+| `Recurrent` | `p.weight_ih` `[G·h, in]`, `p.weight_hh` `[G·h, h]`, `p.bias_ih`, `p.bias_hh` `[G·h]`; `G` = 4 (LSTM: gates i, f, g, o) or 3 (GRU: r, z, n) | PyTorch `nn.LSTM` / `nn.GRU`, one layer, zero initial state |
+| `LmHead` | `p.weight` `[V, d]`; none when `tie_embeddings` (uses `embedding.weight`) | `logits = x Wᵀ` |
+| `MeanPool` | — | mean over the real (non-padding) tokens |
+| `L2Normalize` | — | `x / max(‖x‖, 1e-12)` |
+| `Dropout` | — | inverted dropout while training, identity otherwise |
+| `Activation` | — | `gelu` exact (erf), `silu` = `x·σ(x)`, `relu`, `tanh`, `sigmoid` |
+
+`Mlp` activations: `gelu` exact; `geglu` uses the tanh approximation of GELU
+(Gemma); `swiglu` uses SiLU.
+
+**Attention.** `q = x Wqᵀ (+bq)` split into `H` heads of `hd` (default `d/H`),
+`k`, `v` into `KV` heads; query head `h` reads key/value head
+`h / (H/KV)`. With `qk_norm`, each head of `q` and `k` goes through an RMS norm
+over `hd` with its weight (eps 1e-6). RoPE rotates `q` and `k` by position
+`t` (from 0) in non-interleaved halves (Hugging Face `rotate_half`):
+`inv_freq_i = theta^(−2i/hd)` for `i < hd/2`, `(x₁, x₂) ↦ (x₁ cos − x₂ sin,
+x₂ cos + x₁ sin)` with angle `t·inv_freq_i`. Scores `q kᵀ / √hd`; masked
+(−∞ before the softmax): future keys when `causal`; keys more than
+`window − 1` positions back with `window`; padding keys. Softmax in f32,
+`out = softmax · v`, heads concatenated, then `Wo (+bo)`.
+
+**Mixture of experts.** `p = softmax(x Wrᵀ)` over `E`; keep the `top_k`
+largest, renormalize them to sum 1 (ties go to the lower index);
+`y = Σ_top p̂_e · expert_e(x) + Σ_s shared_s(x)`, each expert an `Mlp` without
+bias of the layer's `hidden` and `activation`. Training adds the Switch
+load-balancing loss `0.01 · E · Σ_e f_e · P̄_e` (`f_e` the share of the
+batch's token–slot assignments routed to `e`, `P̄_e` the mean router
+probability), summed over Moe layers; the loss *reported* is the task loss
+alone.
+
+**Ssm (Mamba-1).** `[u, z] = in_proj(x)` (each `D` wide); `u` goes through
+a causal depthwise conv (`k` taps, `k − 1` zeros of left padding, bias) and
+SiLU; `[δ_raw, B, C] = x_proj(u)` (`R`, `N`, `N`); `δ = softplus(dt_proj(δ_raw))`;
+`A = −exp(A_log)`; per channel `c` and step `t`:
+`h_t = exp(δ_t,c · A_c) ⊙ h_{t−1} + δ_t,c · u_t,c · B_t`,
+`y_t,c = h_t · C_t + D_c · u_t,c`; then `y ⊙ SiLU(z)` and `out_proj`.
+Init (native): `A_log[c, n] = ln(n + 1)`, `D = 1`, `dt_proj.bias` such that
+`softplus(bias)` is log-uniform in `[0.001, 0.1]`.
+
+**Residual** adds its input to its layers' output. **Repeat** runs its layers
+`count` times with their own weights per repetition.
+
+**Losses.** `causal_lm`: mean cross-entropy over the predicted tokens (every
+target of a window for text; for pairs only the answer `b` and the `eos` after
+it). `embedding_sgns`, `embedding_contrastive`, `classifier`: as v1. The
+inner optimizer of both engines: AdamW as v1, plus global gradient-norm
+clipping at `recipe.grad_clip` (0 = off). The PyTorch worker may compute in
+bf16/fp16 (`recipe.precision`) but keeps f32 master weights and returns f32.
+
+**Initialization** of the new layers (native `model::init`, seeded): `Linear`
+and the projections of `Attention`/`Mlp`/`Moe`/`Ssm`/`LmHead`
+N(0, 0.02), with the output projections (`o`, `down`, `out_proj`) scaled by
+`1/√(2·L)` where `L` is the number of `Residual` blocks; embeddings and
+positions N(0, 0.02) in `causal_lm` (N(0, 1) as v1 otherwise); norm weights 1,
+biases 0; `Recurrent` uniform in `±1/√h` (PyTorch's default). v1 layers in v1
+tasks keep their v1 initialization.
+
+### Tokenizers
+
+`word`: the v1 vocabulary. `char`: characters seen at least `min_count`
+times, plus `<unk>`. `byte_bpe`: ids `0` = `<pad>`, `1` = `<eos>`, `2..=257` =
+the 256 bytes, then merges learned on the training split in frequency order
+(ties by lower pair ids) until `vocab_size`; text is pre-split so a piece is
+an optional leading space plus a run of letters/digits, or a single other
+character, and merges never cross pieces. Every tokenizer has a `pad` and an
+`eos` id (`word`/`char` add them when the task is `causal_lm`).
+
+### Data for language models
+
+A text record is a document. The token stream of a shard is its documents
+in order, each followed by `eos`. An example is a window of `seq_len + 1`
+consecutive tokens starting at a uniformly drawn position (input = first
+`seq_len`, target = last `seq_len`). Pairs records are prompt/answer: the
+example is `a` + `eos` + `b` + `eos`, truncated or padded with `pad` to
+`seq_len + 1`, loss on `b`'s tokens and its `eos`. The *canonical order*
+(for `first_batch_loss`): non-overlapping windows from position 0
+(`0, seq_len, 2·seq_len…`) for text; records in order for pairs, labeled and
+contrastive data.
+
+### Shard file
+
+`shard::export` writes a safetensors file:
+
+| Tensor | Type | Shape | Meaning |
+|---|---|---|---|
+| `tokens` | I32 | `[T]` | token ids of every record of the shard, concatenated (for pairs: the `a` sides) |
+| `offsets` | I64 | `[R + 1]` | record `r` is `tokens[offsets[r]..offsets[r+1]]` |
+| `b_tokens`, `b_offsets` | I32, I64 | | pairs: the `b` sides |
+| `labels` | I64 | `[R]` | labeled data: label index |
+| `counts` | I64 | `[V]` | SGNS: token counts (negatives, subsampling) |
+
+with the metadata entry `cav-studio/shard` = JSON
+`{"task", "vocab_size", "pad_id", "eos_id", "seq_len", "num_labels", "records", "max_tokens"}`
+(`max_tokens`: per text for pooled models, 256 as v1). Text for causal_lm is
+not split into windows in the file: the worker draws them.
+
+### PyTorch worker
+
+A Python package in `torch/cav_studio_torch/` run as
+`python -m cav_studio_torch <command>`; the agent finds Python in
+`CAV_STUDIO_PYTHON`, else `<data-dir>/torch-venv/bin/python`, else `python3`,
+and treats PyTorch as present when `probe` succeeds. Commands:
+
+- `probe` → one JSON line, an `EngineInfo` (`kind: "pytorch"`, torch version,
+  devices: `cuda:N`/ROCm, `mps`, `xpu:N`, `cpu`, each with its throughput from
+  a short matmul).
+- `train --job job.json` → trains a work unit. `job.json`:
+  `{"spec", "recipe", "steps", "batch", "lr", "seed", "device", "num_labels",
+  "shard", "weights_in", "state_in", "weights_out", "state_out", "threads"}`
+  (paths; `state_in` may be null). Prints JSON lines:
+  `{"type":"step","step","loss","lr","examples_per_sec","tokens_per_sec","t"}`
+  per step, then `{"type":"done","examples","steps","final_loss","tokens"}`;
+  on failure `{"type":"error","message"}` and exit code 2 for invalid input,
+  1 otherwise. The agent stops a unit by terminating the process.
+- `loss --job job.json` → `{"type":"loss","value"}`: `first_batch_loss` of the
+  weights, for the parity tests.
+
+The worker's inner state (`state_out`) is its own file (optimizer state); the
+agent keeps it per run like the native `InnerState` and drops it when the
+engine of the next unit differs.
+
+### Template catalog
+
+`templates::all(lang)` lists, in this order, families and at least these
+templates (ids stable, titles and descriptions in English and Spanish, params
+at `reference_vocab`):
+
+- `embedding`: `word2vec`, `sentence-encoder` (v1), `minilm-encoder`
+  (attention encoder for sentence embeddings).
+- `classifier`: `bow-classifier` (v1), `transformer-classifier`,
+  `lstm-classifier`.
+- `llm` (dense decoders, each in a size that trains on a laptop, the
+  architecture of the family it names): `gpt2-tiny` (learned positions,
+  LayerNorm, GELU MLP, MHA, tied), `llama-tiny` (RMSNorm, RoPE, GQA,
+  SwiGLU), `qwen3-tiny` (+ qk-norm), `mistral-tiny` (+ sliding window),
+  `gemma-tiny` (GeGLU, √d embedding scale, tied), `phi-tiny`, `olmo2-tiny`,
+  `smollm-small` (≈ 30M, deeper and narrower), `char-lm` (character tokenizer),
+  `lstm-lm`.
+- `moe`: `mixtral-tiny` (8 experts, top 2), `deepseek-moe-tiny` (fine-grained
+  experts + shared), `qwen-moe-tiny`.
+- `ssm`: `mamba-tiny`, `jamba-tiny` (Mamba blocks with one attention block
+  every few, plus MoE).
+- `encoder`: `bert-tiny`.
+- `vision` (design only): `mlp-mnist`, `lenet5`, `resnet18`, `vgg11`,
+  `mobilenet-like`, `vit-tiny`.
+- `audio` (design only): `wav2vec2-ctc-tiny` (conv front end + encoder +
+  CTC head), `audio-cnn`.
+- `diffusion` (design only): `ddpm-unet`, `dit-tiny`.
+
+Every trainable template has presets that run a demo in minutes on a CPU and
+better ones for a GPU (`quick`, `balanced`, `quality`).
+
 ## Control
 
 `axum` + `tokio`, store in `rusqlite` (bundled) at `<data-dir>/control.db`,
@@ -269,6 +490,12 @@ executes code from the control: a work unit is data (spec, recipe, ids).
 
 ## Docker
 
+`docker/agent-torch.Dockerfile` adds Python and PyTorch (CPU wheels) to the
+agent image, and `docker/agent-cuda.Dockerfile` builds on a CUDA runtime image
+for NVIDIA hosts (`docker compose --profile gpu`, needs the NVIDIA Container
+Toolkit). `cav-studio-agent setup-torch [--cuda|--cpu]` makes
+`<data-dir>/torch-venv` on a machine without the image.
+
 `docker/agent.Dockerfile` (multi-stage: rust → debian-slim, non-root user),
 `docker/compose.yml` with services `agent-1`, `agent-2` (each its own volume
 and code: `CAV_STUDIO_CODE_1`, `CAV_STUDIO_CODE_2`), reaching the control on
@@ -286,6 +513,16 @@ connects to a remote one (URL + token in settings). Screens: Panel, Instances,
 Data, Architectures, Runs (+ run detail), Playground, Settings. A *Guided /
 Expert* switch hides or shows advanced fields; every form maps 1:1 to a
 proto type, and every architecture and recipe can be copied as JSON.
+
+v2 rules for anything that can grow (nodes, codes, labels, datasets,
+versions, records, architectures, templates, runs, rounds, checkpoints,
+activity): the app never loads a whole list. Lists are paged from the API
+with a search field and filters; a choice among them is never a dropdown but a
+*picker*: a field that opens a modal with a search bar, filter chips and
+pages, showing the current choice. Dropdowns remain only for short closed
+sets (an enum of a few values). Charts read `/series` (bounded points) and
+append SSE points. Form rows align every control on one baseline and height
+(a dropdown, a picker field and a text field side by side line up).
 
 ## Conventions
 

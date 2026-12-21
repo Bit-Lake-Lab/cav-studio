@@ -39,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Task::EmbeddingSgns => ("word2vec", DatasetKind::Text),
         Task::EmbeddingContrastive => ("sentence-encoder", DatasetKind::Pairs),
         Task::Classifier => ("bow-classifier", DatasetKind::Labeled),
+        other => panic!("{other:?} has no toy setup"),
     };
     let spec = templates::all()
         .into_iter()

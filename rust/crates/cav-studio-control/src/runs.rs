@@ -23,6 +23,7 @@ pub fn dataset_kind_for(task: Task) -> DatasetKind {
         Task::EmbeddingSgns => DatasetKind::Text,
         Task::EmbeddingContrastive => DatasetKind::Pairs,
         Task::Classifier => DatasetKind::Labeled,
+        _ => DatasetKind::Text,
     }
 }
 
@@ -511,6 +512,7 @@ pub fn create_architecture(app: &App, req: CreateArchitecture) -> ApiResult<Arch
             .source
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "user".into()),
+        params: None,
     };
     app.lock().store.insert_architecture(&a)?;
     Ok(a)

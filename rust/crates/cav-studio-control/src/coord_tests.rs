@@ -64,6 +64,7 @@ impl Fixture {
             },
             calibration: None,
             agent_version: "t".into(),
+            engines: vec![],
             labels: vec![],
         };
         crate::nodes::enroll(self.app(), req).await.unwrap().node_id
@@ -88,7 +89,7 @@ impl Fixture {
             self.app(),
             CreateRun {
                 name: "r".into(),
-                dataset_version: self.dataset.versions[0].id.clone(),
+                dataset_version: self.dataset.first.as_ref().unwrap().id.clone(),
                 architecture: ArchitectureRef::Template { id: "toy".into() },
                 recipe,
                 nodes: NodeSelection {
@@ -159,6 +160,9 @@ impl Fixture {
             steps: 4,
             final_loss: 0.5,
             duration_ms: 100,
+            engine: cav_studio_proto::EngineKind::Native,
+            device: None,
+            tokens: None,
         };
         accept_result(self.app(), node, work, meta, 64)
     }

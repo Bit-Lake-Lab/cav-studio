@@ -65,7 +65,7 @@ async fn full_run_with_two_agents() {
     let b = h.spawn_agent("b", toy(2)).await;
     h.wait_online(&[&a.node_id, &b.node_id]).await;
     let ds = h.toy_dataset().await;
-    assert!(ds.versions[0].has_categories);
+    assert!(ds.first.as_ref().unwrap().has_categories);
     let run = h
         .create_run(&ds, toy_recipe(6, 10), ids(&[&a.node_id, &b.node_id]))
         .await;
@@ -425,6 +425,7 @@ async fn enrollment_codes_expire_and_run_out() {
                 hardware: fake_hardware(),
                 calibration: None,
                 agent_version: "test".into(),
+                engines: vec![],
                 labels: vec!["x".into()],
             };
             let r = http.post(url).json(&req).send().await.unwrap();
@@ -644,7 +645,7 @@ async fn pause_resume_stop_fork_and_drain() {
             "/v1/runs",
             CreateRun {
                 name: "fork".into(),
-                dataset_version: ds.versions[0].id.clone(),
+                dataset_version: ds.first.as_ref().unwrap().id.clone(),
                 architecture: ArchitectureRef::Template { id: "toy".into() },
                 recipe: toy_recipe(2, 5),
                 nodes: ids(&[&a.node_id]),
@@ -668,7 +669,7 @@ async fn pause_resume_stop_fork_and_drain() {
             Method::POST,
             "/v1/runs",
             Some(serde_json::json!({
-                "name": "bad fork", "dataset_version": ds.versions[0].id,
+                "name": "bad fork", "dataset_version": ds.first.as_ref().unwrap().id,
                 "architecture": {"type": "template", "id": "toy"},
                 "recipe": toy_recipe(2, 5), "parent": {"run_id": run.id, "round": 99}
             })),
@@ -732,19 +733,19 @@ async fn auto_selection_and_datasets() {
         .post(
             &format!("/v1/datasets/{}/versions", ds.id),
             CreateVersion {
-                from: ds.versions[0].id.clone(),
+                from: ds.first.as_ref().unwrap().id.clone(),
                 ops: vec![DatasetOp::Shuffle { seed: 1 }],
                 label: None,
             },
         )
         .await;
-    assert_ne!(v2.id, ds.versions[0].id);
+    assert_ne!(v2.id, ds.first.as_ref().unwrap().id);
     assert_eq!(v2.label, "v2");
     let again: DatasetVersion = h
         .post(
             &format!("/v1/datasets/{}/versions", ds.id),
             CreateVersion {
-                from: ds.versions[0].id.clone(),
+                from: ds.first.as_ref().unwrap().id.clone(),
                 ops: vec![DatasetOp::Shuffle { seed: 1 }],
                 label: None,
             },
@@ -752,7 +753,7 @@ async fn auto_selection_and_datasets() {
         .await;
     assert_eq!(again.id, v2.id);
     let full: Dataset = h.get(&format!("/v1/datasets/{}", ds.id)).await;
-    assert_eq!(full.versions.len(), 2);
+    assert_eq!(full.version_count, 2);
     let preview: DatasetPreview = h
         .get(&format!(
             "/v1/datasets/{}/versions/{}/preview?limit=5",

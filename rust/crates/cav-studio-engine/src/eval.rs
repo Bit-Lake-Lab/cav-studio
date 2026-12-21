@@ -52,6 +52,7 @@ pub fn evaluate(
         holdout_loss: 0.0,
         neighbor_accuracy: None,
         accuracy: None,
+        perplexity: None,
     };
     match spec.task {
         Task::EmbeddingSgns => {
@@ -155,6 +156,12 @@ pub fn evaluate(
             }
             report.holdout_loss = sum / x.len() as f64;
             report.accuracy = Some(right as f64 / x.len() as f64);
+        }
+        _ => {
+            return Err(invalid(format!(
+                "{:?} is not supported by this engine yet",
+                spec.task
+            )));
         }
     }
     Ok(report)

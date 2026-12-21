@@ -341,7 +341,7 @@ impl Harness {
             "/v1/runs",
             CreateRun {
                 name: "test run".into(),
-                dataset_version: dataset.versions[0].id.clone(),
+                dataset_version: dataset.first.as_ref().unwrap().id.clone(),
                 architecture: ArchitectureRef::Template { id: "toy".into() },
                 recipe,
                 nodes,

@@ -47,7 +47,10 @@ fn bits(w: &Weights) -> Vec<u32> {
 /// A sentence encoder with every hidden layer kind, dropout included.
 fn every_layer(s: &mut Setup) {
     s.spec.layers = vec![
-        Layer::Embedding { dim: 32 },
+        Layer::Embedding {
+            dim: 32,
+            scale_by_sqrt_dim: false,
+        },
         Layer::MeanPool,
         Layer::Linear {
             out: 32,

@@ -14,7 +14,10 @@ pub fn all() -> Vec<Template> {
             "Skip-gram with negative sampling: words that appear in the same contexts end up close. Trains on plain text.",
             Task::EmbeddingSgns,
             DatasetKind::Text,
-            vec![Layer::Embedding { dim: 64 }],
+            vec![Layer::Embedding {
+                dim: 64,
+                scale_by_sqrt_dim: false,
+            }],
         ),
         template(
             "sentence-encoder",
@@ -23,7 +26,10 @@ pub fn all() -> Vec<Template> {
             Task::EmbeddingContrastive,
             DatasetKind::Pairs,
             vec![
-                Layer::Embedding { dim: 128 },
+                Layer::Embedding {
+                    dim: 128,
+                    scale_by_sqrt_dim: false,
+                },
                 Layer::MeanPool,
                 Layer::Linear {
                     out: 128,
@@ -46,7 +52,10 @@ pub fn all() -> Vec<Template> {
             Task::Classifier,
             DatasetKind::Labeled,
             vec![
-                Layer::Embedding { dim: 64 },
+                Layer::Embedding {
+                    dim: 64,
+                    scale_by_sqrt_dim: false,
+                },
                 Layer::MeanPool,
                 Layer::Linear {
                     out: 64,
@@ -77,9 +86,18 @@ fn template(
             schema: 1,
             name: title.to_string(),
             task,
+            input: None,
             layers,
         },
-        dataset_kind,
+        family: match task {
+            Task::Classifier => cav_studio_proto::TemplateFamily::Classifier,
+            _ => cav_studio_proto::TemplateFamily::Embedding,
+        },
+        tags: vec![],
+        params: 0,
+        reference_vocab: 5000,
+        trainable_with: vec![cav_studio_proto::EngineKind::Native],
+        dataset_kind: Some(dataset_kind),
         presets: defaults::presets(task),
     }
 }

@@ -3,6 +3,7 @@ name = "cav-studio-proto"
 description = "Types shared by the CavStudio control plane, agents and app"
 version.workspace = true
 edition.workspace = true
+repository.workspace = true
 license.workspace = true
 publish.workspace = true
 
