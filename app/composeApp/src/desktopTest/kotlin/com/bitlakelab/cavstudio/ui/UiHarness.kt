@@ -94,6 +94,7 @@ fun TestStudio(
     platform: Platform = remember { FakePlatform() },
     onSettings: ((AppSettings) -> AppSettings) -> Unit = {},
     now: Long = Samples.NOW,
+    connection: Connection = testConnection,
 ) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -106,7 +107,7 @@ fun TestStudio(
     ) {
         CavStudioTheme {
             Box(Modifier.fillMaxSize().background(Brand.background)) {
-                StudioShell(studio, ui, settings, onSettings, testConnection)
+                StudioShell(studio, ui, settings, onSettings, connection)
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(20.dp))
             }
         }
