@@ -26,14 +26,21 @@ stories, then try the books to see the difference, then fine-tune on the pairs.
    out for evaluation.
 2. **Architectures → Template**: family *LLM*, e.g. *Llama tiny* (RMSNorm,
    RoPE, grouped-query attention, SwiGLU). Use it as it is.
-3. **Runs → New run** with the *quick* preset (byte-level BPE tokenizer, 4,096
-   tokens; windows of 128 tokens). Engine *auto*: an instance with a GPU
-   (CUDA, ROCm or Apple MPS through PyTorch) trains on it, the others on CPU.
+3. **Runs → New run** with the *quick* preset (byte-level BPE tokenizer of up
+   to 4,096 tokens, windows of 128 tokens, 12 rounds of 40 steps). On the
+   stories the tokenizer stops at about 1,100 tokens: every word is already a
+   single token, and a merge needs a pair seen at least twice. Engine *auto*:
+   an instance with a GPU (CUDA, ROCm or Apple MPS through PyTorch) trains on
+   it, the others on CPU.
 4. Watch the held-out loss and the perplexity fall; then open the
    **Playground** and continue a prompt such as `Había una vez una tortuga`.
 5. **Fine-tuning**: create a *pairs* dataset from `sft/es.jsonl`, then fork the
    best round of the run onto it: the model learns to answer
-   `¿Cuál es la capital de Perú?` with `La capital de Perú es Lima.`
+   `¿Cuál es la capital de Perú?` with `La capital de Perú es Lima.` To get
+   the answers letter for letter, set the recipe's outer step to plain
+   averaging (outer lr 1, momentum 0): the Nesterov momentum of the presets
+   keeps nudging the weights after they have memorized, and can change a
+   letter.
 
 ## Regenerate or make more
 
