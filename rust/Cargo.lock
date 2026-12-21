@@ -307,6 +307,7 @@ name = "cav-studio-agent"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cav-studio-engine",
  "cav-studio-proto",
  "clap",
  "dirs",
@@ -330,6 +331,7 @@ dependencies = [
  "axum",
  "blake3",
  "cav-studio-agent",
+ "cav-studio-engine",
  "cav-studio-proto",
  "clap",
  "dirs",

@@ -20,7 +20,7 @@ use cav_studio_proto::{
 use crate::error::{ApiErr, ApiResult};
 use crate::plan;
 use crate::state::{App, Inner, Phase, RoundRt, RunRt, SharedApp, UnitRt, UnitStatus};
-use crate::util::{new_id, now_ms, unit_seed, write_atomic};
+use crate::util::{new_id, now_ms, write_atomic};
 
 /// Retried rounds in a row where every member failed before the run fails.
 pub const MAX_FAILED_ATTEMPTS: u32 = 3;
@@ -347,7 +347,7 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
                 count: n,
             },
             batch,
-            seed: unit_seed(recipe.seed, r, i as u32),
+            seed: app.engine.work_seed(recipe.seed, r, i as u32),
             status: UnitStatus::Assigned,
             lease_until: now + lease_ms,
             claimed_at: None,

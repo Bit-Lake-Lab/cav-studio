@@ -1,0 +1,298 @@
+//! [`Engine`] on `cav-studio-engine`: the adapter the control uses.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+use cav_studio_engine as eng;
+use cav_studio_engine::data::DatasetContent;
+use cav_studio_engine::model::Weights;
+use cav_studio_engine::outer::OuterState;
+use cav_studio_engine::vocab::Vocab;
+use cav_studio_proto::{
+    Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource, EvalReport,
+    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, VocabParams,
+};
+
+use crate::engine::{
+    DatasetRef, Engine, EngineError, EngineResult, Materialized, OuterStep, VocabInfo, VocabRef,
+};
+
+/// Parsed datasets and vocabularies kept between calls (evaluation every
+/// round, inference), by content id.
+#[derive(Default)]
+pub struct RealEngine {
+    datasets: Mutex<HashMap<String, Arc<DatasetContent>>>,
+    vocabs: Mutex<HashMap<String, Arc<Vocab>>>,
+}
+
+const CACHE_ENTRIES: usize = 8;
+
+fn e(err: eng::Error) -> EngineError {
+    EngineError(err.to_string())
+}
+
+fn materialize(c: &DatasetContent) -> Materialized {
+    Materialized {
+        version_id: eng::data::version_id(c),
+        jsonl: eng::data::to_jsonl(c),
+        categories: c.categories.clone(),
+        stats: eng::data::stats(c),
+    }
+}
+
+fn weights(bytes: &[u8]) -> EngineResult<Weights> {
+    Weights::from_safetensors(bytes).map_err(e)
+}
+
+fn cached<T>(
+    map: &Mutex<HashMap<String, Arc<T>>>,
+    id: &str,
+    make: impl FnOnce() -> EngineResult<T>,
+) -> EngineResult<Arc<T>> {
+    if let Some(v) = map.lock().unwrap_or_else(|p| p.into_inner()).get(id) {
+        return Ok(v.clone());
+    }
+    let v = Arc::new(make()?);
+    let mut m = map.lock().unwrap_or_else(|p| p.into_inner());
+    if m.len() >= CACHE_ENTRIES {
+        m.clear();
+    }
+    m.insert(id.to_string(), v.clone());
+    Ok(v)
+}
+
+impl RealEngine {
+    fn content(&self, d: &DatasetRef) -> EngineResult<Arc<DatasetContent>> {
+        cached(&self.datasets, d.id, || {
+            let mut c = eng::data::from_jsonl(d.kind, d.jsonl).map_err(e)?;
+            c.categories = d.categories.clone();
+            Ok(c)
+        })
+    }
+
+    fn vocab(&self, v: &VocabRef) -> EngineResult<Arc<Vocab>> {
+        cached(&self.vocabs, v.id, || Vocab::from_json(v.json).map_err(e))
+    }
+}
+
+fn info(v: &Vocab) -> VocabInfo {
+    VocabInfo {
+        json: v.to_json(),
+        id: v.id(),
+        size: v.len() as u32,
+        labels: v.labels.clone(),
+    }
+}
+
+impl Engine for RealEngine {
+    fn templates(&self) -> Vec<Template> {
+        eng::templates::all()
+    }
+
+    fn analyze(&self, req: &AnalyzeRequest) -> Analysis {
+        eng::analyze::analyze(req)
+    }
+
+    fn dataset_from_source(
+        &self,
+        kind: DatasetKind,
+        source: &DatasetSource,
+        holdout_fraction: f64,
+        seed: u64,
+    ) -> EngineResult<Materialized> {
+        let c = eng::data::from_source(kind, source, holdout_fraction, seed).map_err(e)?;
+        if c.records.is_empty() {
+            return Err(EngineError("the dataset has no records".into()));
+        }
+        Ok(materialize(&c))
+    }
+
+    fn dataset_apply(&self, base: &DatasetRef, ops: &[DatasetOp]) -> EngineResult<Materialized> {
+        let c = self.content(base)?;
+        let out = eng::data::apply(&c, ops).map_err(e)?;
+        if out.records.is_empty() {
+            return Err(EngineError("no records left".into()));
+        }
+        Ok(materialize(&out))
+    }
+
+    fn vocab_build(&self, data: &DatasetRef, params: &VocabParams) -> EngineResult<VocabInfo> {
+        let c = self.content(data)?;
+        Ok(info(&Vocab::build(&c, params)))
+    }
+
+    fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo> {
+        Ok(info(&Vocab::from_json(json).map_err(e)?))
+    }
+
+    fn init_weights(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        num_labels: Option<u32>,
+        seed: u64,
+    ) -> EngineResult<Vec<u8>> {
+        let v = self.vocab(vocab)?;
+        Ok(eng::model::init(spec, &v, num_labels, seed)
+            .map_err(e)?
+            .to_safetensors())
+    }
+
+    fn weights_signature(&self, bytes: &[u8]) -> EngineResult<String> {
+        let w = weights(bytes)?;
+        if !w.all_finite() {
+            return Err(EngineError(
+                "the weights hold a value that is not finite".into(),
+            ));
+        }
+        let mut parts: Vec<String> = w
+            .iter()
+            .map(|(n, shape, _)| format!("{n}{shape:?}"))
+            .collect();
+        parts.sort();
+        Ok(parts.join(";"))
+    }
+
+    fn work_seed(&self, recipe_seed: u64, round: u32, shard: u32) -> u64 {
+        eng::train::work_seed(recipe_seed, round, shard)
+    }
+
+    fn inner_lr(&self, recipe: &Recipe, round: u32) -> f64 {
+        eng::schedule::inner_lr(recipe, round)
+    }
+
+    fn outer_step(
+        &self,
+        global: &[u8],
+        results: &[(&[u8], f64)],
+        opt: &OuterOptimizer,
+        state: Option<&[u8]>,
+    ) -> EngineResult<OuterStep> {
+        let g = weights(global)?;
+        let rs: Vec<(Weights, f64)> = results
+            .iter()
+            .map(|(b, w)| Ok((weights(b)?, *w)))
+            .collect::<EngineResult<_>>()?;
+        let mut st = match state {
+            Some(b) => OuterState::from_bytes(b).map_err(e)?,
+            None => OuterState::new(),
+        };
+        let (next, norm) = eng::outer::step(&g, &rs, opt, &mut st).map_err(e)?;
+        Ok(OuterStep {
+            weights: next.to_safetensors(),
+            state: st.to_bytes(),
+            update_norm: norm,
+        })
+    }
+
+    fn evaluate(
+        &self,
+        spec: &ArchitectureSpec,
+        recipe: &Recipe,
+        vocab: &VocabRef,
+        data: &DatasetRef,
+        w: &[u8],
+        round: u32,
+    ) -> EngineResult<EvalReport> {
+        let (v, c) = (self.vocab(vocab)?, self.content(data)?);
+        eng::eval::evaluate(spec, recipe, &v, &c, &weights(w)?, round).map_err(e)
+    }
+
+    fn infer(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        data: &DatasetRef,
+        w: &[u8],
+        op: &InferOp,
+        round: u32,
+    ) -> EngineResult<InferResponse> {
+        let (v, c) = (self.vocab(vocab)?, self.content(data)?);
+        eng::infer::infer(spec, &v, &c, &weights(w)?, op, round).map_err(e)
+    }
+
+    fn embeddings_tsv(
+        &self,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        categories: &BTreeMap<String, String>,
+        w: &[u8],
+    ) -> EngineResult<Option<(String, String)>> {
+        if spec.task != Task::EmbeddingSgns {
+            return Ok(None);
+        }
+        let v = self.vocab(vocab)?;
+        eng::model::export_tsv(&v, &weights(w)?, categories)
+            .map(Some)
+            .map_err(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cav_studio_proto::defaults;
+
+    #[test]
+    fn a_dataset_round_trips_through_the_adapter() {
+        let e = RealEngine::default();
+        let src = DatasetSource::Synthetic {
+            generator: "semantic_toy".into(),
+            records: 300,
+            seed: 3,
+        };
+        let m = e
+            .dataset_from_source(DatasetKind::Text, &src, 0.1, 3)
+            .unwrap();
+        assert!(m.version_id.starts_with("v_"));
+        assert!(!m.categories.is_empty());
+        assert!(m.stats.holdout_records > 0);
+        let d = DatasetRef {
+            id: &m.version_id,
+            kind: DatasetKind::Text,
+            jsonl: &m.jsonl,
+            categories: &m.categories,
+        };
+        let shuffled = e
+            .dataset_apply(&d, &[DatasetOp::Shuffle { seed: 1 }])
+            .unwrap();
+        assert_ne!(shuffled.version_id, m.version_id);
+        let recipe = defaults::recipe(Task::EmbeddingSgns);
+        let vocab = e.vocab_build(&d, &recipe.vocab).unwrap();
+        assert!(vocab.size > 10);
+        let spec = eng::templates::all()
+            .into_iter()
+            .find(|t| t.id == "word2vec")
+            .unwrap()
+            .spec;
+        let vref = VocabRef {
+            id: &vocab.id,
+            json: &vocab.json,
+        };
+        let w = e.init_weights(&spec, &vref, None, 1).unwrap();
+        let sig = e.weights_signature(&w).unwrap();
+        assert!(sig.contains("embedding.weight"));
+        // One member, lr 1, no momentum: the outer step lands on its weights.
+        let opt = OuterOptimizer {
+            lr: 1.0,
+            momentum: 0.0,
+            nesterov: false,
+        };
+        let step = e.outer_step(&w, &[(&w, 1.0)], &opt, None).unwrap();
+        assert_eq!(step.update_norm, 0.0);
+        let report = e
+            .evaluate(&spec, &recipe, &vref, &d, &step.weights, 1)
+            .unwrap();
+        assert!(report.neighbor_accuracy.is_some());
+        let (emb, meta) = e
+            .embeddings_tsv(&spec, &vref, &m.categories, &w)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            emb.lines().count() + 1,
+            vocab.size as usize,
+            "<unk> is left out"
+        );
+        assert!(meta.starts_with("word\tgroup\n"));
+    }
+}

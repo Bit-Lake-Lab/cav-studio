@@ -436,6 +436,7 @@ impl Engine for ToyEngine {
         &self,
         spec: &ArchitectureSpec,
         _vocab: &VocabRef,
+        _categories: &BTreeMap<String, String>,
         weights: &[u8],
     ) -> EngineResult<Option<(String, String)>> {
         if spec.task != Task::EmbeddingSgns {

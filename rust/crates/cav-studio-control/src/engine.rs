@@ -108,6 +108,10 @@ pub trait Engine: Send + Sync + 'static {
     /// can be averaged.
     fn weights_signature(&self, weights: &[u8]) -> EngineResult<String>;
 
+    /// Sampler seed of shard `shard` in 1-based `round` (`WorkUnit.seed`).
+    fn work_seed(&self, recipe_seed: u64, round: u32, shard: u32) -> u64 {
+        crate::util::unit_seed(recipe_seed, round, shard)
+    }
     /// Inner learning rate of 1-based `round`, schedule and warmup applied.
     fn inner_lr(&self, recipe: &Recipe, round: u32) -> f64;
     /// DiLoCo outer step. `results` are the members' weights with their
@@ -139,12 +143,13 @@ pub trait Engine: Send + Sync + 'static {
         op: &InferOp,
         round: u32,
     ) -> EngineResult<InferResponse>;
-    /// `embeddings.tsv` and `metadata.tsv` (one word per line) for models
-    /// that have word vectors.
+    /// `embeddings.tsv` and `metadata.tsv` (word and group per line) for
+    /// models that have word vectors.
     fn embeddings_tsv(
         &self,
         spec: &ArchitectureSpec,
         vocab: &VocabRef,
+        categories: &BTreeMap<String, String>,
         weights: &[u8],
     ) -> EngineResult<Option<(String, String)>>;
 }
@@ -152,7 +157,6 @@ pub trait Engine: Send + Sync + 'static {
 pub type SharedEngine = Arc<dyn Engine>;
 
 /// The engine the binary uses.
-pub fn default_engine() -> crate::toy::ToyEngine {
-    tracing::warn!("the training engine is not wired yet: using the toy engine");
-    crate::toy::ToyEngine
+pub fn default_engine() -> crate::engine_real::RealEngine {
+    crate::engine_real::RealEngine::default()
 }

@@ -7,10 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cav_studio_agent::toy::ToyTrainer;
-use cav_studio_agent::{Agent, Exit, JoinOptions};
+use cav_studio_agent::{Agent, Exit, JoinOptions, Trainer};
 use cav_studio_control::toy::ToyEngine;
-use cav_studio_control::{Config, Control};
+use cav_studio_control::{Config, Control, SharedEngine};
 use cav_studio_proto::*;
 use reqwest::StatusCode;
 use serde::Serialize;
@@ -18,6 +17,7 @@ use serde::de::DeserializeOwned;
 use tokio::task::JoinHandle;
 
 pub struct Harness {
+    pub engine: SharedEngine,
     pub dir: tempfile::TempDir,
     pub control: Option<Control>,
     pub url: String,
@@ -76,20 +76,26 @@ fn config(dir: &std::path::Path, port: u16) -> Config {
 }
 
 impl Harness {
+    /// A control with the toy engine.
     pub async fn start() -> Harness {
+        Harness::start_with(Arc::new(ToyEngine)).await
+    }
+
+    pub async fn start_with(engine: SharedEngine) -> Harness {
         init_tracing();
         cav_studio_agent::client::install_crypto();
         let dir = tempfile::Builder::new()
             .prefix("cav-studio-test")
             .tempdir()
             .unwrap();
-        let control = cav_studio_control::start(config(dir.path(), 0), Arc::new(ToyEngine))
+        let control = cav_studio_control::start(config(dir.path(), 0), engine.clone())
             .await
             .unwrap();
         let url = control.url();
         let token = control.admin_token().to_string();
         let port = control.addr.port();
         Harness {
+            engine,
             dir,
             control: Some(control),
             url,
@@ -107,7 +113,7 @@ impl Harness {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let mut last = None;
         for _ in 0..50 {
-            match cav_studio_control::start(config(self.dir.path(), self.port), Arc::new(ToyEngine))
+            match cav_studio_control::start(config(self.dir.path(), self.port), self.engine.clone())
                 .await
             {
                 Ok(c) => {
@@ -218,7 +224,7 @@ impl Harness {
         c.enroll.code
     }
 
-    pub async fn spawn_agent(&self, name: &str, trainer: ToyTrainer) -> AgentHandle {
+    pub async fn spawn_agent(&self, name: &str, trainer: Arc<dyn Trainer>) -> AgentHandle {
         let code = self.code(None, None).await;
         let data_dir = self.dir.path().join(format!("agent-{name}"));
         let creds = cav_studio_agent::join(
@@ -229,11 +235,11 @@ impl Harness {
                 name: Some(name.to_string()),
                 labels: vec![],
             },
-            Arc::new(trainer.clone()),
+            trainer.clone(),
         )
         .await
         .unwrap();
-        let agent = Agent::new(&data_dir, creds.clone(), Arc::new(trainer));
+        let agent = Agent::new(&data_dir, creds.clone(), trainer);
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(agent.run(async move {
             let _ = rx.await;

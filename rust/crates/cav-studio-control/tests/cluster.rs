@@ -5,8 +5,10 @@ mod common;
 
 use std::time::Duration;
 
-use cav_studio_agent::Exit;
+use std::sync::Arc;
+
 use cav_studio_agent::toy::ToyTrainer;
+use cav_studio_agent::{Exit, Trainer};
 use cav_studio_proto::*;
 use common::*;
 use futures_util::StreamExt;
@@ -14,11 +16,11 @@ use reqwest::{Method, StatusCode};
 
 const T: Duration = Duration::from_secs(60);
 
-fn toy(step_ms: u64) -> ToyTrainer {
-    ToyTrainer {
+fn toy(step_ms: u64) -> Arc<dyn Trainer> {
+    Arc::new(ToyTrainer {
         step_delay: Duration::from_millis(step_ms),
         fail: None,
-    }
+    })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -697,10 +699,10 @@ async fn members_that_always_fail_fail_the_run() {
     let a = h
         .spawn_agent(
             "a",
-            ToyTrainer {
+            Arc::new(ToyTrainer {
                 step_delay: Duration::ZERO,
                 fail: Some("boom".into()),
-            },
+            }),
         )
         .await;
     h.wait_online(&[&a.node_id]).await;

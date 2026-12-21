@@ -8,6 +8,7 @@ pub mod creds;
 pub mod sys;
 pub mod toy;
 pub mod trainer;
+pub mod trainer_real;
 pub mod util;
 
 pub use agent::{Agent, Exit, JoinOptions, join, leave, status};

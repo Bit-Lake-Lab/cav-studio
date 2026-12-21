@@ -61,6 +61,5 @@ pub trait Trainer: Send + Sync + 'static {
 
 /// The trainer the binary uses.
 pub fn default_trainer() -> std::sync::Arc<dyn Trainer> {
-    tracing::warn!("the training engine is not wired yet: using the toy trainer");
-    std::sync::Arc::new(crate::toy::ToyTrainer::default())
+    std::sync::Arc::new(crate::trainer_real::RealTrainer::default())
 }

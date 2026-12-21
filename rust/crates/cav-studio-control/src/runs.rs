@@ -440,9 +440,12 @@ pub async fn export(app: &Arc<App>, id: &str, asked: Option<u32>) -> ApiResult<(
             id: &extra.vocab_id,
             json: &vocab,
         };
+        let categories = crate::data::load(&app2, &run.dataset_version)
+            .map(|d| d.categories.clone())
+            .unwrap_or_default();
         let tsv = app2
             .engine
-            .embeddings_tsv(&run.architecture, &vref, &weights)
+            .embeddings_tsv(&run.architecture, &vref, &categories, &weights)
             .map_err(|e| ApiErr::internal(e.0))?;
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let opts = zip::write::SimpleFileOptions::default()
