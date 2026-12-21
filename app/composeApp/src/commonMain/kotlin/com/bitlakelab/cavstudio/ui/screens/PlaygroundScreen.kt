@@ -102,7 +102,8 @@ fun PlaygroundScreen(studio: Studio, ui: UiState) {
                     val options = listOf(RoundChoice(null)) + checkpoints.map { RoundChoice(it.round) }
                     Select(stringResource(Res.string.play_checkpoint), options, round, { round = it }, { c ->
                         c.round?.let { r ->
-                            Fmt.round(r) + (if (run.champion == r) " · " + stringResource(Res.string.metric_champion) else "") +
+                            Fmt.round(r) + (if (r == 0) " · " + stringResource(Res.string.checkpoint_initial) else "") +
+                                (if (run.champion == r) " · " + stringResource(Res.string.metric_champion) else "") +
                                 (checkpoints.firstOrNull { it.round == r }?.eval?.holdoutLoss?.let { " · " + Fmt.fixed(it, 4) } ?: "")
                         } ?: stringResource(Res.string.play_default_checkpoint)
                     }, Modifier.weight(1f), tag = "play-checkpoint")
@@ -137,7 +138,7 @@ private fun NeighborsPanel(run: Run, modifier: Modifier, infer: suspend (InferOp
         }
         Spacer(Modifier.height(12.dp))
         result?.let { r ->
-            Caption(stringResource(Res.string.play_at_round, (r.round + 1).toString()))
+            Caption(stringResource(Res.string.play_at_round, r.round.toString()))
             Spacer(Modifier.height(6.dp))
             ScoreBars(r.items.map { it.item to it.score }, tag = "neighbors-result", color = { Brand.Cyan })
         }
@@ -173,7 +174,7 @@ private fun SimilarityPanel(modifier: Modifier, infer: suspend (InferOp) -> Infe
                                 r.score >= 0.3 -> Res.string.play_sim_mid
                                 else -> Res.string.play_sim_low
                             },
-                        ) + " · " + stringResource(Res.string.play_at_round, (r.round + 1).toString()),
+                        ) + " · " + stringResource(Res.string.play_at_round, r.round.toString()),
                         style = MaterialTheme.typography.bodySmall, color = Brand.TextDim,
                     )
                 }
@@ -222,7 +223,7 @@ private fun ClassifyPanel(infer: suspend (InferOp) -> InferResponse?) {
         PrimaryButton(stringResource(Res.string.play_classify_go), { notifier.launch { result = infer(InferOp.Classify(text.trim())) as? InferResponse.Classify } }, Modifier.testTag("classify-go"), enabled = text.isNotBlank())
         Spacer(Modifier.height(12.dp))
         result?.let { r ->
-            Caption(stringResource(Res.string.play_at_round, (r.round + 1).toString()))
+            Caption(stringResource(Res.string.play_at_round, r.round.toString()))
             Spacer(Modifier.height(6.dp))
             ScoreBars(r.labels.sortedByDescending { it.score }.map { it.item to it.score }, tag = "classify-result")
         }

@@ -562,6 +562,7 @@ object MetricNames {
     const val TRAIN_EXAMPLES_PER_SEC = "train/examples_per_sec"
     const val ROUND_TRAIN_LOSS = "round/train_loss"
     const val ROUND_DURATION_MS = "round/duration_ms"
+    const val ROUND_OUTER_UPDATE_NORM = "round/outer_update_norm"
     const val EVAL_HOLDOUT_LOSS = "eval/holdout_loss"
     const val EVAL_NEIGHBOR_ACCURACY = "eval/neighbor_accuracy"
     const val EVAL_ACCURACY = "eval/accuracy"
@@ -668,6 +669,8 @@ data class EnrollRequest(
     val name: String,
     val hardware: Hardware,
     val calibration: Calibration? = null,
+    /** Labels given at join (`--labels`), added to the code's labels. */
+    val labels: List<String> = emptyList(),
     val agentVersion: String,
 )
 

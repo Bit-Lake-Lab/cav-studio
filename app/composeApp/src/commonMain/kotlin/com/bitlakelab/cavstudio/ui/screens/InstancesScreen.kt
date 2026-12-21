@@ -133,6 +133,7 @@ fun InstancesScreen(studio: Studio, ui: UiState? = null) {
                     onLabels = { labeling = node },
                     onDrain = { drain -> notifier.launch { studio.fleet.setDrain(node.id, drain) } },
                     onRevoke = { revoking = node },
+                    onForget = { notifier.launch { studio.fleet.forget(node.id) } },
                 )
             }
         }
@@ -187,6 +188,7 @@ fun NodeCard(
     onLabels: () -> Unit,
     onDrain: (Boolean) -> Unit,
     onRevoke: () -> Unit,
+    onForget: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val revoked = node.state == NodeState.Revoked
@@ -201,8 +203,12 @@ fun NodeCard(
             }
             StateChip(node.state.label(), node.state.color)
             Box {
-                SmallIconButton(Icons.Outlined.MoreVert, stringResource(Res.string.action_more), { menu = true }, Modifier.testTag("node-menu-${node.id}"), enabled = !revoked)
+                SmallIconButton(Icons.Outlined.MoreVert, stringResource(Res.string.action_more), { menu = true }, Modifier.testTag("node-menu-${node.id}"))
                 DropdownMenu(menu, { menu = false }, Modifier.background(Brand.SurfaceHigh)) {
+                    if (revoked) {
+                        DropdownMenuItem({ Text(stringResource(Res.string.node_forget)) }, { menu = false; onForget() }, Modifier.testTag("node-forget"))
+                        return@DropdownMenu
+                    }
                     DropdownMenuItem({ Text(stringResource(Res.string.node_rename)) }, { menu = false; onRename() })
                     DropdownMenuItem({ Text(stringResource(Res.string.node_labels)) }, { menu = false; onLabels() })
                     if (node.state == NodeState.Draining) {
@@ -256,7 +262,7 @@ fun NodeCard(
             val work = node.work
             val runName = work?.let { w -> runs.firstOrNull { it.id == w.runId }?.name ?: w.runId }
             Text(
-                if (work != null) stringResource(Res.string.node_working_on, (work.round + 1).toString(), runName.orEmpty())
+                if (work != null) stringResource(Res.string.node_working_on, work.round.toString(), runName.orEmpty())
                 else stringResource(if (node.state == NodeState.Offline) Res.string.node_offline_note else Res.string.node_idle),
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (work != null) Brand.Info else Brand.TextDim,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

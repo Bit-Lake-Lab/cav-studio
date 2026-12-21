@@ -116,7 +116,8 @@ class FormatTest {
         assertEquals("1.23 M", Fmt.compact(1_234_567.0))
         assertEquals("71.5 %", Fmt.pct(0.715, 1))
         assertEquals("2.5000", Fmt.fixed(2.5, 4))
-        assertEquals("r1", Fmt.round(0))
+        assertEquals("r0", Fmt.round(0))
+        assertEquals("r12", Fmt.round(12))
     }
 
     @Test

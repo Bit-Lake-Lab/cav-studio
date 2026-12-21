@@ -99,6 +99,6 @@ object Fmt {
     /** The first 8 characters of an id after its prefix (`v_0123abcd…` → `0123abcd`). */
     fun shortId(id: String): String = id.substringAfter('_').take(8)
 
-    /** A round as people count it: index 0 is "r1" (checkpoint r = the weights after round index r). */
-    fun round(index: Int): String = "r${index + 1}"
+    /** A round or checkpoint: rounds start at 1, checkpoint r holds the weights after round r and checkpoint 0 the initial ones. */
+    fun round(round: Int): String = "r$round"
 }

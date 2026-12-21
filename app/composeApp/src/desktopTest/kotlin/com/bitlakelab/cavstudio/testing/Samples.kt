@@ -164,48 +164,50 @@ object Samples {
 
     fun eval(round: Int) = EvalReport(round, holdout(round), neighbor(round), null)
 
-    /** The running run's 12 finished rounds; docker-b straggles in rounds 7 and 11, docker-a times out in round 5. */
-    val rounds: List<RoundRecord> = (0 until 12).map { r ->
-        val start = T0 + r * ROUND_MS
-        val durations = mapOf("n_mbp" to 8_200L + r * 30, "n_dock1" to 10_400L + (r % 3) * 300, "n_dock2" to if (r == 7 || r == 11) 17_900L else 11_900L)
+    /** The running run's 12 finished rounds (numbered from 1); docker-b straggles in rounds 8 and 12, docker-a times out in round 6. */
+    val rounds: List<RoundRecord> = (1..12).map { r ->
+        val start = T0 + (r - 1) * ROUND_MS
+        val durations = mapOf("n_mbp" to 8_200L + r * 30, "n_dock1" to 10_400L + (r % 3) * 300, "n_dock2" to if (r == 8 || r == 12) 17_900L else 11_900L)
         val roundEnd = start + durations.values.max() + 300
         RoundRecord(
             round = r, startedAt = start, endedAt = roundEnd,
             members = members.map { id ->
-                val outcome = if (r == 5 && id == "n_dock1") MemberOutcome.Timeout else MemberOutcome.Done
+                val outcome = if (r == 6 && id == "n_dock1") MemberOutcome.Timeout else MemberOutcome.Done
                 val batch = when (id) { "n_mbp" -> 86; "n_dock1" -> 85; else -> 85 }
                 RoundMember(
                     id, outcome, examples = batch * 50L, steps = 50, batch = batch,
-                    finalLoss = if (outcome == MemberOutcome.Done) trainLoss(r + 1.0) + (id.length % 3) * 0.02 else null,
+                    finalLoss = if (outcome == MemberOutcome.Done) trainLoss(r.toDouble()) + (id.length % 3) * 0.02 else null,
                     durationMs = durations.getValue(id), uploadBytes = 105_472,
                     examplesPerSec = batch * 50 / (durations.getValue(id) / 1000.0),
                 )
             },
-            trainLoss = trainLoss(r + 1.0), eval = eval(r), outerUpdateNorm = 0.9 * exp(-r / 6.0) + 0.05,
-            innerLr = if (r < 16) 0.01 else 0.01 * (20 - r) / 4.0,
+            trainLoss = trainLoss(r.toDouble()), eval = eval(r), outerUpdateNorm = 0.9 * exp(-(r - 1) / 6.0) + 0.05,
+            innerLr = if (r <= 2) 0.01 * r / 3.0 else 0.01,
         )
     }
 
-    val checkpoints: List<Checkpoint> = rounds.map { Checkpoint(it.round, it.endedAt, 105_472 + 1_024, it.eval) }
+    /** Checkpoint 0 holds the initial weights, checkpoint r the weights after round r. */
+    val checkpoints: List<Checkpoint> = listOf(Checkpoint(0, T0, 105_472 + 1_024, null)) +
+        rounds.map { Checkpoint(it.round, it.endedAt, 105_472 + 1_024, it.eval) }
 
     val running = Run(
         id = "r_embed", name = "word2vec semantic_toy", state = RunState.Running, createdAt = T0 - 60_000, startedAt = T0,
         datasetVersion = "v_toy2", architecture = specSgns, architectureId = null, recipe = recipe,
-        members = members.map { Member(it, 0) } + Member("n_gpu", 13, pending = Pending.Join),
+        members = members.map { Member(it, 1) } + Member("n_gpu", 13, pending = Pending.Join),
         round = 12, hypothesis = "64-d vectors group the four categories after ~15 rounds",
-        champion = 10, best = eval(11), lastEval = eval(11), vocabSize = 412, params = 52_736,
+        champion = 10, best = eval(12), lastEval = eval(12), vocabSize = 412, params = 52_736,
     )
 
     val branch = Run(
         id = "r_branch", name = "word2vec · r7 + dropout data", state = RunState.Completed, createdAt = T0 - 3_000_000, startedAt = T0 - 2_900_000,
         finishedAt = T0 - 2_600_000, datasetVersion = "v_toy3", architecture = specSgns, recipe = Recipes.presets(Task.EmbeddingSgns).getValue(Recipes.QUICK),
-        members = listOf(Member("n_mbp", 0), Member("n_dock1", 0, leftRound = 4)), round = 8, parent = ParentRef("r_embed", 6),
+        members = listOf(Member("n_mbp", 1), Member("n_dock1", 1, leftRound = 4)), round = 8, parent = ParentRef("r_embed", 6),
         champion = 7, best = eval(13), lastEval = eval(13), vocabSize = 412, params = 52_736,
     )
 
     val failed = Run(
         id = "r_cls", name = "topic classifier", state = RunState.Failed, createdAt = T0 - 5_000_000, startedAt = T0 - 4_990_000, finishedAt = T0 - 4_900_000,
-        datasetVersion = "v_pairs1", architecture = specClassifier, recipe = Recipes.default(Task.Classifier), members = listOf(Member("n_mbp", 0)),
+        datasetVersion = "v_pairs1", architecture = specClassifier, recipe = Recipes.default(Task.Classifier), members = listOf(Member("n_mbp", 1)),
         round = 1, error = "no labels in dataset version v_pairs1",
     )
 
@@ -219,23 +221,23 @@ object Samples {
     /** Train loss / throughput / CPU per node for the running run, every 5 local steps, plus the evals. */
     val metrics: List<MetricPoint> = buildList {
         var seq = 1L
-        for (r in 0 until 12) {
-            val start = T0 + r * ROUND_MS
+        for (r in 1..12) {
+            val start = T0 + (r - 1) * ROUND_MS
             for ((n, id) in members.withIndex()) {
-                if (r == 5 && id == "n_dock1") continue
+                if (r == 6 && id == "n_dock1") continue
                 for (s in 5..50 step 5) {
-                    val step = r * 50L + s
-                    val local = r + s / 50.0
+                    val step = (r - 1) * 50L + s
+                    val local = r - 1 + s / 50.0
                     val noise = 0.05 * sin(step * 0.7 + n * 2.1) + 0.03 * cos(step * 1.3 + n)
                     val t = start + s * 180L
                     add(MetricPoint(seq++, "r_embed", id, r, step, MetricNames.TRAIN_LOSS, trainLoss(local) + noise + n * 0.03, t))
                     val eps = when (id) { "n_mbp" -> 520.0; "n_dock1" -> 410.0; else -> 357.0 } * (1 + 0.04 * sin(step / 9.0 + n))
-                    add(MetricPoint(seq++, "r_embed", id, r, step, MetricNames.TRAIN_EXAMPLES_PER_SEC, if (id == "n_dock2" && (r == 7 || r == 11)) eps * 0.62 else eps, t))
+                    add(MetricPoint(seq++, "r_embed", id, r, step, MetricNames.TRAIN_EXAMPLES_PER_SEC, if (id == "n_dock2" && (r == 8 || r == 12)) eps * 0.62 else eps, t))
                     val cpu = when (id) { "n_mbp" -> 64.0; "n_dock1" -> 86.0; else -> 95.0 } + 5 * sin(step / 4.0 + n * PI / 3)
                     add(MetricPoint(seq++, "r_embed", id, r, step, MetricNames.SYS_CPU_PCT, cpu.coerceAtMost(100.0), t))
                 }
             }
-            add(MetricPoint(seq++, "r_embed", null, r, (r + 1) * 50L, MetricNames.EVAL_HOLDOUT_LOSS, holdout(r), start + ROUND_MS - 500))
+            add(MetricPoint(seq++, "r_embed", null, r, r * 50L, MetricNames.EVAL_HOLDOUT_LOSS, holdout(r), start + ROUND_MS - 500))
         }
     }
 

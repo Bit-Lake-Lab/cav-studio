@@ -114,7 +114,7 @@ class Studio(
                         t = r.endedAt.takeIf { it > 0 } ?: clock(),
                         runId = event.runId,
                         runName = run?.name ?: event.runId,
-                        number = r.round + 1,
+                        number = r.round,
                         total = run?.recipe?.rounds ?: 0,
                         durationMs = r.endedAt - r.startedAt,
                         members = r.members.size,

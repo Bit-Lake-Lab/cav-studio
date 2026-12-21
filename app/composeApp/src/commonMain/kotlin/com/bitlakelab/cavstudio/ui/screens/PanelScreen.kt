@@ -204,7 +204,7 @@ private fun FleetRow(node: Node, samples: List<SystemSample>, runs: List<Run>) {
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(node.name, style = MaterialTheme.typography.labelLarge, color = Brand.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val work = node.work?.let { w -> runs.firstOrNull { it.id == w.runId }?.name?.let { n -> stringResource(Res.string.node_working_on, (w.round + 1).toString(), n) } }
+            val work = node.work?.let { w -> runs.firstOrNull { it.id == w.runId }?.name?.let { n -> stringResource(Res.string.node_working_on, w.round.toString(), n) } }
             Text(work ?: node.state.label(), style = MaterialTheme.typography.bodySmall, color = Brand.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Sparkline(samples.map { it.cpuPct }, node.state.color, Modifier.width(84.dp).height(26.dp), maxValue = 100f)

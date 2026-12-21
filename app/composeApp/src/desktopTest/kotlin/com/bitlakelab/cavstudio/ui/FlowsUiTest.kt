@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -332,7 +333,32 @@ class FlowsUiTest {
         onNodeWithTag("fork-7").performScrollTo().performClick()
         waitFor("run-wizard")
         assertEquals(WizardSeed(ParentRef("r_embed", 7)), ui.wizard)
-        assertTrue(hasTextNode("checkpoint de la ronda 8"))
+        assertTrue(hasTextNode("checkpoint de la ronda 7"))
+    }
+
+    @Test
+    fun pausedRunExplainsTheRedoneRound() = runDesktopComposeUiTest(1440, 920) {
+        val api = FakeStudioApi(runs = listOf(Samples.running.copy(state = RunState.Paused)))
+        val studio = loadedStudio(api)
+        setContent { TestStudio(studio, UiState(Screen.RunDetail("r_embed"))) }
+        waitFor("paused-note")
+        assertTrue(hasTextNode("se repite la ronda 13"))
+        assertTrue(exists("checkpoint-0"))
+        assertTrue(hasTextNode("pesos iniciales"))
+    }
+
+    @Test
+    fun aNodeAddedBackShowsOnce() = runDesktopComposeUiTest(1440, 920) {
+        // one Member per membership stretch: docker-a left at round 4 and came back at round 6
+        val members = Samples.running.members.filter { it.nodeId != "n_dock1" } +
+            com.bitlakelab.cavstudio.model.Member("n_dock1", 1, leftRound = 4) + com.bitlakelab.cavstudio.model.Member("n_dock1", 6)
+        val api = FakeStudioApi(runs = listOf(Samples.running.copy(members = members)))
+        val studio = loadedStudio(api)
+        setContent { TestStudio(studio, UiState(Screen.RunDetail("r_embed"))) }
+        waitFor("member-n_dock1")
+        assertEquals(1, onAllNodesWithTag("member-n_dock1").fetchSemanticsNodes().size)
+        assertTrue(hasTextNode("volvió en la ronda 6"))
+        assertTrue(exists("remove-member-n_dock1"))
     }
 
     @Test

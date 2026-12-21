@@ -386,7 +386,7 @@ fn main() {
         Event::EnrollCodeUsed { code: "BCDF-****".into(), node_id: "n_7f3a".into() },
     ]);
     // Agent protocol: not used by the app, kept for completeness of the mirror.
-    write(dir, "EnrollRequest", &[EnrollRequest { code: "BCDF-GHJK".into(), name: "agent-1".into(), hardware: hardware(), calibration: Some(calibration()), agent_version: "0.1.0".into() }]);
+    write(dir, "EnrollRequest", &[EnrollRequest { code: "BCDF-GHJK".into(), name: "agent-1".into(), hardware: hardware(), calibration: Some(calibration()), agent_version: "0.1.0".into(), labels: vec!["gpu".into(), "lab".into()] }, EnrollRequest { code: "BCDF-GHJK".into(), name: "agent-2".into(), hardware: hardware(), calibration: None, agent_version: "0.1.0".into(), labels: vec![] }]);
     write(dir, "EnrollResponse", &[EnrollResponse { node_id: "n_7f3a".into(), token: "tok".into(), heartbeat_secs: 5 }]);
     write(dir, "Heartbeat", &[
         Heartbeat { state: AgentState::Idle, system: sample_system(1), work_id: None },

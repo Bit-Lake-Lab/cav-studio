@@ -90,7 +90,7 @@ class StudioStateTest {
         val api = FakeStudioApi()
         val studio = Studio(api, backgroundScope) { Samples.NOW }
         studio.refreshAll()
-        val next = Samples.rounds.last().let { it.copy(round = 12, startedAt = it.endedAt, endedAt = it.endedAt + 12_000) }
+        val next = Samples.rounds.last().let { it.copy(round = 13, startedAt = it.endedAt, endedAt = it.endedAt + 12_000) }
         studio.apply(Event.RoundCompleted("r_embed", next))
         assertEquals(13, studio.runs.rounds.value["r_embed"]?.size)
         val done = studio.activity.value.first() as Activity.RoundDone

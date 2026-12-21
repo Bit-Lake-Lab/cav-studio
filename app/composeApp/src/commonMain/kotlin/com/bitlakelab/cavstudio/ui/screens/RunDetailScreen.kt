@@ -94,6 +94,7 @@ import com.bitlakelab.cavstudio.ui.components.SmallIconButton
 import com.bitlakelab.cavstudio.ui.components.StateChip
 import com.bitlakelab.cavstudio.ui.components.Tag
 import com.bitlakelab.cavstudio.ui.label
+import com.bitlakelab.cavstudio.ui.LocalExpert
 import com.bitlakelab.cavstudio.ui.theme.Brand
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -168,7 +169,7 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                     Spacer(Modifier.weight(1f))
                     val parent = run.parent
                     if (parent != null && parentName != null) {
-                        Tag(stringResource(Res.string.run_branch_of, parentName, (parent.round + 1).toString()), Modifier.testTag("parent-link"), color = Brand.Accent, onClick = { ui.go(Screen.RunDetail(parent.runId)) })
+                        Tag(stringResource(Res.string.run_branch_of, parentName, parent.round.toString()), Modifier.testTag("parent-link"), color = Brand.Accent, onClick = { ui.go(Screen.RunDetail(parent.runId)) })
                         Spacer(Modifier.width(10.dp))
                     }
                     Mono("${run.architecture.name} · ${run.architecture.task.label()} · ${run.datasetVersion}", color = Brand.TextFaint, size = 11.5f)
@@ -188,6 +189,10 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                 run.error?.let {
                     Spacer(Modifier.height(10.dp))
                     InfoNote(it, color = Brand.Bad)
+                }
+                if (run.state == RunState.Paused) {
+                    Spacer(Modifier.height(10.dp))
+                    InfoNote(stringResource(Res.string.run_paused_note, (run.round + 1).toString()), Modifier.testTag("paused-note"))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -251,11 +256,11 @@ private fun RunCharts(run: Run, rounds: List<RoundRecord>, series: RunSeries?, c
         LineChart(perNode(MetricNames.TRAIN_LOSS), Modifier.fillMaxSize(), waiting, xFormat = { Fmt.compact(it) }, yFormat = { Fmt.num(it) }, xTitle = stringResource(Res.string.chart_step), tag = "chart-train-loss")
     }
     val evalRounds = rounds.filter { it.eval != null }
-    val holdout = evalRounds.map { ChartPoint(it.round + 1.0, it.eval!!.holdoutLoss) }
-        .ifEmpty { series?.runWide(MetricNames.EVAL_HOLDOUT_LOSS).orEmpty().map { ChartPoint(it.round + 1.0, it.value) } }
-    val trainRound = rounds.mapNotNull { r -> r.trainLoss?.let { ChartPoint(r.round + 1.0, it) } }
-    val neighbor = evalRounds.mapNotNull { r -> r.eval?.neighborAccuracy?.let { ChartPoint(r.round + 1.0, it) } }
-    val accuracy = evalRounds.mapNotNull { r -> r.eval?.accuracy?.let { ChartPoint(r.round + 1.0, it) } }
+    val holdout = evalRounds.map { ChartPoint(it.round.toDouble(), it.eval!!.holdoutLoss) }
+        .ifEmpty { series?.runWide(MetricNames.EVAL_HOLDOUT_LOSS).orEmpty().map { ChartPoint(it.round.toDouble(), it.value) } }
+    val trainRound = rounds.mapNotNull { r -> r.trainLoss?.let { ChartPoint(r.round.toDouble(), it) } }
+    val neighbor = evalRounds.mapNotNull { r -> r.eval?.neighborAccuracy?.let { ChartPoint(r.round.toDouble(), it) } }
+    val accuracy = evalRounds.mapNotNull { r -> r.eval?.accuracy?.let { ChartPoint(r.round.toDouble(), it) } }
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         ChartCard(stringResource(Res.string.chart_eval_loss), Modifier.weight(1f), stringResource(Res.string.chart_eval_loss_note)) {
             LineChart(
@@ -287,6 +292,26 @@ private fun RunCharts(run: Run, rounds: List<RoundRecord>, series: RunSeries?, c
             LineChart(perNode(MetricNames.SYS_CPU_PCT), Modifier.fillMaxSize(), waiting, xFormat = { Fmt.compact(it) }, yFormat = { Fmt.fixed(it, 0) + "%" }, includeZero = true, tag = "chart-cpu")
         }
     }
+    if (LocalExpert.current) {
+        val sorted = rounds.sortedBy { it.round }
+        val lr = sorted.map { ChartPoint(it.round.toDouble(), it.innerLr) }
+        val norm = sorted.map { ChartPoint(it.round.toDouble(), it.outerUpdateNorm) }
+            .ifEmpty { series?.runWide(MetricNames.ROUND_OUTER_UPDATE_NORM).orEmpty().map { ChartPoint(it.round.toDouble(), it.value) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ChartCard(stringResource(Res.string.chart_inner_lr), Modifier.weight(1f), stringResource(Res.string.chart_inner_lr_note)) {
+                LineChart(
+                    listOf(ChartSeries(stringResource(Res.string.chart_inner_lr), Brand.Violet, lr, dots = lr.size < 40)),
+                    Modifier.fillMaxSize(), waiting, xFormat = { "r" + Fmt.fixed(it, 0) }, yFormat = { Fmt.num(it) }, includeZero = true, legend = false, tag = "chart-lr",
+                )
+            }
+            ChartCard(stringResource(Res.string.chart_outer_norm), Modifier.weight(1f), stringResource(Res.string.chart_outer_norm_note)) {
+                LineChart(
+                    listOf(ChartSeries(stringResource(Res.string.chart_outer_norm), Brand.Blue, norm, dots = norm.size < 40)),
+                    Modifier.fillMaxSize(), waiting, xFormat = { "r" + Fmt.fixed(it, 0) }, yFormat = { Fmt.num(it) }, includeZero = true, legend = false, tag = "chart-outer-norm",
+                )
+            }
+        }
+    }
     ChartCard(stringResource(Res.string.chart_timeline), Modifier.fillMaxWidth(), stringResource(Res.string.chart_timeline_note), height = (60 + 34 * colors.size.coerceIn(1, 8)).dp) {
         RoundTimeline(run, rounds, colors, nodeName)
     }
@@ -308,7 +333,7 @@ private fun RoundTimeline(run: Run, rounds: List<RoundRecord>, colors: Map<NodeI
                 row, start, end,
                 if (m.outcome == MemberOutcome.Done) colors[m.nodeId] ?: Brand.Accent else m.outcome.color,
                 listOf(
-                    "$roundWord ${r.round + 1} · ${nodeName(m.nodeId)}",
+                    "$roundWord ${r.round} · ${nodeName(m.nodeId)}",
                     "${outcomes[m.outcome]} · ${Fmt.duration(m.durationMs)}",
                     "${Fmt.num(m.examplesPerSec)} ex/s · batch ${m.batch} · ${m.steps} steps",
                 ) + (m.finalLoss?.let { listOf("loss ${Fmt.fixed(it, 4)}") } ?: emptyList()),
@@ -343,8 +368,10 @@ private fun MembersPanel(studio: Studio, run: Run, nodes: List<Node>, rounds: Li
                 if (joining > 0) " · " + stringResource(Res.string.run_members_joining, joining.toString()) else "",
         )
         Spacer(Modifier.height(8.dp))
-        run.members.sortedBy { it.leftRound != null }.forEach { m ->
+        val stretches = run.members.groupBy { it.nodeId }
+        stretches.values.map { list -> list.firstOrNull { it.leftRound == null } ?: list.maxBy { it.joinedRound } }.sortedBy { it.leftRound != null }.forEach { m ->
             val node = nodes.firstOrNull { it.id == m.nodeId }
+            val rejoined = (stretches[m.nodeId]?.size ?: 0) > 1
             val left = m.leftRound != null
             val outcome = last?.members?.firstOrNull { it.nodeId == m.nodeId }
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).testTag("member-${m.nodeId}"), verticalAlignment = Alignment.CenterVertically) {
@@ -355,8 +382,9 @@ private fun MembersPanel(studio: Studio, run: Run, nodes: List<Node>, rounds: Li
                     val status = when {
                         m.pending == Pending.Join -> stringResource(Res.string.member_pending_join)
                         m.pending == Pending.Leave -> stringResource(Res.string.member_pending_leave)
-                        left -> stringResource(Res.string.member_left, (m.leftRound + 1).toString())
-                        else -> stringResource(Res.string.member_since, (m.joinedRound + 1).toString())
+                        left -> stringResource(Res.string.member_left, m.leftRound.toString())
+                        rejoined -> stringResource(Res.string.member_rejoined, m.joinedRound.toString())
+                        else -> stringResource(Res.string.member_since, m.joinedRound.toString())
                     }
                     val last = outcome?.let { o ->
                         if (o.outcome == MemberOutcome.Done) Fmt.num(o.examplesPerSec) + " ex/s · " + Fmt.duration(o.durationMs) else o.outcome.label()
@@ -411,7 +439,7 @@ private fun HintsPanel(hints: List<Hint>, nodeName: (NodeId) -> String) {
 @Composable
 fun hintText(h: Hint, nodeName: (NodeId) -> String): String {
     val nodes = h.nodes.joinToString(", ") { nodeName(it) }
-    val round = ((h.round ?: 0) + 1).toString()
+    val round = (h.round ?: 0).toString()
     return when (h.kind) {
         HintKind.Warming -> stringResource(Res.string.hint_warming)
         HintKind.Improving -> stringResource(Res.string.hint_improving, Fmt.pct(h.value ?: 0.0, 1), (h.count ?: 0).toString())
@@ -456,7 +484,7 @@ private fun RoundsTable(rounds: List<RoundRecord>, run: Run, nodeName: (NodeId) 
         rounds.sortedByDescending { it.round }.take(50).forEach { r ->
             val slow = Insights.stragglers(r).toSet()
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Mono("${r.round + 1}", Modifier.weight(0.6f), color = Brand.Text, size = 12f)
+                Mono("${r.round}", Modifier.weight(0.6f), color = Brand.Text, size = 12f)
                 Mono(Fmt.duration(r.endedAt - r.startedAt), Modifier.weight(0.9f), color = Brand.TextDim, size = 12f)
                 Row(Modifier.weight(1.6f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     r.members.forEach { m ->
@@ -486,6 +514,7 @@ private fun CheckpointsTable(
     onExport: (Checkpoint) -> Unit,
 ) {
     val platform = LocalPlatform.current
+    val initialLabel = stringResource(Res.string.checkpoint_initial)
     Panel(Modifier.fillMaxWidth().testTag("checkpoints")) {
         SectionHeader(stringResource(Res.string.checkpoints_title), subtitle = stringResource(Res.string.checkpoints_note))
         Spacer(Modifier.height(8.dp))
@@ -505,7 +534,7 @@ private fun CheckpointsTable(
                 Mono(Fmt.round(c.round), Modifier.width(54.dp), color = Brand.Text, size = 12.5f)
                 Mono(Fmt.timeOfDay(c.createdAt, platform.utcOffsetMs(c.createdAt)), Modifier.width(80.dp), color = Brand.TextFaint, size = 11.5f)
                 Mono(Fmt.bytes(c.bytes), Modifier.width(80.dp), color = Brand.TextFaint, size = 11.5f)
-                Mono(c.eval?.holdoutLoss?.let { "held-out " + Fmt.fixed(it, 4) } ?: "—", Modifier.width(150.dp), color = Brand.Cyan, size = 11.5f)
+                Mono(c.eval?.holdoutLoss?.let { "held-out " + Fmt.fixed(it, 4) } ?: if (c.round == 0) initialLabel else "—", Modifier.width(150.dp), color = Brand.Cyan, size = 11.5f)
                 Mono((c.eval?.accuracy ?: c.eval?.neighborAccuracy)?.let { Fmt.pct(it, 1) } ?: "", Modifier.width(60.dp), color = Brand.Good, size = 11.5f)
                 if (champion) {
                     Icon(Icons.Outlined.EmojiEvents, null, Modifier.size(15.dp), tint = Brand.Warn)

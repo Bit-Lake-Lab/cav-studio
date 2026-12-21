@@ -96,6 +96,12 @@ class FleetRepository(private val api: StudioApi) {
         _nodes.update { list -> list.map { if (it.id == id) it.copy(state = NodeState.Revoked, work = null) else it } }
     }
 
+    /** Removes a node that is already revoked from the list (the control answers with `node_removed`). */
+    suspend fun forget(id: NodeId) {
+        api.revokeNode(id)
+        _nodes.update { list -> list.filterNot { it.id == id } }
+    }
+
     companion object {
         const val HISTORY_MS = 10 * 60 * 1000L
 

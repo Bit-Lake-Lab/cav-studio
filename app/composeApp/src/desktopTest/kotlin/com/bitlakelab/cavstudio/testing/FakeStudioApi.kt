@@ -235,7 +235,7 @@ class FakeStudioApi(
         }
         val run = Run(
             "r_new${nextId++}", request.name, RunState.Queued, Samples.NOW, datasetVersion = request.datasetVersion, architecture = spec,
-            recipe = request.recipe, members = request.nodes.ids.map { Member(it, 0) }, round = 0, parent = request.parent, hypothesis = request.hypothesis,
+            recipe = request.recipe, members = request.nodes.ids.map { Member(it, 1) }, round = 0, parent = request.parent, hypothesis = request.hypothesis,
         )
         runs = listOf(run) + runs
         return run

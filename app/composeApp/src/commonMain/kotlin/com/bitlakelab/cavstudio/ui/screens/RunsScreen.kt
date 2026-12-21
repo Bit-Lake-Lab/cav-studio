@@ -262,7 +262,7 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
     StudioDialog(
         stringResource(if (seed.parent != null) Res.string.wizard_fork_title else Res.string.runs_new),
         onDismiss, width = 900.dp,
-        subtitle = seed.parent?.let { p -> stringResource(Res.string.wizard_fork_from, parentRun?.name ?: p.runId, (p.round + 1).toString()) } ?: stringResource(Res.string.wizard_intro),
+        subtitle = seed.parent?.let { p -> stringResource(Res.string.wizard_fork_from, parentRun?.name ?: p.runId, p.round.toString()) } ?: stringResource(Res.string.wizard_intro),
         tag = "run-wizard",
         actions = {
             Segmented(WizardTab.entries, tab, { tab = it }, { stringResource(if (it == WizardTab.Guided) Res.string.wizard_guided else Res.string.wizard_expert) }, tagPrefix = "wizard-tab")
