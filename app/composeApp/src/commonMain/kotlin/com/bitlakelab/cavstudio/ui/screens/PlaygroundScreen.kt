@@ -53,7 +53,24 @@ import com.bitlakelab.cavstudio.ui.components.PrimaryButton
 import com.bitlakelab.cavstudio.ui.components.ProgressBar
 import com.bitlakelab.cavstudio.ui.components.SecondaryButton
 import com.bitlakelab.cavstudio.ui.components.SectionHeader
-import com.bitlakelab.cavstudio.ui.components.Select
+import com.bitlakelab.cavstudio.ui.components.FieldSlot
+import com.bitlakelab.cavstudio.ui.components.FormRow
+import com.bitlakelab.cavstudio.ui.components.ListFilter
+import com.bitlakelab.cavstudio.ui.components.PickerDialog
+import com.bitlakelab.cavstudio.ui.components.PickerField
+import com.bitlakelab.cavstudio.ui.components.PickerRow
+import com.bitlakelab.cavstudio.ui.components.StateChip
+import com.bitlakelab.cavstudio.ui.components.parseDouble
+import com.bitlakelab.cavstudio.ui.components.parseLong
+import com.bitlakelab.cavstudio.ui.color
+import com.bitlakelab.cavstudio.api.ListQuery
+import com.bitlakelab.cavstudio.model.RunState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import com.bitlakelab.cavstudio.ui.components.parseInt
 import com.bitlakelab.cavstudio.ui.label
 import com.bitlakelab.cavstudio.ui.theme.Brand
@@ -64,20 +81,36 @@ private data class RoundChoice(val round: Int?)
 
 @Composable
 fun PlaygroundScreen(studio: Studio, ui: UiState) {
-    val runs by studio.runs.runs.collectAsState()
+    val known by studio.runs.known.rows.collectAsState()
     val notifier = LocalNotifier.current
-    val trained = runs.filter { it.round > 0 || it.champion != null }
-    val initial = ui.playgroundRun
-    var runId by remember { mutableStateOf(initial?.first ?: trained.firstOrNull()?.id) }
+    val initial = remember { ui.playgroundRun }
+    var runId by remember { mutableStateOf(initial?.first) }
     var round by remember { mutableStateOf(RoundChoice(initial?.second)) }
-    var checkpoints by remember { mutableStateOf<List<Checkpoint>>(emptyList()) }
-    val run = runs.firstOrNull { it.id == runId } ?: trained.firstOrNull()
+    var looked by remember { mutableStateOf(initial != null) }
+    var pickingRun by remember { mutableStateOf(false) }
+    var pickingCheckpoint by remember { mutableStateOf(false) }
+    // the checkpoint chosen, for its label (the list itself is read a page at a time in the picker)
+    var chosen by remember { mutableStateOf<Checkpoint?>(null) }
 
-    LaunchedEffect(run?.id) {
-        val id = run?.id ?: return@LaunchedEffect
-        checkpoints = runCatching { studio.api.checkpoints(id) }.getOrDefault(emptyList()).sortedByDescending { it.round }
+    LaunchedEffect(Unit) {
+        ui.playgroundRun = null
+        if (runId == null) {
+            // the most recently updated run that has learnt something
+            val recent = runCatching { studio.api.runs(ListQuery(sort = "-updated", limit = 20)).items }.getOrDefault(emptyList())
+            studio.runs.seen(recent)
+            runId = (recent.firstOrNull { it.round > 0 || it.champion != null } ?: recent.firstOrNull())?.id
+        }
+        looked = true
     }
-    LaunchedEffect(Unit) { ui.playgroundRun = null }
+    LaunchedEffect(runId) { runId?.let { if (studio.runs.known[it] == null) studio.runs.known.reload(it) } }
+    LaunchedEffect(runId, round.round) {
+        val id = runId
+        val r = round.round
+        chosen = if (id == null || r == null) null else chosen?.takeIf { it.round == r } ?: runCatching {
+            studio.api.checkpoints(id, ListQuery(sort = "-round", limit = 500)).items.firstOrNull { it.round == r }
+        }.getOrNull()
+    }
+    val run = runId?.let { known[it] }
 
     suspend fun infer(op: InferOp): InferResponse? = run?.let { r ->
         try {
@@ -91,33 +124,204 @@ fun PlaygroundScreen(studio: Studio, ui: UiState) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(Res.string.nav_playground), stringResource(Res.string.play_subtitle))
         if (run == null) {
-            Panel(Modifier.padding(horizontal = 28.dp).fillMaxWidth()) {
-                EmptyState(Icons.Outlined.Science, stringResource(Res.string.play_empty), stringResource(Res.string.play_empty_body), Modifier.fillMaxWidth())
+            if (looked && runId == null) {
+                Panel(Modifier.padding(horizontal = 28.dp).fillMaxWidth()) {
+                    EmptyState(Icons.Outlined.Science, stringResource(Res.string.play_empty), stringResource(Res.string.play_empty_body), Modifier.fillMaxWidth())
+                }
             }
             return@Column
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Panel(Modifier.fillMaxWidth()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Select(stringResource(Res.string.play_run), trained.ifEmpty { listOf(run) }, run, { runId = it.id; round = RoundChoice(null) }, { it.name + " · " + it.architecture.task.label() }, Modifier.weight(1.4f), tag = "play-run")
-                    val options = listOf(RoundChoice(null)) + checkpoints.map { RoundChoice(it.round) }
-                    Select(stringResource(Res.string.play_checkpoint), options, round, { round = it }, { c ->
-                        c.round?.let { r ->
-                            Fmt.round(r) + (if (r == 0) " · " + stringResource(Res.string.checkpoint_initial) else "") +
-                                (if (run.champion == r) " · " + stringResource(Res.string.metric_champion) else "") +
-                                (checkpoints.firstOrNull { it.round == r }?.eval?.holdoutLoss?.let { " · " + Fmt.fixed(it, 4) } ?: "")
-                        } ?: stringResource(Res.string.play_default_checkpoint)
-                    }, Modifier.weight(1f), tag = "play-checkpoint")
+                FormRow {
+                    PickerField(
+                        stringResource(Res.string.play_run), run.name + " · " + run.architecture.task.label(), { pickingRun = true },
+                        Modifier.weight(1.4f), tag = "play-run",
+                    )
+                    val default = stringResource(Res.string.play_default_checkpoint)
+                    PickerField(
+                        stringResource(Res.string.play_checkpoint),
+                        round.round?.let { r -> checkpointLabel(run, r, chosen) } ?: default,
+                        { pickingCheckpoint = true }, Modifier.weight(1f), tag = "play-checkpoint",
+                    )
                 }
             }
-            if (run.architecture.task == Task.Classifier) {
-                ClassifyPanel(::infer)
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    NeighborsPanel(run, Modifier.weight(1f), ::infer)
-                    SimilarityPanel(Modifier.weight(1f), ::infer)
+            when (run.architecture.task) {
+                Task.Classifier -> ClassifyPanel(::infer)
+                Task.CausalLm -> {
+                    GeneratePanel(::infer)
+                    PerplexityPanel(::infer)
                 }
-                ProjectionPanel(run, round.round, ::infer)
+                Task.EmbeddingSgns, Task.EmbeddingContrastive -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        NeighborsPanel(run, Modifier.weight(1f), ::infer)
+                        SimilarityPanel(Modifier.weight(1f), ::infer)
+                    }
+                    ProjectionPanel(run, round.round, ::infer)
+                }
+                else -> Panel(Modifier.fillMaxWidth()) { InfoNote(stringResource(Res.string.play_design_only)) }
+            }
+        }
+    }
+
+    if (pickingRun) {
+        RunPickerDialog(studio, onDismiss = { pickingRun = false }) { picked ->
+            runId = picked.id
+            round = RoundChoice(null)
+            chosen = null
+        }
+    }
+    if (pickingCheckpoint) {
+        CheckpointPickerDialog(studio, run ?: return, onDismiss = { pickingCheckpoint = false }, onDefault = { round = RoundChoice(null); chosen = null }) { c ->
+            chosen = c
+            round = RoundChoice(c.round)
+        }
+    }
+}
+
+@Composable
+private fun checkpointLabel(run: Run, round: Int, c: Checkpoint?): String =
+    Fmt.round(round) + (if (round == 0) " · " + stringResource(Res.string.checkpoint_initial) else "") +
+        (if (run.champion == round) " · " + stringResource(Res.string.metric_champion) else "") +
+        (c?.eval?.let { e -> e.perplexity?.let { " · ppl " + Fmt.num(it) } ?: (" · " + Fmt.fixed(e.holdoutLoss, 4)) } ?: "")
+
+/** Every run, searched, filtered by task and state: the one to try. */
+@Composable
+fun RunPickerDialog(studio: Studio, onDismiss: () -> Unit, onPick: (Run) -> Unit) {
+    PickerDialog<Run>(
+        title = stringResource(Res.string.picker_run),
+        key = { it.id },
+        load = { q -> studio.api.runs(q).also { studio.runs.seen(it.items) } },
+        onDismiss = onDismiss,
+        onPick = { it.firstOrNull()?.let(onPick) },
+        row = { r, _ ->
+            PickerRow(
+                r.name,
+                r.architecture.task.label() + " · " + stringResource(Res.string.run_round_of, r.round.toString(), r.recipe.rounds.toString()) +
+                    (r.best?.let { " · " + Fmt.bestEval(it) } ?: ""),
+                trailing = { StateChip(r.state.label(), r.state.color) },
+            )
+        },
+        tag = "run-picker",
+        filters = listOf(
+            ListFilter("task", "", Task.trainableTasks.map { it.wire to it.label() }),
+            ListFilter("state", "", RunState.entries.map { it.name.lowercase() to it.label() }),
+        ),
+        sorts = listOf("-updated" to stringResource(Res.string.sort_updated), "-created" to stringResource(Res.string.sort_newest), "name" to stringResource(Res.string.sort_name)),
+        initial = ListQuery(sort = "-updated"),
+        searchPlaceholder = stringResource(Res.string.runs_search),
+    )
+}
+
+/** The checkpoints of [run], newest first or best first; "champion" stays a choice of its own. */
+@Composable
+fun CheckpointPickerDialog(studio: Studio, run: Run, onDismiss: () -> Unit, onDefault: () -> Unit, onPick: (Checkpoint) -> Unit) {
+    val lm = run.architecture.task == Task.CausalLm
+    val initialLabel = stringResource(Res.string.checkpoint_initial)
+    PickerDialog<Checkpoint>(
+        title = stringResource(Res.string.picker_checkpoint, run.name),
+        key = { it.round.toString() },
+        load = { q -> studio.api.checkpoints(run.id, q) },
+        onDismiss = onDismiss,
+        onPick = { it.firstOrNull()?.let(onPick) },
+        row = { c, _ ->
+            PickerRow(
+                Fmt.round(c.round) + (if (run.champion == c.round) " · " + stringResource(Res.string.metric_champion) else ""),
+                c.eval?.let { e ->
+                    "held-out " + Fmt.fixed(e.holdoutLoss, 4) +
+                        (if (lm) e.perplexity?.let { " · ppl " + Fmt.num(it) } else (e.accuracy ?: e.neighborAccuracy)?.let { " · " + Fmt.pct(it, 1) }).orEmpty()
+                } ?: if (c.round == 0) initialLabel else Fmt.bytes(c.bytes),
+            )
+        },
+        tag = "checkpoint-picker",
+        sorts = listOf("-round" to stringResource(Res.string.sort_newest), "round" to stringResource(Res.string.sort_oldest), "-score" to stringResource(Res.string.sort_score)),
+        initial = ListQuery(sort = "-round"),
+        searchPlaceholder = stringResource(Res.string.picker_checkpoint_search),
+        extra = {
+            SecondaryButton(stringResource(Res.string.play_default_checkpoint), { onDefault(); onDismiss() }, Modifier.testTag("checkpoint-picker-default"))
+        },
+    )
+}
+
+/** Text from a prompt: temperature, top-k, how many tokens, and the speed it ran at. */
+@Composable
+private fun GeneratePanel(infer: suspend (InferOp) -> InferResponse?) {
+    val notifier = LocalNotifier.current
+    var prompt by remember { mutableStateOf("") }
+    var temperature by remember { mutableStateOf(0.8) }
+    var topK by remember { mutableStateOf(40) }
+    var maxTokens by remember { mutableStateOf(64) }
+    var seed by remember { mutableStateOf(0L) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<String, InferResponse.Generate>?>(null) }
+    Panel(Modifier.fillMaxWidth().testTag("generate")) {
+        SectionHeader(stringResource(Res.string.play_generate), subtitle = stringResource(Res.string.play_generate_note))
+        Spacer(Modifier.height(10.dp))
+        Field(prompt, { prompt = it }, stringResource(Res.string.play_prompt), Modifier.fillMaxWidth().height(110.dp).testTag("generate-prompt"), singleLine = false, minLines = 3, placeholder = stringResource(Res.string.play_prompt_placeholder))
+        Spacer(Modifier.height(10.dp))
+        FormRow(Modifier.testTag("generate-row")) {
+            NumberField(temperature, { temperature = it }, stringResource(Res.string.play_temperature), parseDouble(0.0, 5.0), Modifier.weight(1f).testTag("generate-temperature"))
+            NumberField(topK, { topK = it }, stringResource(Res.string.play_top_k), parseInt(0, 1000), Modifier.weight(1f).testTag("generate-top-k"))
+            NumberField(maxTokens, { maxTokens = it }, stringResource(Res.string.play_max_tokens), parseInt(1, 4096), Modifier.weight(1f).testTag("generate-max-tokens"))
+            NumberField(seed, { seed = it }, stringResource(Res.string.play_seed), parseLong(0, Long.MAX_VALUE), Modifier.weight(1f).testTag("generate-seed"))
+            FieldSlot(Modifier.weight(1f)) {
+                PrimaryButton(
+                    stringResource(Res.string.play_generate_go),
+                    {
+                        busy = true
+                        notifier.launch {
+                            try {
+                                val text = prompt
+                                (infer(InferOp.Generate(text, maxTokens, temperature, topK, seed)) as? InferResponse.Generate)?.let { result = text to it }
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    Modifier.fillMaxWidth().testTag("generate-go"), enabled = !busy,
+                )
+            }
+        }
+        result?.let { (asked, r) ->
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Brand.BgBottom).padding(14.dp).testTag("generate-output"),
+            ) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Brand.TextDim)) { append(asked) }
+                        withStyle(SpanStyle(color = Brand.Text)) { append(r.text) }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Caption(stringResource(Res.string.play_at_round, r.round.toString()))
+                Mono(stringResource(Res.string.play_generate_stats, r.tokens.toString(), Fmt.num(r.tokensPerSec)), Modifier.testTag("generate-stats"), color = Brand.Cyan, size = 11.5f)
+            }
+        }
+    }
+}
+
+/** How surprised the model is by a text: exp of the mean loss per token. */
+@Composable
+private fun PerplexityPanel(infer: suspend (InferOp) -> InferResponse?) {
+    val notifier = LocalNotifier.current
+    var text by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<InferResponse.Perplexity?>(null) }
+    Panel(Modifier.fillMaxWidth().testTag("perplexity")) {
+        SectionHeader(stringResource(Res.string.play_perplexity), subtitle = stringResource(Res.string.play_perplexity_note))
+        Spacer(Modifier.height(10.dp))
+        Field(text, { text = it }, stringResource(Res.string.play_text), Modifier.fillMaxWidth().height(110.dp).testTag("perplexity-text"), singleLine = false, minLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton(stringResource(Res.string.play_perplexity_go), { notifier.launch { result = infer(InferOp.Perplexity(text)) as? InferResponse.Perplexity } }, Modifier.testTag("perplexity-go"), enabled = text.isNotBlank())
+            Spacer(Modifier.width(16.dp))
+            result?.let { r ->
+                Text("ppl " + Fmt.num(r.value), Modifier.testTag("perplexity-value"), style = MaterialTheme.typography.titleLarge, color = Brand.Good)
+                Spacer(Modifier.width(10.dp))
+                Caption(stringResource(Res.string.play_perplexity_tokens, r.tokens.toString()) + " · " + stringResource(Res.string.play_at_round, r.round.toString()))
             }
         }
     }

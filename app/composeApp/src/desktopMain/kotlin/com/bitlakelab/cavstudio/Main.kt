@@ -26,12 +26,18 @@ import kotlinx.coroutines.SupervisorJob
 import java.util.Locale
 
 fun main() {
+    // The app is dark: ask macOS for a dark title bar too. Must be set before the first AWT window.
+    if (System.getProperty("os.name").orEmpty().lowercase().startsWith("mac")) {
+        System.setProperty("apple.awt.application.appearance", "NSAppearanceNameDarkAqua")
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val launcher = ControlLauncher()
-    val controller = AppController(
+    lateinit var controller: AppController
+    controller = AppController(
         store = DesktopSettingsStore(AppDirs.configDir().resolve("settings.json")),
         connector = launcher,
-        apiFactory = { KtorStudioApi(it.url, it.token, OkHttp.create()) },
+        // every request names the interface language: the control answers messages in it
+        apiFactory = { KtorStudioApi(it.url, it.token, OkHttp.create(), language = { controller.settings.value.language }) },
         scope = scope,
         clock = System::currentTimeMillis,
     )

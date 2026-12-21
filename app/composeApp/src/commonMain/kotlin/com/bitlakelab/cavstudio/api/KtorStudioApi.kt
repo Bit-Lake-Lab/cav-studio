@@ -1,5 +1,6 @@
 package com.bitlakelab.cavstudio.api
 
+import com.bitlakelab.cavstudio.model.ActivityItem
 import com.bitlakelab.cavstudio.model.Analysis
 import com.bitlakelab.cavstudio.model.AnalyzeRequest
 import com.bitlakelab.cavstudio.model.ApiError
@@ -21,9 +22,11 @@ import com.bitlakelab.cavstudio.model.InferResponse
 import com.bitlakelab.cavstudio.model.MembershipChange
 import com.bitlakelab.cavstudio.model.MetricsPage
 import com.bitlakelab.cavstudio.model.Node
+import com.bitlakelab.cavstudio.model.Page
 import com.bitlakelab.cavstudio.model.Promote
 import com.bitlakelab.cavstudio.model.RoundRecord
 import com.bitlakelab.cavstudio.model.Run
+import com.bitlakelab.cavstudio.model.SeriesSet
 import com.bitlakelab.cavstudio.model.Status
 import com.bitlakelab.cavstudio.model.StudioJson
 import com.bitlakelab.cavstudio.model.SystemSample
@@ -56,17 +59,21 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
  * [StudioApi] over HTTP with ktor. [baseUrl] is the control's address (`http://host:7700`),
  * [token] its admin token. The engine is given so the desktop app uses OkHttp and tests a mock.
+ * [language] is read on every request and sent as `Accept-Language` (template titles, analysis
+ * messages), so switching the app's language takes effect on the next request.
  */
 class KtorStudioApi(
     baseUrl: String,
     private val token: String,
     engine: HttpClientEngine,
     private val json: Json = StudioJson,
+    private val language: () -> String = { "en" },
 ) : StudioApi, AutoCloseable {
     val baseUrl: String = baseUrl.trimEnd('/')
 
@@ -88,7 +95,15 @@ class KtorStudioApi(
 
     private fun HttpRequestBuilder.auth() {
         if (token.isNotEmpty()) header(HttpHeaders.Authorization, "Bearer $token")
+        header(HttpHeaders.AcceptLanguage, language())
     }
+
+    private fun HttpRequestBuilder.list(query: ListQuery) {
+        for ((key, value) in query.params()) parameter(key, value)
+    }
+
+    private suspend fun <T> page(url: String, item: KSerializer<T>, query: ListQuery): Page<T> =
+        get(url, Page.serializer(item)) { list(query) }
 
     private suspend fun call(
         method: HttpMethod,
@@ -109,10 +124,20 @@ class KtorStudioApi(
     private suspend fun toException(response: HttpResponse): ApiException {
         val text = runCatching { response.bodyAsText() }.getOrDefault("")
         val error = runCatching { json.decodeFromString(ApiError.serializer(), text) }.getOrNull()
+        val message = if (response.status.value == 413) {
+            // the control's limits: 1 GiB for a new dataset, 16 MiB for any other body
+            if (language().startsWith("es")) {
+                "Demasiado grande para el control: un dataset admite hasta 1 GiB y el resto de envíos hasta 16 MiB. Para archivos grandes, usa la opción Ruta."
+            } else {
+                "Too large for the control: a dataset takes up to 1 GiB and any other request up to 16 MiB. For large files, use the Path option."
+            }
+        } else {
+            error?.message ?: text.ifBlank { response.status.description }
+        }
         return ApiException(
             status = response.status.value,
             code = error?.code ?: "http_${response.status.value}",
-            message = error?.message ?: text.ifBlank { response.status.description },
+            message = message,
         )
     }
 
@@ -145,11 +170,11 @@ class KtorStudioApi(
     override suspend fun createEnrollCode(request: CreateEnrollCode): EnrollCodeCreated =
         send(HttpMethod.Post, url("enroll-codes"), CreateEnrollCode.serializer(), request, EnrollCodeCreated.serializer())
 
-    override suspend fun enrollCodes(): List<EnrollCode> = get(url("enroll-codes"), ListSerializer(EnrollCode.serializer()))
+    override suspend fun enrollCodes(query: ListQuery): Page<EnrollCode> = page(url("enroll-codes"), EnrollCode.serializer(), query)
 
     override suspend fun deleteEnrollCode(prefix: String) = delete(url("enroll-codes", prefix))
 
-    override suspend fun nodes(): List<Node> = get(url("nodes"), ListSerializer(Node.serializer()))
+    override suspend fun nodes(query: ListQuery): Page<Node> = page(url("nodes"), Node.serializer(), query)
 
     override suspend fun node(id: String): Node = get(url("nodes", id), Node.serializer())
 
@@ -161,11 +186,15 @@ class KtorStudioApi(
     override suspend fun nodeSystem(id: String, since: Long?): List<SystemSample> =
         get(url("nodes", id, "system"), ListSerializer(SystemSample.serializer())) { since?.let { parameter("since", it) } }
 
+    override suspend fun labels(query: ListQuery): Page<String> = page(url("labels"), String.serializer(), query)
+
     // ───────────── architectures ─────────────
 
-    override suspend fun templates(): List<Template> = get(url("templates"), ListSerializer(Template.serializer()))
+    override suspend fun templates(query: ListQuery): Page<Template> = page(url("templates"), Template.serializer(), query)
 
-    override suspend fun architectures(): List<Architecture> = get(url("architectures"), ListSerializer(Architecture.serializer()))
+    override suspend fun template(id: String): Template = get(url("templates", id), Template.serializer())
+
+    override suspend fun architectures(query: ListQuery): Page<Architecture> = page(url("architectures"), Architecture.serializer(), query)
 
     override suspend fun createArchitecture(request: CreateArchitecture): Architecture =
         send(HttpMethod.Post, url("architectures"), CreateArchitecture.serializer(), request, Architecture.serializer())
@@ -179,7 +208,7 @@ class KtorStudioApi(
 
     // ───────────── datasets ─────────────
 
-    override suspend fun datasets(): List<Dataset> = get(url("datasets"), ListSerializer(Dataset.serializer()))
+    override suspend fun datasets(query: ListQuery): Page<Dataset> = page(url("datasets"), Dataset.serializer(), query)
 
     override suspend fun createDataset(request: CreateDataset): Dataset =
         send(HttpMethod.Post, url("datasets"), CreateDataset.serializer(), request, Dataset.serializer())
@@ -188,15 +217,26 @@ class KtorStudioApi(
 
     override suspend fun deleteDataset(id: String) = delete(url("datasets", id))
 
+    override suspend fun versions(datasetId: String, query: ListQuery): Page<DatasetVersion> =
+        page(url("datasets", datasetId, "versions"), DatasetVersion.serializer(), query)
+
+    override suspend fun version(datasetId: String, versionId: String): DatasetVersion =
+        get(url("datasets", datasetId, "versions", versionId), DatasetVersion.serializer())
+
     override suspend fun createVersion(datasetId: String, request: CreateVersion): DatasetVersion =
         send(HttpMethod.Post, url("datasets", datasetId, "versions"), CreateVersion.serializer(), request, DatasetVersion.serializer())
 
-    override suspend fun preview(datasetId: String, versionId: String, limit: Int): DatasetPreview =
-        get(url("datasets", datasetId, "versions", versionId, "preview"), DatasetPreview.serializer()) { parameter("limit", limit) }
+    override suspend fun preview(datasetId: String, versionId: String, split: String, q: String, cursor: String?, limit: Int): DatasetPreview =
+        get(url("datasets", datasetId, "versions", versionId, "preview"), DatasetPreview.serializer()) {
+            if (split != "all") parameter("split", split)
+            if (q.isNotBlank()) parameter("q", q.trim())
+            cursor?.let { parameter("cursor", it) }
+            parameter("limit", limit)
+        }
 
     // ───────────── runs ─────────────
 
-    override suspend fun runs(): List<Run> = get(url("runs"), ListSerializer(Run.serializer()))
+    override suspend fun runs(query: ListQuery): Page<Run> = page(url("runs"), Run.serializer(), query)
 
     override suspend fun createRun(request: CreateRun): Run =
         send(HttpMethod.Post, url("runs"), CreateRun.serializer(), request, Run.serializer())
@@ -214,16 +254,28 @@ class KtorStudioApi(
     override suspend fun changeMembers(id: String, change: MembershipChange): Run =
         send(HttpMethod.Put, url("runs", id, "members"), MembershipChange.serializer(), change, Run.serializer())
 
-    override suspend fun rounds(id: String): List<RoundRecord> = get(url("runs", id, "rounds"), ListSerializer(RoundRecord.serializer()))
+    override suspend fun rounds(id: String, query: ListQuery): Page<RoundRecord> = page(url("runs", id, "rounds"), RoundRecord.serializer(), query)
 
-    override suspend fun metrics(id: String, since: Long, names: List<String>?, node: String?): MetricsPage =
+    override suspend fun round(id: String, round: Int): RoundRecord = get(url("runs", id, "rounds", round.toString()), RoundRecord.serializer())
+
+    override suspend fun series(id: String, names: List<String>, node: String, maxPoints: Int, fromStep: Long?, toStep: Long?): SeriesSet =
+        get(url("runs", id, "series"), SeriesSet.serializer()) {
+            parameter("names", names.joinToString(","))
+            parameter("node", node)
+            parameter("max_points", maxPoints)
+            fromStep?.let { parameter("from_step", it) }
+            toStep?.let { parameter("to_step", it) }
+        }
+
+    override suspend fun metrics(id: String, since: Long, names: List<String>?, node: String?, limit: Int?): MetricsPage =
         get(url("runs", id, "metrics"), MetricsPage.serializer()) {
             parameter("since", since)
             if (!names.isNullOrEmpty()) parameter("names", names.joinToString(","))
             if (node != null) parameter("node", node)
+            if (limit != null) parameter("limit", limit)
         }
 
-    override suspend fun checkpoints(id: String): List<Checkpoint> = get(url("runs", id, "checkpoints"), ListSerializer(Checkpoint.serializer()))
+    override suspend fun checkpoints(id: String, query: ListQuery): Page<Checkpoint> = page(url("runs", id, "checkpoints"), Checkpoint.serializer(), query)
 
     override suspend fun promote(id: String, request: Promote): Run =
         send(HttpMethod.Post, url("runs", id, "promote"), Promote.serializer(), request, Run.serializer())
@@ -233,6 +285,8 @@ class KtorStudioApi(
 
     override suspend fun export(id: String, round: Int?): ByteArray =
         call(HttpMethod.Get, url("runs", id, "export")) { round?.let { parameter("round", it) } }.bodyAsBytes()
+
+    override suspend fun activity(query: ListQuery): Page<ActivityItem> = page(url("activity"), ActivityItem.serializer(), query)
 
     // ───────────── events ─────────────
 

@@ -11,10 +11,12 @@
       "schema": 1,
       "name": "word2vec",
       "task": "embedding_sgns",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 64
+          "dim": 64,
+          "scale_by_sqrt_dim": false
         }
       ]
     },
@@ -49,7 +51,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [
       {
@@ -88,13 +98,15 @@
       "round": 4,
       "holdout_loss": 2.5,
       "neighbor_accuracy": 0.625,
-      "accuracy": null
+      "accuracy": null,
+      "perplexity": null
     },
     "last_eval": {
       "round": 5,
       "holdout_loss": 2.5,
       "neighbor_accuracy": 0.625,
-      "accuracy": null
+      "accuracy": null,
+      "perplexity": null
     },
     "vocab_size": 812,
     "params": 103936,
@@ -112,10 +124,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -153,7 +167,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [],
     "round": 0,
@@ -165,7 +187,8 @@
       "round": 0,
       "holdout_loss": 0.5,
       "neighbor_accuracy": null,
-      "accuracy": 0.875
+      "accuracy": 0.875,
+      "perplexity": null
     },
     "vocab_size": null,
     "params": null,
@@ -183,10 +206,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -224,7 +249,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [],
     "round": 0,
@@ -236,7 +269,8 @@
       "round": 0,
       "holdout_loss": 0.5,
       "neighbor_accuracy": null,
-      "accuracy": 0.875
+      "accuracy": 0.875,
+      "perplexity": null
     },
     "vocab_size": null,
     "params": null,
@@ -254,10 +288,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -295,7 +331,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [],
     "round": 0,
@@ -307,7 +351,8 @@
       "round": 0,
       "holdout_loss": 0.5,
       "neighbor_accuracy": null,
-      "accuracy": 0.875
+      "accuracy": 0.875,
+      "perplexity": null
     },
     "vocab_size": null,
     "params": null,
@@ -325,10 +370,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -366,7 +413,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [],
     "round": 0,
@@ -378,7 +433,8 @@
       "round": 0,
       "holdout_loss": 0.5,
       "neighbor_accuracy": null,
-      "accuracy": 0.875
+      "accuracy": 0.875,
+      "perplexity": null
     },
     "vocab_size": null,
     "params": null,
@@ -396,10 +452,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -437,7 +495,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "members": [],
     "round": 0,
@@ -449,10 +515,179 @@
       "round": 0,
       "holdout_loss": 0.5,
       "neighbor_accuracy": null,
-      "accuracy": 0.875
+      "accuracy": 0.875,
+      "perplexity": null
     },
     "vocab_size": null,
     "params": null,
+    "error": null
+  },
+  {
+    "id": "r_lm",
+    "name": "llama tiny",
+    "state": "running",
+    "created_at": 1766300000000,
+    "started_at": 1766300001000,
+    "finished_at": null,
+    "dataset_version": "v_0123456789abcdef",
+    "architecture": {
+      "schema": 2,
+      "name": "llama-tiny",
+      "task": "causal_lm",
+      "input": {
+        "type": "tokens",
+        "max_len": 256
+      },
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 256,
+          "scale_by_sqrt_dim": false
+        },
+        {
+          "type": "repeat",
+          "count": 4,
+          "layers": [
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "attention",
+                  "heads": 8,
+                  "kv_heads": 2,
+                  "head_dim": null,
+                  "causal": true,
+                  "rope": {
+                    "theta": 10000.0
+                  },
+                  "qk_norm": false,
+                  "bias": false,
+                  "window": null
+                }
+              ]
+            },
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "mlp",
+                  "hidden": 688,
+                  "activation": "swiglu",
+                  "bias": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "norm",
+          "kind": "rms",
+          "eps": 0.00001
+        },
+        {
+          "type": "lm_head",
+          "tie_embeddings": true
+        }
+      ]
+    },
+    "architecture_id": null,
+    "recipe": {
+      "seed": 42,
+      "rounds": 30,
+      "inner_steps": 100,
+      "global_batch": 32,
+      "inner_lr": 0.001,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 2,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "byte_bpe",
+        "vocab_size": 4096
+      },
+      "engine": "pytorch",
+      "precision": "bf16",
+      "grad_clip": 0.5,
+      "lm": {
+        "seq_len": 512
+      }
+    },
+    "members": [
+      {
+        "node_id": "n_7f3a",
+        "joined_round": 0,
+        "left_round": null,
+        "pending": null
+      },
+      {
+        "node_id": "n_2",
+        "joined_round": 2,
+        "left_round": null,
+        "pending": "leave"
+      },
+      {
+        "node_id": "n_3",
+        "joined_round": 4,
+        "left_round": null,
+        "pending": "join"
+      },
+      {
+        "node_id": "n_4",
+        "joined_round": 0,
+        "left_round": 3,
+        "pending": null
+      }
+    ],
+    "round": 5,
+    "parent": {
+      "run_id": "r_0",
+      "round": 8
+    },
+    "hypothesis": "Two nodes reach the same loss",
+    "champion": 4,
+    "best": {
+      "round": 4,
+      "holdout_loss": 3.25,
+      "neighbor_accuracy": null,
+      "accuracy": null,
+      "perplexity": 25.79
+    },
+    "last_eval": {
+      "round": 5,
+      "holdout_loss": 3.25,
+      "neighbor_accuracy": null,
+      "accuracy": null,
+      "perplexity": 25.79
+    },
+    "vocab_size": 4096,
+    "params": 3412224,
     "error": null
   }
 ]

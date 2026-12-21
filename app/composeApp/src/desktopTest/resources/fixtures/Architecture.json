@@ -6,14 +6,94 @@
       "schema": 1,
       "name": "word2vec",
       "task": "embedding_sgns",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 64
+          "dim": 64,
+          "scale_by_sqrt_dim": false
         }
       ]
     },
     "created_at": 1766300000000,
-    "source": "template:word2vec"
+    "source": "template:word2vec",
+    "params": 320000
+  },
+  {
+    "id": "a_2",
+    "name": "llama",
+    "spec": {
+      "schema": 2,
+      "name": "llama-tiny",
+      "task": "causal_lm",
+      "input": {
+        "type": "tokens",
+        "max_len": 256
+      },
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 256,
+          "scale_by_sqrt_dim": false
+        },
+        {
+          "type": "repeat",
+          "count": 4,
+          "layers": [
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "attention",
+                  "heads": 8,
+                  "kv_heads": 2,
+                  "head_dim": null,
+                  "causal": true,
+                  "rope": {
+                    "theta": 10000.0
+                  },
+                  "qk_norm": false,
+                  "bias": false,
+                  "window": null
+                }
+              ]
+            },
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "mlp",
+                  "hidden": 688,
+                  "activation": "swiglu",
+                  "bias": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "norm",
+          "kind": "rms",
+          "eps": 0.00001
+        },
+        {
+          "type": "lm_head",
+          "tie_embeddings": true
+        }
+      ]
+    },
+    "created_at": 1766300000000,
+    "source": "user",
+    "params": null
   }
 ]

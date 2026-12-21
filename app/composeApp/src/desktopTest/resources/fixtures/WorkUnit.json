@@ -8,10 +8,12 @@
       "schema": 1,
       "name": "word2vec",
       "task": "embedding_sgns",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 64
+          "dim": 64,
+          "scale_by_sqrt_dim": false
         }
       ]
     },
@@ -45,7 +47,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "dataset_version": "v_0123456789abcdef",
     "vocab_id": "abc",
@@ -58,6 +68,136 @@
     "lr": 0.01,
     "seed": 1234,
     "global_step_base": 250,
-    "num_labels": null
+    "num_labels": null,
+    "engine": "native",
+    "device": null
+  },
+  {
+    "id": "w_10",
+    "run_id": "r_1",
+    "round": 5,
+    "lease_secs": 30,
+    "architecture": {
+      "schema": 2,
+      "name": "llama-tiny",
+      "task": "causal_lm",
+      "input": {
+        "type": "tokens",
+        "max_len": 256
+      },
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 256,
+          "scale_by_sqrt_dim": false
+        },
+        {
+          "type": "repeat",
+          "count": 4,
+          "layers": [
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "attention",
+                  "heads": 8,
+                  "kv_heads": 2,
+                  "head_dim": null,
+                  "causal": true,
+                  "rope": {
+                    "theta": 10000.0
+                  },
+                  "qk_norm": false,
+                  "bias": false,
+                  "window": null
+                }
+              ]
+            },
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "mlp",
+                  "hidden": 688,
+                  "activation": "swiglu",
+                  "bias": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "norm",
+          "kind": "rms",
+          "eps": 0.00001
+        },
+        {
+          "type": "lm_head",
+          "tie_embeddings": true
+        }
+      ]
+    },
+    "recipe": {
+      "seed": 42,
+      "rounds": 30,
+      "inner_steps": 100,
+      "global_batch": 32,
+      "inner_lr": 0.001,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 2,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "byte_bpe",
+        "vocab_size": 4096
+      },
+      "engine": "pytorch",
+      "precision": "bf16",
+      "grad_clip": 0.5,
+      "lm": {
+        "seq_len": 512
+      }
+    },
+    "dataset_version": "v_0123456789abcdef",
+    "vocab_id": "abc",
+    "shard": {
+      "index": 0,
+      "count": 2
+    },
+    "steps": 50,
+    "batch": 128,
+    "lr": 0.01,
+    "seed": 1234,
+    "global_step_base": 250,
+    "num_labels": 4,
+    "engine": "pytorch",
+    "device": "cuda:0"
   }
 ]

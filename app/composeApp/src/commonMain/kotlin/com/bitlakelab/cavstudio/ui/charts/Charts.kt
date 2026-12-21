@@ -58,7 +58,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-data class ChartPoint(val x: Double, val y: Double)
+/** A value; [lo] and [hi] bound a bucket of values (min and max) when the series is downsampled. */
+data class ChartPoint(val x: Double, val y: Double, val lo: Double? = null, val hi: Double? = null)
 
 data class ChartSeries(
     val name: String,
@@ -68,6 +69,8 @@ data class ChartSeries(
     val dots: Boolean = false,
     /** A jump in x larger than this starts a new stroke (a gap in the data), when set. */
     val gapAbove: Double? = null,
+    /** Draws the min–max band of downsampled points under the line. */
+    val band: Boolean = false,
 )
 
 private val gridColor = Brand.Border.copy(alpha = 0.7f)
@@ -142,8 +145,9 @@ fun LineChart(
                 val xMin = all.minOf { it.x }
                 var xMax = all.maxOf { it.x }
                 if (xMax == xMin) xMax = xMin + 1
-                var yLo = all.minOf { it.y }
-                var yHi = yMaxFixed ?: all.maxOf { it.y }
+                val banded = visible.filter { it.band }.flatMap { it.points }
+                var yLo = min(all.minOf { it.y }, banded.minOfOrNull { it.lo ?: it.y } ?: Double.MAX_VALUE)
+                var yHi = yMaxFixed ?: max(all.maxOf { it.y }, banded.maxOfOrNull { it.hi ?: it.y } ?: -Double.MAX_VALUE)
                 if (includeZero) { yLo = min(yLo, 0.0); yHi = max(yHi, 0.0) }
                 val yTicks = niceTicks(yLo, yHi, 4)
                 val y0 = yTicks.first()
@@ -173,6 +177,15 @@ fun LineChart(
                 }
 
                 clipRect(plot.left - 4, plot.top - 4, plot.right + 4, plot.bottom + 4) {
+                    visible.filter { s -> s.band && s.points.any { it.lo != null } }.forEach { s ->
+                        // min–max envelope of the buckets, under every line
+                        val pts = s.points
+                        val band = Path()
+                        pts.forEachIndexed { i, p -> if (i == 0) band.moveTo(px(p.x), py(p.hi ?: p.y)) else band.lineTo(px(p.x), py(p.hi ?: p.y)) }
+                        pts.asReversed().forEach { p -> band.lineTo(px(p.x), py(p.lo ?: p.y)) }
+                        band.close()
+                        drawPath(band, s.color.copy(alpha = 0.16f))
+                    }
                     visible.forEach { s ->
                         val pts = downsample(s.points, (plot.width / 1.5f).toInt().coerceAtLeast(16)) { it.y }
                         if (pts.size == 1 || s.dots) pts.forEach { p -> drawCircle(s.color, 3.dp.toPx(), Offset(px(p.x), py(p.y))) }
@@ -207,7 +220,12 @@ fun LineChart(
                     drawCircle(Brand.BgBottom, 2.dp.toPx(), Offset(px(p.x), py(p.y)))
                     s to p
                 }
-                tooltip(measurer, tip, hoverAt, plot, xFormat(nearestX), rows.map { (s, p) -> s.color to "${s.name}  ${yFormat(p.y)}" })
+                tooltip(
+                    measurer, tip, hoverAt, plot, xFormat(nearestX),
+                    rows.map { (s, p) ->
+                        s.color to "${s.name}  ${yFormat(p.y)}" + if (p.lo != null && p.hi != null && p.hi != p.lo) "  (${yFormat(p.lo)}–${yFormat(p.hi)})" else ""
+                    },
+                )
             }
         }
     }

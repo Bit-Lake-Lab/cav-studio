@@ -3,9 +3,12 @@
     "valid": true,
     "errors": [],
     "params": 640000,
+    "active_params": 640000,
     "layers": [
       {
         "index": 0,
+        "path": "0",
+        "depth": 0,
         "kind": "embedding",
         "params": 640000,
         "output_shape": "[seq, 64]"
@@ -13,9 +16,64 @@
     ],
     "flops_per_example": 3840000,
     "train_memory_bytes": 10240000,
+    "kv_cache_bytes_per_token": null,
+    "suggested_tokens": null,
+    "trainable_with": [
+      "native",
+      "pytorch"
+    ],
     "warnings": [
       "dim 2048 for a vocabulary of 500"
     ]
+  },
+  {
+    "valid": true,
+    "errors": [],
+    "params": 3412224,
+    "active_params": 3412224,
+    "layers": [
+      {
+        "index": 0,
+        "path": "0",
+        "depth": 0,
+        "kind": "embedding",
+        "params": 1048576,
+        "output_shape": "[seq, 256]"
+      },
+      {
+        "index": 1,
+        "path": "1",
+        "depth": 0,
+        "kind": "repeat",
+        "params": 2363392,
+        "output_shape": "[seq, 256]"
+      },
+      {
+        "index": 2,
+        "path": "1.r0.0",
+        "depth": 1,
+        "kind": "residual",
+        "params": 164096,
+        "output_shape": "[seq, 256]"
+      },
+      {
+        "index": 3,
+        "path": "1.r0.0.0",
+        "depth": 2,
+        "kind": "norm",
+        "params": 256,
+        "output_shape": "[seq, 256]"
+      }
+    ],
+    "flops_per_example": 20473344,
+    "train_memory_bytes": 54595584,
+    "kv_cache_bytes_per_token": 4096,
+    "suggested_tokens": 68244480,
+    "trainable_with": [
+      "native",
+      "pytorch"
+    ],
+    "warnings": []
   },
   {
     "valid": false,
@@ -23,9 +81,13 @@
       "the first layer must be embedding"
     ],
     "params": 0,
+    "active_params": 0,
     "layers": [],
     "flops_per_example": 0,
     "train_memory_bytes": 0,
+    "kv_cache_bytes_per_token": null,
+    "suggested_tokens": null,
+    "trainable_with": [],
     "warnings": []
   }
 ]

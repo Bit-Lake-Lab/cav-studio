@@ -1,7 +1,27 @@
 [
   {
     "type": "text",
-    "text": "the cat sat\nthe dog ran"
+    "text": "the cat sat\nthe dog ran",
+    "split": "lines"
+  },
+  {
+    "type": "files",
+    "files": [
+      {
+        "name": "a.txt",
+        "text": "Once upon a time.\n\nThe end."
+      },
+      {
+        "name": "b.md",
+        "text": "# Title"
+      }
+    ],
+    "split": "paragraphs"
+  },
+  {
+    "type": "path",
+    "path": "/data/books",
+    "split": "document"
   },
   {
     "type": "jsonl",

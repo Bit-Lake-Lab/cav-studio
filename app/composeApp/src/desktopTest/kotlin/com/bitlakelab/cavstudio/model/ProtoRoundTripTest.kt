@@ -67,6 +67,15 @@ class ProtoRoundTripTest {
         "WorkLeaseResponse" to WorkLeaseResponse.serializer(),
         "WorkResultMeta" to WorkResultMeta.serializer(),
         "WorkFailure" to WorkFailure.serializer(),
+        "InputSpec" to InputSpec.serializer(),
+        "DatasetVersion" to DatasetVersion.serializer(),
+        "ActivityItem" to ActivityItem.serializer(),
+        "SeriesSet" to SeriesSet.serializer(),
+        "PageNode" to Page.serializer(Node.serializer()),
+        "PageString" to Page.serializer(String.serializer()),
+        "PageRun" to Page.serializer(Run.serializer()),
+        "PageTemplate" to Page.serializer(Template.serializer()),
+        "AgentEngines" to AgentEngines.serializer(),
     )
 
     @Test
@@ -109,7 +118,8 @@ class ProtoRoundTripTest {
         assertEquals(variants(InferResponse.serializer().descriptor), tags("InferResponse", "op", self))
         assertEquals(variants(Event.serializer().descriptor), tags("Event", "type", self))
         assertEquals(variants(InferOp.serializer().descriptor), tags("InferRequest", "op", self))
-        assertEquals(variants(Layer.serializer().descriptor), tags("ArchitectureSpec", "type") { (it.jsonObject["layers"] as JsonArray).toList() })
+        assertEquals(variants(Layer.serializer().descriptor), tags("ArchitectureSpec", "type") { allLayers(it) })
+        assertEquals(variants(InputSpec.serializer().descriptor), tags("InputSpec", "type", self))
         assertEquals(variants(Schedule.serializer().descriptor), tags("Recipe", "kind") { listOf(it.jsonObject["schedule"]!!) })
         assertEquals(variants(ArchitectureRef.serializer().descriptor), tags("CreateRun", "type") { listOf(it.jsonObject["architecture"]!!) })
         assertEquals(variants(AgentCommand.serializer().descriptor), tags("HeartbeatResponse", "command") { (it.jsonObject["commands"] as JsonArray).toList() })
@@ -130,10 +140,44 @@ class ProtoRoundTripTest {
         assertEquals(names(DatasetKind.serializer().descriptor), values("CreateDataset") { listOf(it["kind"]!!) })
         assertEquals(names(Balance.serializer().descriptor), values("Recipe") { listOf(it["balance"]!!) })
         assertEquals(names(AgentState.serializer().descriptor), values("Heartbeat") { listOf(it["state"]!!) })
-        assertEquals(
-            names(ActivationFunction.serializer().descriptor),
-            values("ArchitectureSpec") { o -> (o["layers"] as JsonArray).mapNotNull { it.jsonObject["function"] } },
-        )
+        fun layerValues(key: String) = values("ArchitectureSpec") { o -> allLayers(o).mapNotNull { it.jsonObject[key] } }
+        assertEquals(names(ActivationFunction.serializer().descriptor), layerValues("function"))
+        val kinds = layerValues("kind")
+        assertTrue(kinds.containsAll(names(NormKind.serializer().descriptor) + names(Norm2dKind.serializer().descriptor) + names(PoolKind.serializer().descriptor)), "$kinds")
+        assertEquals(names(MlpActivation.serializer().descriptor), layerValues("activation"))
+        assertEquals(names(RnnCell.serializer().descriptor), layerValues("cell"))
+        assertEquals(names(TemplateFamily.serializer().descriptor), values("Template") { listOf(it["family"]!!) })
+        assertEquals(names(EngineKind.serializer().descriptor), values("Template") { o -> (o["trainable_with"] as JsonArray).toList() })
+        assertEquals(names(DeviceKind.serializer().descriptor), values("Node") { o -> (o["engines"] as JsonArray).flatMap { e -> (e.jsonObject["devices"] as JsonArray).map { it.jsonObject["kind"]!! } } })
+        assertEquals(names(TokenizerKind.serializer().descriptor), values("Recipe") { listOf(it["tokenizer"]!!.jsonObject["kind"]!!) })
+        assertEquals(names(EngineChoice.serializer().descriptor), values("Recipe") { listOf(it["engine"]!!) })
+        assertEquals(names(Precision.serializer().descriptor), values("Recipe") { listOf(it["precision"]!!) })
+        assertEquals(names(TextSplit.serializer().descriptor), values("DatasetSource") { listOfNotNull(it["split"]) })
+    }
+
+    /** Every layer of a spec, groups' inner layers included. */
+    private fun allLayers(spec: JsonElement): List<JsonElement> {
+        fun walk(layers: JsonArray): List<JsonElement> = layers.flatMap { l -> listOf(l) + ((l.jsonObject["layers"] as? JsonArray)?.let(::walk) ?: emptyList()) }
+        return walk(spec.jsonObject["layers"] as JsonArray)
+    }
+
+    @Test
+    fun schemaOneSpecsStillDecode() {
+        // what v1 wrote and users may have copied: no `input`, no `scale_by_sqrt_dim`
+        val v1 = """{"schema":1,"name":"w","task":"embedding_sgns","layers":[{"type":"embedding","dim":32},{"type":"dropout","p":0.1}]}"""
+        val spec = StudioJson.decodeFromString(ArchitectureSpec.serializer(), v1)
+        assertEquals(listOf(Layer.Embedding(32), Layer.Dropout(0.1f)), spec.layers)
+        assertEquals(null, spec.input)
+    }
+
+    @Test
+    fun nestedGroupsRoundTrip() {
+        val spec = StudioJson.decodeFromString(ListSerializer(ArchitectureSpec.serializer()), fixture("ArchitectureSpec")).first { it.name == "llama-tiny" }
+        val repeat = spec.layers[1] as Layer.Repeat
+        assertEquals(4, repeat.count)
+        assertEquals(2, repeat.layers.size)
+        assertTrue(repeat.layers.all { it is Layer.Residual })
+        assertEquals(Layer.Norm(NormKind.Rms), repeat.layers[0].children[0])
     }
 
     @Test
@@ -155,6 +199,7 @@ class ProtoRoundTripTest {
         assertEquals("""{"op":"dedup"}""", StudioJson.encodeToString(DatasetOp.serializer(), DatasetOp.Dedup))
         assertEquals("""{"type":"mean_pool"}""", StudioJson.encodeToString(Layer.serializer(), Layer.MeanPool))
         assertEquals("""{"kind":"cosine"}""", StudioJson.encodeToString(Schedule.serializer(), Schedule.Cosine))
+        assertEquals("""{"type":"global_pool"}""", StudioJson.encodeToString(Layer.serializer(), Layer.GlobalPool))
     }
 }
 

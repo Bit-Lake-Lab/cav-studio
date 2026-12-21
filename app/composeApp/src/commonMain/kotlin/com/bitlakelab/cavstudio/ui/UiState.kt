@@ -111,6 +111,9 @@ val LocalNotifier = staticCompositionLocalOf<Notifier> { error("no Notifier") }
 /** Guided (false) hides advanced fields; Expert (true) shows them all. */
 val LocalExpert = compositionLocalOf { false }
 
+/** Whether the control runs on this computer (it can then read local paths). */
+val LocalControlIsLocal = compositionLocalOf { true }
+
 /** The current time, ticking once a second in the app (fixed in tests). */
 val LocalNow = compositionLocalOf { 0L }
 

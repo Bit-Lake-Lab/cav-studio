@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import com.bitlakelab.cavstudio.ui.components.InfoNote
 import com.bitlakelab.cavstudio.ui.components.KeyValue
 import com.bitlakelab.cavstudio.ui.components.LabeledSwitch
 import com.bitlakelab.cavstudio.ui.components.NumberField
+import com.bitlakelab.cavstudio.ui.components.FormRow
 import com.bitlakelab.cavstudio.ui.components.Panel
 import com.bitlakelab.cavstudio.ui.components.PrimaryButton
 import com.bitlakelab.cavstudio.ui.components.SecondaryButton
@@ -82,12 +84,12 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 if (mode == ControlMode.Local) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FormRow(Modifier.testTag("settings-local-row")) {
                         Field(
                             dataDir, { dataDir = it }, stringResource(Res.string.settings_data_dir), Modifier.weight(1f).testTag("settings-data-dir"), mono = true,
                             placeholder = platform.defaultDataDir(), supporting = stringResource(Res.string.settings_default_dir, platform.defaultDataDir()),
                         )
-                        NumberField(port, { port = it }, stringResource(Res.string.settings_port), parseInt(1, 65535), Modifier.width(140.dp))
+                        NumberField(port, { port = it }, stringResource(Res.string.settings_port), parseInt(1, 65535), Modifier.width(140.dp).testTag("settings-port"))
                     }
                     connection?.binary?.let {
                         Spacer(Modifier.height(8.dp))
@@ -121,7 +123,7 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth(), note = stringResource(Res.string.settings_expert_note), tag = "settings-expert",
                 )
                 Spacer(Modifier.height(12.dp))
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(Res.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Brand.Text)
                     Segmented(listOf("es", "en"), settings.language, { lang -> onSettings { it.copy(language = lang) } }, { if (it == "es") "Español" else "English" }, tagPrefix = "lang")
                 }

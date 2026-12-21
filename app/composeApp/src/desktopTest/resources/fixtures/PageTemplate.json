@@ -1,0 +1,55 @@
+[
+  {
+    "items": [
+      {
+        "id": "audio-cnn",
+        "title": "audio-cnn (design)",
+        "description": "Design and analysis only",
+        "family": "audio",
+        "tags": [
+          "design"
+        ],
+        "params": 61706,
+        "reference_vocab": 0,
+        "trainable_with": [],
+        "spec": {
+          "schema": 2,
+          "name": "ctc",
+          "task": "speech_to_text",
+          "input": {
+            "type": "audio",
+            "mels": 80,
+            "frames": 3000
+          },
+          "layers": [
+            {
+              "type": "conv1d",
+              "out": 64,
+              "kernel": 3,
+              "stride": 2,
+              "padding": 1,
+              "bias": true
+            },
+            {
+              "type": "conv1d",
+              "out": 64,
+              "kernel": 3,
+              "stride": 1,
+              "padding": null,
+              "bias": false
+            },
+            {
+              "type": "linear",
+              "out": 32,
+              "bias": true
+            }
+          ]
+        },
+        "dataset_kind": null,
+        "presets": {}
+      }
+    ],
+    "next_cursor": null,
+    "total": 1
+  }
+]

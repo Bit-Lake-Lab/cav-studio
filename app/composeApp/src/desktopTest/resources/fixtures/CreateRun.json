@@ -36,7 +36,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "nodes": {
       "ids": [],
@@ -55,10 +63,12 @@
         "schema": 1,
         "name": "word2vec",
         "task": "embedding_sgns",
+        "input": null,
         "layers": [
           {
             "type": "embedding",
-            "dim": 64
+            "dim": 64,
+            "scale_by_sqrt_dim": false
           }
         ]
       }
@@ -88,7 +98,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "equal"
+      "balance": "equal",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "nodes": {
       "ids": [
@@ -138,7 +156,15 @@
       "eval_every_rounds": 1,
       "round_timeout_secs": 120,
       "min_nodes": 1,
-      "balance": "by_speed"
+      "balance": "by_speed",
+      "tokenizer": {
+        "kind": "word",
+        "vocab_size": 4096
+      },
+      "engine": "auto",
+      "precision": "fp32",
+      "grad_clip": 1.0,
+      "lm": null
     },
     "nodes": {
       "ids": [],

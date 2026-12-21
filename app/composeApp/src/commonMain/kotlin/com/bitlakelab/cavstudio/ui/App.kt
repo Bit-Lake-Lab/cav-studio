@@ -199,6 +199,7 @@ fun StudioShell(
 ) {
     Row(Modifier.fillMaxSize()) {
         Sidebar(studio, ui, connection)
+        androidx.compose.runtime.CompositionLocalProvider(LocalControlIsLocal provides (connection?.local != false)) {
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (val screen = ui.screen) {
                 Screen.Panel -> PanelScreen(studio, ui)
@@ -210,6 +211,7 @@ fun StudioShell(
                 Screen.Playground -> PlaygroundScreen(studio, ui)
                 Screen.Settings -> SettingsScreen(studio, settings, onSettings, connection, onReconnect)
             }
+        }
         }
     }
 }

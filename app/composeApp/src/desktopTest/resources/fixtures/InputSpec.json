@@ -1,0 +1,17 @@
+[
+  {
+    "type": "tokens",
+    "max_len": 256
+  },
+  {
+    "type": "image",
+    "channels": 3,
+    "height": 32,
+    "width": 32
+  },
+  {
+    "type": "audio",
+    "mels": 80,
+    "frames": 3000
+  }
+]

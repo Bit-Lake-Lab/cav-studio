@@ -43,7 +43,7 @@ import java.util.Locale
 import javax.imageio.ImageIO
 
 /** Clipboard, files and clock for UI tests: nothing touches the real desktop. */
-class FakePlatform(var picked: PickedFile? = null) : Platform {
+class FakePlatform(var picked: PickedFile? = null, var pickedFiles: List<PickedFile> = emptyList(), var pickedPath: String? = null) : Platform {
     var clipboard: String? = null
     val saved = mutableListOf<Pair<String, ByteArray>>()
 
@@ -53,6 +53,8 @@ class FakePlatform(var picked: PickedFile? = null) : Platform {
 
     override fun pasteText(): String? = clipboard
     override suspend fun pickTextFile(title: String, extensions: List<String>): PickedFile? = picked
+    override suspend fun pickTextFiles(title: String, extensions: List<String>): List<PickedFile> = pickedFiles.ifEmpty { listOfNotNull(picked) }
+    override suspend fun pickPath(title: String, folder: Boolean): String? = pickedPath
 
     override suspend fun saveFile(title: String, suggestedName: String, bytes: ByteArray): String {
         saved += suggestedName to bytes
