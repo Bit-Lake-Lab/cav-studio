@@ -1117,3 +1117,7 @@ pub fn restore(app: &Arc<App>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "coord_tests.rs"]
+mod tests;
