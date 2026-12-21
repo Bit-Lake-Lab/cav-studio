@@ -1,0 +1,14 @@
+[
+  {
+    "labels": [
+      "lab"
+    ],
+    "ttl_secs": 3600,
+    "max_uses": 3
+  },
+  {
+    "labels": [],
+    "ttl_secs": null,
+    "max_uses": null
+  }
+]

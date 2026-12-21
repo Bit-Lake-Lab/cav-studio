@@ -1,0 +1,278 @@
+[
+  {
+    "balanced": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.01,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": {
+        "window": 5,
+        "negatives": 5,
+        "subsample_t": 0.0001
+      },
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quality": {
+      "seed": 42,
+      "rounds": 40,
+      "inner_steps": 100,
+      "global_batch": 512,
+      "inner_lr": 0.01,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": {
+        "window": 5,
+        "negatives": 5,
+        "subsample_t": 0.0001
+      },
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quick": {
+      "seed": 42,
+      "rounds": 8,
+      "inner_steps": 25,
+      "global_batch": 256,
+      "inner_lr": 0.01,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": {
+        "window": 5,
+        "negatives": 5,
+        "subsample_t": 0.0001
+      },
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    }
+  },
+  {
+    "balanced": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": {
+        "temperature": 0.05
+      },
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quality": {
+      "seed": 42,
+      "rounds": 40,
+      "inner_steps": 100,
+      "global_batch": 512,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": {
+        "temperature": 0.05
+      },
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quick": {
+      "seed": 42,
+      "rounds": 8,
+      "inner_steps": 25,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": {
+        "temperature": 0.05
+      },
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    }
+  },
+  {
+    "balanced": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quality": {
+      "seed": 42,
+      "rounds": 40,
+      "inner_steps": 100,
+      "global_batch": 512,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "quick": {
+      "seed": 42,
+      "rounds": 8,
+      "inner_steps": 25,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    }
+  }
+]

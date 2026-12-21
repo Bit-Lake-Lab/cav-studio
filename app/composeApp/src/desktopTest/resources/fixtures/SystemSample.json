@@ -1,0 +1,16 @@
+[
+  {
+    "cpu_pct": 37.5,
+    "mem_used_bytes": 2147483648,
+    "mem_total_bytes": 8589934592,
+    "load1": 1.25,
+    "t": 5
+  },
+  {
+    "cpu_pct": 37.5,
+    "mem_used_bytes": 2147483648,
+    "mem_total_bytes": 8589934592,
+    "load1": null,
+    "t": 6
+  }
+]

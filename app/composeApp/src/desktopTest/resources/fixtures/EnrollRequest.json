@@ -1,0 +1,33 @@
+[
+  {
+    "code": "BCDF-GHJK",
+    "name": "agent-1",
+    "hardware": {
+      "os": "linux",
+      "arch": "x86_64",
+      "hostname": "agent-1",
+      "cpus": 8,
+      "mem_total_bytes": 8589934592,
+      "gpus": [
+        {
+          "name": "RTX 3060",
+          "vendor": "nvidia",
+          "mem_bytes": 12884901888
+        },
+        {
+          "name": "iGPU",
+          "vendor": "intel",
+          "mem_bytes": null
+        }
+      ],
+      "container": true
+    },
+    "calibration": {
+      "cpu_gflops": 42.5,
+      "download_mbps": 940.25,
+      "latency_ms": 0.75,
+      "measured_at": 1766300000000
+    },
+    "agent_version": "0.1.0"
+  }
+]

@@ -1,0 +1,78 @@
+[
+  {
+    "id": "n_7f3a",
+    "name": "agent-1",
+    "labels": [
+      "docker",
+      "cpu"
+    ],
+    "state": "busy",
+    "hardware": {
+      "os": "linux",
+      "arch": "x86_64",
+      "hostname": "agent-1",
+      "cpus": 8,
+      "mem_total_bytes": 8589934592,
+      "gpus": [
+        {
+          "name": "RTX 3060",
+          "vendor": "nvidia",
+          "mem_bytes": 12884901888
+        },
+        {
+          "name": "iGPU",
+          "vendor": "intel",
+          "mem_bytes": null
+        }
+      ],
+      "container": true
+    },
+    "calibration": {
+      "cpu_gflops": 42.5,
+      "download_mbps": 940.25,
+      "latency_ms": 0.75,
+      "measured_at": 1766300000000
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 1766300000000,
+    "last_seen": 1766300060000,
+    "system": {
+      "cpu_pct": 37.5,
+      "mem_used_bytes": 2147483648,
+      "mem_total_bytes": 8589934592,
+      "load1": 1.25,
+      "t": 1766300060000
+    },
+    "work": {
+      "run_id": "r_1",
+      "round": 3,
+      "work_id": "w_9"
+    }
+  },
+  {
+    "id": "n_2",
+    "name": "laptop",
+    "labels": [],
+    "state": "online",
+    "hardware": {
+      "os": "macos",
+      "arch": "aarch64",
+      "hostname": "mbp",
+      "cpus": 10,
+      "mem_total_bytes": 17179869184,
+      "gpus": [],
+      "container": false
+    },
+    "calibration": {
+      "cpu_gflops": 120.0,
+      "download_mbps": null,
+      "latency_ms": null,
+      "measured_at": 1
+    },
+    "agent_version": "0.1.0",
+    "enrolled_at": 2,
+    "last_seen": 3,
+    "system": null,
+    "work": null
+  }
+]

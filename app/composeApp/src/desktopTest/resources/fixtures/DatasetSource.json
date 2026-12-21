@@ -1,0 +1,16 @@
+[
+  {
+    "type": "text",
+    "text": "the cat sat\nthe dog ran"
+  },
+  {
+    "type": "jsonl",
+    "jsonl": "{\"a\":\"x\",\"b\":\"y\"}"
+  },
+  {
+    "type": "synthetic",
+    "generator": "semantic_toy",
+    "records": 2000,
+    "seed": 42
+  }
+]

@@ -1,0 +1,34 @@
+[
+  {
+    "round": 4,
+    "op": "neighbors",
+    "query": "cat",
+    "k": 8
+  },
+  {
+    "round": null,
+    "op": "similarity",
+    "a": "cat",
+    "b": "dog"
+  },
+  {
+    "round": null,
+    "op": "project",
+    "words": [
+      "cat",
+      "red"
+    ],
+    "limit": 200
+  },
+  {
+    "round": 2,
+    "op": "project",
+    "words": null,
+    "limit": 150
+  },
+  {
+    "round": null,
+    "op": "classify",
+    "text": "I feel great"
+  }
+]

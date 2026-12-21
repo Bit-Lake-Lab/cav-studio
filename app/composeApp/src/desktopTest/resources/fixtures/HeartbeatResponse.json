@@ -1,0 +1,22 @@
+[
+  {
+    "commands": [
+      {
+        "command": "drain"
+      },
+      {
+        "command": "undrain"
+      },
+      {
+        "command": "abort",
+        "work_id": "w_9"
+      },
+      {
+        "command": "recalibrate"
+      },
+      {
+        "command": "revoked"
+      }
+    ]
+  }
+]

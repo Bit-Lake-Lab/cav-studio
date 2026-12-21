@@ -1,0 +1,68 @@
+[
+  {
+    "spec": {
+      "schema": 1,
+      "name": "bow",
+      "task": "classifier",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 32
+        },
+        {
+          "type": "mean_pool"
+        },
+        {
+          "type": "linear",
+          "out": 0,
+          "bias": true
+        }
+      ]
+    },
+    "vocab_size": 5000,
+    "num_labels": 4,
+    "recipe": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.003,
+      "weight_decay": 0.01,
+      "schedule": {
+        "kind": "constant"
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": null,
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    }
+  },
+  {
+    "spec": {
+      "schema": 1,
+      "name": "word2vec",
+      "task": "embedding_sgns",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 64
+        }
+      ]
+    },
+    "vocab_size": 5000,
+    "num_labels": null,
+    "recipe": null
+  }
+]

@@ -1,0 +1,53 @@
+[
+  {
+    "op": "neighbors",
+    "round": 4,
+    "items": [
+      {
+        "item": "dog",
+        "score": 0.875
+      },
+      {
+        "item": "horse",
+        "score": 0.75
+      }
+    ]
+  },
+  {
+    "op": "similarity",
+    "round": 4,
+    "score": 0.5
+  },
+  {
+    "op": "project",
+    "round": 4,
+    "points": [
+      {
+        "item": "cat",
+        "x": 0.5,
+        "y": -1.25,
+        "category": "animals"
+      },
+      {
+        "item": "the",
+        "x": 0.0,
+        "y": 0.0,
+        "category": null
+      }
+    ]
+  },
+  {
+    "op": "classify",
+    "round": 4,
+    "labels": [
+      {
+        "item": "emotions",
+        "score": 0.75
+      },
+      {
+        "item": "colors",
+        "score": 0.25
+      }
+    ]
+  }
+]

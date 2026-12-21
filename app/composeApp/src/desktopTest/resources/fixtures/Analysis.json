@@ -1,0 +1,31 @@
+[
+  {
+    "valid": true,
+    "errors": [],
+    "params": 640000,
+    "layers": [
+      {
+        "index": 0,
+        "kind": "embedding",
+        "params": 640000,
+        "output_shape": "[seq, 64]"
+      }
+    ],
+    "flops_per_example": 3840000,
+    "train_memory_bytes": 10240000,
+    "warnings": [
+      "dim 2048 for a vocabulary of 500"
+    ]
+  },
+  {
+    "valid": false,
+    "errors": [
+      "the first layer must be embedding"
+    ],
+    "params": 0,
+    "layers": [],
+    "flops_per_example": 0,
+    "train_memory_bytes": 0,
+    "warnings": []
+  }
+]

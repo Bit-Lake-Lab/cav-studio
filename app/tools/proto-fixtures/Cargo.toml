@@ -1,0 +1,14 @@
+# Writes the JSON fixtures of the app's model tests from the real proto types:
+#   cargo run --manifest-path app/tools/proto-fixtures/Cargo.toml -- app/composeApp/src/desktopTest/resources/fixtures
+[package]
+name = "proto-fixtures"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cav-studio-proto = { path = "../../../rust/crates/cav-studio-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]

@@ -1,0 +1,63 @@
+[
+  {
+    "id": "w_9",
+    "run_id": "r_1",
+    "round": 5,
+    "lease_secs": 30,
+    "architecture": {
+      "schema": 1,
+      "name": "word2vec",
+      "task": "embedding_sgns",
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 64
+        }
+      ]
+    },
+    "recipe": {
+      "seed": 42,
+      "rounds": 20,
+      "inner_steps": 50,
+      "global_batch": 256,
+      "inner_lr": 0.01,
+      "weight_decay": 0.0,
+      "schedule": {
+        "kind": "wsd",
+        "decay_fraction": 0.2
+      },
+      "warmup_rounds": 1,
+      "outer": {
+        "lr": 0.7,
+        "momentum": 0.9,
+        "nesterov": true
+      },
+      "sgns": {
+        "window": 5,
+        "negatives": 5,
+        "subsample_t": 0.0001
+      },
+      "contrastive": null,
+      "vocab": {
+        "min_count": 2,
+        "max_size": 20000
+      },
+      "eval_every_rounds": 1,
+      "round_timeout_secs": 120,
+      "min_nodes": 1,
+      "balance": "equal"
+    },
+    "dataset_version": "v_0123456789abcdef",
+    "vocab_id": "abc",
+    "shard": {
+      "index": 0,
+      "count": 2
+    },
+    "steps": 50,
+    "batch": 128,
+    "lr": 0.01,
+    "seed": 1234,
+    "global_step_base": 250,
+    "num_labels": null
+  }
+]
