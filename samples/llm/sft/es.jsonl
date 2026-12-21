@@ -1,0 +1,988 @@
+{"a": "¿Cuánto es 15 - 7?", "b": "15 - 7 = 8."}
+{"a": "¿Cuánto es diez más ocho?", "b": "Diez más ocho es dieciocho."}
+{"a": "¿Cuánto es 6 + 6?", "b": "6 + 6 = 12."}
+{"a": "¿Cuánto es 16 + 1?", "b": "16 + 1 = 17."}
+{"a": "¿San Salvador es la capital de qué país?", "b": "San Salvador es la capital de El Salvador."}
+{"a": "¿Cuánto es 4 + 12?", "b": "4 + 12 = 16."}
+{"a": "¿Rabat es la capital de qué país?", "b": "Rabat es la capital de Marruecos."}
+{"a": "¿Cuánto es 0 + 6?", "b": "0 + 6 = 6."}
+{"a": "¿Cuánto es 11 - 6?", "b": "11 - 6 = 5."}
+{"a": "¿Cuánto es 17 - 13?", "b": "17 - 13 = 4."}
+{"a": "¿Cuánto es 19 + 16?", "b": "19 + 16 = 35."}
+{"a": "¿Cuánto es 0 + 4?", "b": "0 + 4 = 4."}
+{"a": "¿Cuánto es 16 + 10?", "b": "16 + 10 = 26."}
+{"a": "¿Cuánto es 16 + 19?", "b": "16 + 19 = 35."}
+{"a": "¿Cuánto es siete más cuatro?", "b": "Siete más cuatro es once."}
+{"a": "¿Montevideo es la capital de qué país?", "b": "Montevideo es la capital de Uruguay."}
+{"a": "¿Cuánto es 14 + 20?", "b": "14 + 20 = 34."}
+{"a": "¿Cuánto es 7 + 9?", "b": "7 + 9 = 16."}
+{"a": "¿Cuánto es 4 + 2?", "b": "4 + 2 = 6."}
+{"a": "¿Cuánto es 5 + 15?", "b": "5 + 15 = 20."}
+{"a": "¿Cuál es la capital de Polonia?", "b": "La capital de Polonia es Varsovia."}
+{"a": "¿Cuánto es 1 + 8?", "b": "1 + 8 = 9."}
+{"a": "¿Cuánto es 18 + 10?", "b": "18 + 10 = 28."}
+{"a": "¿Cuál es la capital de la República Dominicana?", "b": "La capital de la República Dominicana es Santo Domingo."}
+{"a": "¿Cuánto es 5 + 14?", "b": "5 + 14 = 19."}
+{"a": "¿Cuánto es 19 + 4?", "b": "19 + 4 = 23."}
+{"a": "¿Cuánto es 5 + 18?", "b": "5 + 18 = 23."}
+{"a": "¿Cuánto es 13 - 0?", "b": "13 - 0 = 13."}
+{"a": "¿Cuánto es 6 - 2?", "b": "6 - 2 = 4."}
+{"a": "¿Cuánto es 16 + 9?", "b": "16 + 9 = 25."}
+{"a": "¿Cuánto es diez más uno?", "b": "Diez más uno es once."}
+{"a": "¿Cuánto es 8 + 19?", "b": "8 + 19 = 27."}
+{"a": "¿Cuánto es 13 - 4?", "b": "13 - 4 = 9."}
+{"a": "¿Cuánto es 5 + 5?", "b": "5 + 5 = 10."}
+{"a": "¿Cuánto es 2 + 7?", "b": "2 + 7 = 9."}
+{"a": "¿Cuánto es 16 - 6?", "b": "16 - 6 = 10."}
+{"a": "¿Cuánto es 12 - 9?", "b": "12 - 9 = 3."}
+{"a": "¿Cuánto es 19 + 1?", "b": "19 + 1 = 20."}
+{"a": "¿El Cairo es la capital de qué país?", "b": "El Cairo es la capital de Egipto."}
+{"a": "¿Cuánto es 16 - 2?", "b": "16 - 2 = 14."}
+{"a": "¿Cuánto es 19 - 6?", "b": "19 - 6 = 13."}
+{"a": "Dime la capital de Canadá.", "b": "Ottawa."}
+{"a": "¿Cuánto es 18 + 19?", "b": "18 + 19 = 37."}
+{"a": "¿Cuánto es 16 + 6?", "b": "16 + 6 = 22."}
+{"a": "¿Cuánto es 15 - 15?", "b": "15 - 15 = 0."}
+{"a": "¿Cuánto es uno más once?", "b": "Uno más once es doce."}
+{"a": "¿Cuál es la capital de Egipto?", "b": "La capital de Egipto es El Cairo."}
+{"a": "¿Cuánto es 8 + 20?", "b": "8 + 20 = 28."}
+{"a": "¿Cuánto es 19 - 7?", "b": "19 - 7 = 12."}
+{"a": "Dime la capital de Dinamarca.", "b": "Copenhague."}
+{"a": "¿Cuánto es 13 + 0?", "b": "13 + 0 = 13."}
+{"a": "¿Cuánto es 1 - 1?", "b": "1 - 1 = 0."}
+{"a": "¿Cuánto es 3 + 18?", "b": "3 + 18 = 21."}
+{"a": "¿Cuánto es 18 + 17?", "b": "18 + 17 = 35."}
+{"a": "¿Cuánto es 1 + 0?", "b": "1 + 0 = 1."}
+{"a": "¿Cuál es la capital de Suecia?", "b": "La capital de Suecia es Estocolmo."}
+{"a": "¿Cuánto es 12 + 3?", "b": "12 + 3 = 15."}
+{"a": "¿Cuánto es 12 + 17?", "b": "12 + 17 = 29."}
+{"a": "¿Cuánto es 16 + 13?", "b": "16 + 13 = 29."}
+{"a": "¿Cuánto es 17 + 10?", "b": "17 + 10 = 27."}
+{"a": "¿Cuánto es 0 + 16?", "b": "0 + 16 = 16."}
+{"a": "¿Cuánto es diez más dos?", "b": "Diez más dos es doce."}
+{"a": "¿Cuánto es 8 + 12?", "b": "8 + 12 = 20."}
+{"a": "¿Cuánto es 2 + 16?", "b": "2 + 16 = 18."}
+{"a": "¿Cuánto es 20 - 13?", "b": "20 - 13 = 7."}
+{"a": "¿Cuánto es ocho más cuatro?", "b": "Ocho más cuatro es doce."}
+{"a": "¿Cuánto es 4 + 9?", "b": "4 + 9 = 13."}
+{"a": "Dime la capital de Colombia.", "b": "Bogotá."}
+{"a": "¿Cuánto es 6 - 3?", "b": "6 - 3 = 3."}
+{"a": "¿Cuánto es 17 + 8?", "b": "17 + 8 = 25."}
+{"a": "¿Cuánto es uno más diecisiete?", "b": "Uno más diecisiete es dieciocho."}
+{"a": "¿Cuál es la capital de Italia?", "b": "La capital de Italia es Roma."}
+{"a": "¿Cuánto es 17 - 10?", "b": "17 - 10 = 7."}
+{"a": "¿Cuánto es cuatro más ocho?", "b": "Cuatro más ocho es doce."}
+{"a": "¿Cuánto es cero más cinco?", "b": "Cero más cinco es cinco."}
+{"a": "¿Cuál es la capital de Francia?", "b": "La capital de Francia es París."}
+{"a": "Dime la capital de la República Dominicana.", "b": "Santo Domingo."}
+{"a": "¿Cuánto es 14 + 16?", "b": "14 + 16 = 30."}
+{"a": "¿Cuánto es 7 + 5?", "b": "7 + 5 = 12."}
+{"a": "¿Cuál es lo contrario de «poco»?", "b": "Lo contrario de «poco» es «mucho»."}
+{"a": "¿Cuánto es 19 + 3?", "b": "19 + 3 = 22."}
+{"a": "¿Cuánto es 10 + 14?", "b": "10 + 14 = 24."}
+{"a": "¿Cuánto es 11 - 7?", "b": "11 - 7 = 4."}
+{"a": "¿Cuánto es 5 + 2?", "b": "5 + 2 = 7."}
+{"a": "¿Cuánto es 13 - 5?", "b": "13 - 5 = 8."}
+{"a": "¿Qué mes va después de octubre?", "b": "Después de octubre va noviembre."}
+{"a": "¿Cuánto es 0 + 5?", "b": "0 + 5 = 5."}
+{"a": "¿Cuánto es 4 - 1?", "b": "4 - 1 = 3."}
+{"a": "¿Cuánto es dieciocho más dos?", "b": "Dieciocho más dos es veinte."}
+{"a": "¿Cuánto es cuatro más diez?", "b": "Cuatro más diez es catorce."}
+{"a": "¿Cuánto es 3 + 11?", "b": "3 + 11 = 14."}
+{"a": "¿Cuánto es 19 + 2?", "b": "19 + 2 = 21."}
+{"a": "¿Cuánto es 4 + 15?", "b": "4 + 15 = 19."}
+{"a": "¿Qué mes va después de febrero?", "b": "Después de febrero va marzo."}
+{"a": "¿Cuánto es 18 - 5?", "b": "18 - 5 = 13."}
+{"a": "¿Estocolmo es la capital de qué país?", "b": "Estocolmo es la capital de Suecia."}
+{"a": "¿Cuánto es 13 - 12?", "b": "13 - 12 = 1."}
+{"a": "¿Cuánto es 14 + 10?", "b": "14 + 10 = 24."}
+{"a": "¿Cuánto es 7 - 0?", "b": "7 - 0 = 7."}
+{"a": "¿Cuánto es 19 - 10?", "b": "19 - 10 = 9."}
+{"a": "¿Cuánto es seis más siete?", "b": "Seis más siete es trece."}
+{"a": "¿Cuánto es 2 + 10?", "b": "2 + 10 = 12."}
+{"a": "¿Cuánto es 5 + 17?", "b": "5 + 17 = 22."}
+{"a": "¿Cuánto es 14 + 6?", "b": "14 + 6 = 20."}
+{"a": "¿Cuánto es 12 + 7?", "b": "12 + 7 = 19."}
+{"a": "¿Cuánto es 15 + 2?", "b": "15 + 2 = 17."}
+{"a": "¿Cuánto es 20 - 9?", "b": "20 - 9 = 11."}
+{"a": "¿Cuánto es 9 - 0?", "b": "9 - 0 = 9."}
+{"a": "¿Cuál es la capital de Dinamarca?", "b": "La capital de Dinamarca es Copenhague."}
+{"a": "¿Cuánto es 16 - 12?", "b": "16 - 12 = 4."}
+{"a": "¿Cuál es lo contrario de «comprar»?", "b": "Lo contrario de «comprar» es «vender»."}
+{"a": "¿Cuánto es 2 + 14?", "b": "2 + 14 = 16."}
+{"a": "¿Cuánto es 8 + 14?", "b": "8 + 14 = 22."}
+{"a": "¿Pekín es la capital de qué país?", "b": "Pekín es la capital de China."}
+{"a": "¿Cuánto es 3 + 10?", "b": "3 + 10 = 13."}
+{"a": "¿Cuánto es tres más trece?", "b": "Tres más trece es dieciséis."}
+{"a": "¿Cuánto es 19 + 6?", "b": "19 + 6 = 25."}
+{"a": "¿Cuánto es 3 + 12?", "b": "3 + 12 = 15."}
+{"a": "¿Cuánto es dos más cero?", "b": "Dos más cero es dos."}
+{"a": "¿Cuánto es 15 - 13?", "b": "15 - 13 = 2."}
+{"a": "¿Cuánto es 13 + 13?", "b": "13 + 13 = 26."}
+{"a": "¿Cuánto es 2 + 3?", "b": "2 + 3 = 5."}
+{"a": "¿Cuánto es 5 - 2?", "b": "5 - 2 = 3."}
+{"a": "¿Cuánto es 20 - 1?", "b": "20 - 1 = 19."}
+{"a": "¿Cuál es la capital de Venezuela?", "b": "La capital de Venezuela es Caracas."}
+{"a": "¿Cuánto es 16 + 5?", "b": "16 + 5 = 21."}
+{"a": "¿Cuánto es 7 - 6?", "b": "7 - 6 = 1."}
+{"a": "Dime la capital de Portugal.", "b": "Lisboa."}
+{"a": "¿Cuánto es diecisiete más cero?", "b": "Diecisiete más cero es diecisiete."}
+{"a": "¿Cuánto es 5 + 3?", "b": "5 + 3 = 8."}
+{"a": "¿Cuánto es nueve más dos?", "b": "Nueve más dos es once."}
+{"a": "¿Cuál es la capital de el Reino Unido?", "b": "La capital de el Reino Unido es Londres."}
+{"a": "¿Cuánto es 6 - 4?", "b": "6 - 4 = 2."}
+{"a": "¿Cuánto es 20 - 10?", "b": "20 - 10 = 10."}
+{"a": "¿Cuánto es 18 + 2?", "b": "18 + 2 = 20."}
+{"a": "¿Cuánto es 10 + 9?", "b": "10 + 9 = 19."}
+{"a": "¿Cuánto es 7 - 3?", "b": "7 - 3 = 4."}
+{"a": "¿Cuánto es 7 + 11?", "b": "7 + 11 = 18."}
+{"a": "¿Cuánto es 15 + 12?", "b": "15 + 12 = 27."}
+{"a": "¿Cuánto es 9 - 2?", "b": "9 - 2 = 7."}
+{"a": "¿Cuánto es 4 + 5?", "b": "4 + 5 = 9."}
+{"a": "¿Cuánto es 14 - 3?", "b": "14 - 3 = 11."}
+{"a": "¿Cuánto es 18 + 16?", "b": "18 + 16 = 34."}
+{"a": "¿Cuánto es 15 - 6?", "b": "15 - 6 = 9."}
+{"a": "¿Cuál es lo contrario de «noche»?", "b": "Lo contrario de «noche» es «día»."}
+{"a": "¿Cuánto es 16 - 16?", "b": "16 - 16 = 0."}
+{"a": "¿Cuál es lo contrario de «bajo»?", "b": "Lo contrario de «bajo» es «alto»."}
+{"a": "Dime la capital de Polonia.", "b": "Varsovia."}
+{"a": "¿Cuánto es 7 + 10?", "b": "7 + 10 = 17."}
+{"a": "¿Cuánto es 6 - 1?", "b": "6 - 1 = 5."}
+{"a": "¿Cuánto es 8 + 9?", "b": "8 + 9 = 17."}
+{"a": "¿Cuánto es 19 + 12?", "b": "19 + 12 = 31."}
+{"a": "¿Cuánto es 12 - 7?", "b": "12 - 7 = 5."}
+{"a": "¿Cuánto es 19 - 5?", "b": "19 - 5 = 14."}
+{"a": "¿Cuánto es dos más cinco?", "b": "Dos más cinco es siete."}
+{"a": "¿Cuánto es 17 - 11?", "b": "17 - 11 = 6."}
+{"a": "¿Brasilia es la capital de qué país?", "b": "Brasilia es la capital de Brasil."}
+{"a": "¿Cuánto es 4 + 4?", "b": "4 + 4 = 8."}
+{"a": "¿Cuánto es 5 + 9?", "b": "5 + 9 = 14."}
+{"a": "¿Cuál es lo contrario de «lento»?", "b": "Lo contrario de «lento» es «rápido»."}
+{"a": "¿Cuánto es 6 + 4?", "b": "6 + 4 = 10."}
+{"a": "¿Cuánto es 1 + 7?", "b": "1 + 7 = 8."}
+{"a": "¿Cuánto es 3 - 0?", "b": "3 - 0 = 3."}
+{"a": "¿Cuánto es 16 - 3?", "b": "16 - 3 = 13."}
+{"a": "¿Cuánto es 20 + 16?", "b": "20 + 16 = 36."}
+{"a": "¿Canberra es la capital de qué país?", "b": "Canberra es la capital de Australia."}
+{"a": "¿Cuánto es 10 + 7?", "b": "10 + 7 = 17."}
+{"a": "¿Cuánto es cero más cuatro?", "b": "Cero más cuatro es cuatro."}
+{"a": "¿Cuánto es 14 + 4?", "b": "14 + 4 = 18."}
+{"a": "¿Cuánto es 1 + 11?", "b": "1 + 11 = 12."}
+{"a": "¿Cuánto es nueve más tres?", "b": "Nueve más tres es doce."}
+{"a": "¿Cuánto es trece más cero?", "b": "Trece más cero es trece."}
+{"a": "¿Cuál es lo contrario de «débil»?", "b": "Lo contrario de «débil» es «fuerte»."}
+{"a": "¿Cuánto es 20 + 1?", "b": "20 + 1 = 21."}
+{"a": "¿Cuánto es 13 + 4?", "b": "13 + 4 = 17."}
+{"a": "¿Cuánto es 20 + 4?", "b": "20 + 4 = 24."}
+{"a": "¿Cuánto es 2 + 20?", "b": "2 + 20 = 22."}
+{"a": "¿Cuánto es 15 + 9?", "b": "15 + 9 = 24."}
+{"a": "¿Cuánto es 11 + 0?", "b": "11 + 0 = 11."}
+{"a": "¿Cuánto es 15 - 8?", "b": "15 - 8 = 7."}
+{"a": "¿Cuánto es 5 + 20?", "b": "5 + 20 = 25."}
+{"a": "¿Cuál es lo contrario de «cerca»?", "b": "Lo contrario de «cerca» es «lejos»."}
+{"a": "¿Cuál es lo contrario de «frío»?", "b": "Lo contrario de «frío» es «caliente»."}
+{"a": "¿Cuánto es 13 - 9?", "b": "13 - 9 = 4."}
+{"a": "¿Cuánto es 20 - 8?", "b": "20 - 8 = 12."}
+{"a": "¿Cuánto es 17 + 16?", "b": "17 + 16 = 33."}
+{"a": "¿Cuánto es 9 - 3?", "b": "9 - 3 = 6."}
+{"a": "¿Cuánto es 11 + 13?", "b": "11 + 13 = 24."}
+{"a": "¿Cuánto es nueve más nueve?", "b": "Nueve más nueve es dieciocho."}
+{"a": "¿Cuánto es 19 - 16?", "b": "19 - 16 = 3."}
+{"a": "¿Cuánto es 16 - 9?", "b": "16 - 9 = 7."}
+{"a": "¿Cuánto es quince más cinco?", "b": "Quince más cinco es veinte."}
+{"a": "¿Cuánto es 14 + 9?", "b": "14 + 9 = 23."}
+{"a": "¿Cuánto es tres más cinco?", "b": "Tres más cinco es ocho."}
+{"a": "¿Cuánto es cuatro más cinco?", "b": "Cuatro más cinco es nueve."}
+{"a": "¿Cuál es la capital de Hungría?", "b": "La capital de Hungría es Budapest."}
+{"a": "¿Cuánto es 9 + 11?", "b": "9 + 11 = 20."}
+{"a": "¿Cuánto es 19 - 1?", "b": "19 - 1 = 18."}
+{"a": "¿Cuánto es 18 + 8?", "b": "18 + 8 = 26."}
+{"a": "¿Varsovia es la capital de qué país?", "b": "Varsovia es la capital de Polonia."}
+{"a": "¿Cuál es lo contrario de «cerrar»?", "b": "Lo contrario de «cerrar» es «abrir»."}
+{"a": "¿Cuánto es 2 - 1?", "b": "2 - 1 = 1."}
+{"a": "¿Cuánto es 10 - 7?", "b": "10 - 7 = 3."}
+{"a": "¿Cuánto es 18 - 16?", "b": "18 - 16 = 2."}
+{"a": "¿Cuánto es 0 + 12?", "b": "0 + 12 = 12."}
+{"a": "¿Cuál es lo contrario de «lleno»?", "b": "Lo contrario de «lleno» es «vacío»."}
+{"a": "Dime la capital de México.", "b": "Ciudad de México."}
+{"a": "¿Cuánto es 1 + 12?", "b": "1 + 12 = 13."}
+{"a": "¿Cuánto es 19 - 3?", "b": "19 - 3 = 16."}
+{"a": "¿Cuánto es 3 - 3?", "b": "3 - 3 = 0."}
+{"a": "¿Cuánto es 11 - 0?", "b": "11 - 0 = 11."}
+{"a": "¿Cuánto es diez más tres?", "b": "Diez más tres es trece."}
+{"a": "¿Cuánto es 10 + 2?", "b": "10 + 2 = 12."}
+{"a": "¿Copenhague es la capital de qué país?", "b": "Copenhague es la capital de Dinamarca."}
+{"a": "¿Cuánto es 11 + 7?", "b": "11 + 7 = 18."}
+{"a": "¿Cuánto es 17 + 6?", "b": "17 + 6 = 23."}
+{"a": "¿Cuál es la capital de El Salvador?", "b": "La capital de El Salvador es San Salvador."}
+{"a": "¿Cuánto es 17 - 12?", "b": "17 - 12 = 5."}
+{"a": "¿Cuánto es 13 + 18?", "b": "13 + 18 = 31."}
+{"a": "¿Cuánto es doce más cero?", "b": "Doce más cero es doce."}
+{"a": "¿Cuánto es 7 + 14?", "b": "7 + 14 = 21."}
+{"a": "¿Qué mes va después de enero?", "b": "Después de enero va febrero."}
+{"a": "¿Qué día va después del domingo?", "b": "Después del domingo va el lunes."}
+{"a": "¿Cuánto es 16 - 15?", "b": "16 - 15 = 1."}
+{"a": "¿Cuánto es 16 - 7?", "b": "16 - 7 = 9."}
+{"a": "¿Cuánto es 13 + 20?", "b": "13 + 20 = 33."}
+{"a": "¿Cuál es la capital de Honduras?", "b": "La capital de Honduras es Tegucigalpa."}
+{"a": "¿Cuánto es 20 - 18?", "b": "20 - 18 = 2."}
+{"a": "¿Cuánto es 15 + 3?", "b": "15 + 3 = 18."}
+{"a": "¿Cuánto es 17 - 14?", "b": "17 - 14 = 3."}
+{"a": "¿Cuál es la capital de España?", "b": "La capital de España es Madrid."}
+{"a": "¿Cuánto es 19 - 11?", "b": "19 - 11 = 8."}
+{"a": "¿Cuánto es 2 + 19?", "b": "2 + 19 = 21."}
+{"a": "¿Cuánto es 10 + 16?", "b": "10 + 16 = 26."}
+{"a": "¿Cuánto es cuatro más cero?", "b": "Cuatro más cero es cuatro."}
+{"a": "¿Cuánto es 9 + 6?", "b": "9 + 6 = 15."}
+{"a": "¿Nueva Delhi es la capital de qué país?", "b": "Nueva Delhi es la capital de India."}
+{"a": "¿Cuánto es 20 - 0?", "b": "20 - 0 = 20."}
+{"a": "¿Cuánto es 5 + 10?", "b": "5 + 10 = 15."}
+{"a": "¿Cuál es la capital de Ecuador?", "b": "La capital de Ecuador es Quito."}
+{"a": "¿Cuánto es 11 + 3?", "b": "11 + 3 = 14."}
+{"a": "¿Cuánto es cero más uno?", "b": "Cero más uno es uno."}
+{"a": "Dime la capital de El Salvador.", "b": "San Salvador."}
+{"a": "¿Cuánto es 4 + 11?", "b": "4 + 11 = 15."}
+{"a": "¿Cuánto es 15 - 11?", "b": "15 - 11 = 4."}
+{"a": "Dime la capital de Ecuador.", "b": "Quito."}
+{"a": "¿Cuánto es 8 - 3?", "b": "8 - 3 = 5."}
+{"a": "¿Cuánto es 10 + 1?", "b": "10 + 1 = 11."}
+{"a": "¿Cuánto es 14 + 1?", "b": "14 + 1 = 15."}
+{"a": "¿Cuánto es 4 + 18?", "b": "4 + 18 = 22."}
+{"a": "¿Cuánto es 15 + 5?", "b": "15 + 5 = 20."}
+{"a": "¿Cuánto es 0 + 20?", "b": "0 + 20 = 20."}
+{"a": "¿Cuánto es dieciséis más uno?", "b": "Dieciséis más uno es diecisiete."}
+{"a": "¿Cuánto es 8 - 4?", "b": "8 - 4 = 4."}
+{"a": "¿Cuánto es 7 - 1?", "b": "7 - 1 = 6."}
+{"a": "¿Cuánto es 13 + 12?", "b": "13 + 12 = 25."}
+{"a": "¿Cuál es la capital de Kenia?", "b": "La capital de Kenia es Nairobi."}
+{"a": "¿San José es la capital de qué país?", "b": "San José es la capital de Costa Rica."}
+{"a": "¿Cuál es la capital de Nicaragua?", "b": "La capital de Nicaragua es Managua."}
+{"a": "¿Quito es la capital de qué país?", "b": "Quito es la capital de Ecuador."}
+{"a": "¿Cuánto es 19 + 13?", "b": "19 + 13 = 32."}
+{"a": "¿Cuánto es 12 + 4?", "b": "12 + 4 = 16."}
+{"a": "¿Cuánto es 4 + 16?", "b": "4 + 16 = 20."}
+{"a": "¿Cuánto es 16 + 2?", "b": "16 + 2 = 18."}
+{"a": "¿Cuánto es 13 + 11?", "b": "13 + 11 = 24."}
+{"a": "¿Cuánto es 9 + 10?", "b": "9 + 10 = 19."}
+{"a": "¿Cuánto es 14 + 18?", "b": "14 + 18 = 32."}
+{"a": "Dime la capital de Irlanda.", "b": "Dublín."}
+{"a": "¿Cuánto es 5 - 5?", "b": "5 - 5 = 0."}
+{"a": "¿Cuál es lo contrario de «nuevo»?", "b": "Lo contrario de «nuevo» es «viejo»."}
+{"a": "¿Cuánto es 15 - 2?", "b": "15 - 2 = 13."}
+{"a": "¿Cuánto es once más dos?", "b": "Once más dos es trece."}
+{"a": "¿Cuánto es 5 + 8?", "b": "5 + 8 = 13."}
+{"a": "¿Cuál es la capital de Finlandia?", "b": "La capital de Finlandia es Helsinki."}
+{"a": "¿Cuánto es 10 - 9?", "b": "10 - 9 = 1."}
+{"a": "¿Cuánto es 7 + 8?", "b": "7 + 8 = 15."}
+{"a": "¿Cuánto es 3 + 0?", "b": "3 + 0 = 3."}
+{"a": "¿Managua es la capital de qué país?", "b": "Managua es la capital de Nicaragua."}
+{"a": "Dime la capital de España.", "b": "Madrid."}
+{"a": "¿Cuánto es 5 + 13?", "b": "5 + 13 = 18."}
+{"a": "¿Cuánto es 10 + 5?", "b": "10 + 5 = 15."}
+{"a": "¿Cuánto es 6 + 17?", "b": "6 + 17 = 23."}
+{"a": "¿Cuánto es 12 + 6?", "b": "12 + 6 = 18."}
+{"a": "¿Cuánto es 15 + 11?", "b": "15 + 11 = 26."}
+{"a": "¿Cuánto es cuatro más uno?", "b": "Cuatro más uno es cinco."}
+{"a": "¿Cuánto es 19 + 17?", "b": "19 + 17 = 36."}
+{"a": "¿Cuánto es 18 + 15?", "b": "18 + 15 = 33."}
+{"a": "¿Cuánto es 17 - 16?", "b": "17 - 16 = 1."}
+{"a": "¿Cuánto es 20 + 13?", "b": "20 + 13 = 33."}
+{"a": "¿Cuánto es 17 - 4?", "b": "17 - 4 = 13."}
+{"a": "¿Cuánto es trece más tres?", "b": "Trece más tres es dieciséis."}
+{"a": "¿Cuánto es 17 + 9?", "b": "17 + 9 = 26."}
+{"a": "¿Cuánto es 13 + 5?", "b": "13 + 5 = 18."}
+{"a": "¿Cuánto es 18 + 9?", "b": "18 + 9 = 27."}
+{"a": "Dime la capital de Perú.", "b": "Lima."}
+{"a": "¿Cuánto es ocho más uno?", "b": "Ocho más uno es nueve."}
+{"a": "¿Oslo es la capital de qué país?", "b": "Oslo es la capital de Noruega."}
+{"a": "¿Cuánto es 0 + 19?", "b": "0 + 19 = 19."}
+{"a": "¿Cuánto es 15 - 4?", "b": "15 - 4 = 11."}
+{"a": "¿Cuánto es cero más diecinueve?", "b": "Cero más diecinueve es diecinueve."}
+{"a": "¿Cuánto es 13 + 14?", "b": "13 + 14 = 27."}
+{"a": "¿Cuánto es 20 + 12?", "b": "20 + 12 = 32."}
+{"a": "¿Cuánto es 0 - 0?", "b": "0 - 0 = 0."}
+{"a": "¿Cuánto es dos más dieciséis?", "b": "Dos más dieciséis es dieciocho."}
+{"a": "¿Cuánto es 20 + 18?", "b": "20 + 18 = 38."}
+{"a": "¿Cuánto es 10 + 20?", "b": "10 + 20 = 30."}
+{"a": "¿Cuánto es 18 - 7?", "b": "18 - 7 = 11."}
+{"a": "Dime la capital de Brasil.", "b": "Brasilia."}
+{"a": "¿Cuánto es 11 + 9?", "b": "11 + 9 = 20."}
+{"a": "¿Cuánto es 6 + 13?", "b": "6 + 13 = 19."}
+{"a": "¿Cuánto es 18 + 4?", "b": "18 + 4 = 22."}
+{"a": "¿Cuál es la capital de Noruega?", "b": "La capital de Noruega es Oslo."}
+{"a": "¿Cuánto es tres más cuatro?", "b": "Tres más cuatro es siete."}
+{"a": "Dime la capital de Venezuela.", "b": "Caracas."}
+{"a": "¿Cuánto es 13 - 11?", "b": "13 - 11 = 2."}
+{"a": "¿Cuál es lo contrario de «viejo»?", "b": "Lo contrario de «viejo» es «nuevo»."}
+{"a": "¿Cuánto es 3 - 2?", "b": "3 - 2 = 1."}
+{"a": "¿Cuánto es 20 + 15?", "b": "20 + 15 = 35."}
+{"a": "Dime la capital de Uruguay.", "b": "Montevideo."}
+{"a": "¿Cuánto es 12 - 10?", "b": "12 - 10 = 2."}
+{"a": "¿Cuál es la capital de Bélgica?", "b": "La capital de Bélgica es Bruselas."}
+{"a": "¿Cuánto es 19 - 8?", "b": "19 - 8 = 11."}
+{"a": "Dime la capital de Grecia.", "b": "Atenas."}
+{"a": "¿Cuánto es 20 + 8?", "b": "20 + 8 = 28."}
+{"a": "¿Cuánto es 17 - 8?", "b": "17 - 8 = 9."}
+{"a": "¿Cuánto es 18 - 6?", "b": "18 - 6 = 12."}
+{"a": "¿Cuánto es 14 - 5?", "b": "14 - 5 = 9."}
+{"a": "¿Cuánto es seis más once?", "b": "Seis más once es diecisiete."}
+{"a": "¿Cuánto es 0 + 10?", "b": "0 + 10 = 10."}
+{"a": "¿Cuánto es 12 + 13?", "b": "12 + 13 = 25."}
+{"a": "¿Cuánto es cero más quince?", "b": "Cero más quince es quince."}
+{"a": "¿Cuánto es catorce más tres?", "b": "Catorce más tres es diecisiete."}
+{"a": "¿Cuánto es 16 - 4?", "b": "16 - 4 = 12."}
+{"a": "¿Cuánto es 6 + 7?", "b": "6 + 7 = 13."}
+{"a": "¿Cuánto es 17 - 3?", "b": "17 - 3 = 14."}
+{"a": "Dime la capital de Australia.", "b": "Canberra."}
+{"a": "¿Cuánto es 20 + 14?", "b": "20 + 14 = 34."}
+{"a": "¿Cuánto es 7 - 7?", "b": "7 - 7 = 0."}
+{"a": "¿Lima es la capital de qué país?", "b": "Lima es la capital de Perú."}
+{"a": "¿Cuánto es dieciocho más cero?", "b": "Dieciocho más cero es dieciocho."}
+{"a": "¿Cuánto es 17 + 4?", "b": "17 + 4 = 21."}
+{"a": "¿Cuánto es 4 + 7?", "b": "4 + 7 = 11."}
+{"a": "¿Cuánto es 13 + 15?", "b": "13 + 15 = 28."}
+{"a": "¿Cuánto es 17 - 6?", "b": "17 - 6 = 11."}
+{"a": "Dime la capital de Noruega.", "b": "Oslo."}
+{"a": "¿Cuánto es 5 - 3?", "b": "5 - 3 = 2."}
+{"a": "¿Cuánto es 13 - 7?", "b": "13 - 7 = 6."}
+{"a": "¿Cuál es lo contrario de «encender»?", "b": "Lo contrario de «encender» es «apagar»."}
+{"a": "¿Cuánto es 13 + 3?", "b": "13 + 3 = 16."}
+{"a": "¿Cuánto es 10 + 12?", "b": "10 + 12 = 22."}
+{"a": "¿Cuánto es 20 - 6?", "b": "20 - 6 = 14."}
+{"a": "¿Cuánto es 19 + 18?", "b": "19 + 18 = 37."}
+{"a": "¿Cuánto es 16 - 14?", "b": "16 - 14 = 2."}
+{"a": "¿Cuánto es 8 + 3?", "b": "8 + 3 = 11."}
+{"a": "¿Cuánto es 7 + 2?", "b": "7 + 2 = 9."}
+{"a": "Dime la capital de Nicaragua.", "b": "Managua."}
+{"a": "¿La Habana es la capital de qué país?", "b": "La Habana es la capital de Cuba."}
+{"a": "¿Cuánto es uno más doce?", "b": "Uno más doce es trece."}
+{"a": "¿Cuánto es 10 - 5?", "b": "10 - 5 = 5."}
+{"a": "¿Cuánto es 12 - 5?", "b": "12 - 5 = 7."}
+{"a": "¿Cuál es la capital de Colombia?", "b": "La capital de Colombia es Bogotá."}
+{"a": "¿Cuánto es tres más doce?", "b": "Tres más doce es quince."}
+{"a": "¿Cuánto es 20 + 3?", "b": "20 + 3 = 23."}
+{"a": "¿Cuánto es 18 - 12?", "b": "18 - 12 = 6."}
+{"a": "¿Cuánto es ocho más siete?", "b": "Ocho más siete es quince."}
+{"a": "¿Cuánto es 18 + 20?", "b": "18 + 20 = 38."}
+{"a": "¿Cuánto es 16 + 4?", "b": "16 + 4 = 20."}
+{"a": "¿Cuánto es 5 - 4?", "b": "5 - 4 = 1."}
+{"a": "¿Cuánto es 11 + 10?", "b": "11 + 10 = 21."}
+{"a": "¿Cuánto es 17 + 5?", "b": "17 + 5 = 22."}
+{"a": "¿Cuánto es 18 - 11?", "b": "18 - 11 = 7."}
+{"a": "¿Cuánto es 18 - 10?", "b": "18 - 10 = 8."}
+{"a": "¿Cuánto es 0 + 8?", "b": "0 + 8 = 8."}
+{"a": "¿Cuánto es doce más dos?", "b": "Doce más dos es catorce."}
+{"a": "¿Cuánto es 16 - 10?", "b": "16 - 10 = 6."}
+{"a": "¿Qué mes va después de noviembre?", "b": "Después de noviembre va diciembre."}
+{"a": "¿Cuál es lo contrario de «vender»?", "b": "Lo contrario de «vender» es «comprar»."}
+{"a": "¿Cuál es la capital de Rusia?", "b": "La capital de Rusia es Moscú."}
+{"a": "¿Cuánto es 14 - 1?", "b": "14 - 1 = 13."}
+{"a": "¿Cuánto es 19 - 2?", "b": "19 - 2 = 17."}
+{"a": "¿Cuánto es seis más dos?", "b": "Seis más dos es ocho."}
+{"a": "¿Cuánto es 13 + 6?", "b": "13 + 6 = 19."}
+{"a": "¿Cuánto es dos más uno?", "b": "Dos más uno es tres."}
+{"a": "¿Cuánto es 11 - 4?", "b": "11 - 4 = 7."}
+{"a": "¿Cuánto es 15 + 1?", "b": "15 + 1 = 16."}
+{"a": "¿Cuánto es 12 + 8?", "b": "12 + 8 = 20."}
+{"a": "¿Cuál es lo contrario de «triste»?", "b": "Lo contrario de «triste» es «feliz»."}
+{"a": "¿Cuánto es 14 - 9?", "b": "14 - 9 = 5."}
+{"a": "¿Cuánto es 3 + 1?", "b": "3 + 1 = 4."}
+{"a": "¿Cuánto es 13 + 7?", "b": "13 + 7 = 20."}
+{"a": "¿Cuánto es 15 - 12?", "b": "15 - 12 = 3."}
+{"a": "¿Cuánto es catorce más cero?", "b": "Catorce más cero es catorce."}
+{"a": "¿Cuánto es 16 + 14?", "b": "16 + 14 = 30."}
+{"a": "¿Cuánto es 14 + 2?", "b": "14 + 2 = 16."}
+{"a": "¿Cuánto es uno más uno?", "b": "Uno más uno es dos."}
+{"a": "¿Cuánto es 20 - 17?", "b": "20 - 17 = 3."}
+{"a": "¿Cuánto es 7 + 4?", "b": "7 + 4 = 11."}
+{"a": "¿Cuánto es 2 + 15?", "b": "2 + 15 = 17."}
+{"a": "¿Cuánto es 1 + 9?", "b": "1 + 9 = 10."}
+{"a": "¿Cuánto es 3 + 7?", "b": "3 + 7 = 10."}
+{"a": "¿Cuánto es 19 - 9?", "b": "19 - 9 = 10."}
+{"a": "¿Cuánto es 8 - 2?", "b": "8 - 2 = 6."}
+{"a": "¿Cuánto es 11 + 14?", "b": "11 + 14 = 25."}
+{"a": "¿Cuánto es 18 + 7?", "b": "18 + 7 = 25."}
+{"a": "¿Cuánto es 12 - 4?", "b": "12 - 4 = 8."}
+{"a": "¿Cuánto es 8 - 8?", "b": "8 - 8 = 0."}
+{"a": "¿Cuánto es uno más cero?", "b": "Uno más cero es uno."}
+{"a": "¿Cuánto es 11 + 20?", "b": "11 + 20 = 31."}
+{"a": "¿Cuánto es 7 + 7?", "b": "7 + 7 = 14."}
+{"a": "¿Cuánto es 3 + 5?", "b": "3 + 5 = 8."}
+{"a": "¿Cuánto es 15 - 1?", "b": "15 - 1 = 14."}
+{"a": "¿Cuánto es 19 + 19?", "b": "19 + 19 = 38."}
+{"a": "¿Cuánto es dos más dieciocho?", "b": "Dos más dieciocho es veinte."}
+{"a": "¿Cuánto es 8 + 8?", "b": "8 + 8 = 16."}
+{"a": "¿Qué día va después del martes?", "b": "Después del martes va el miércoles."}
+{"a": "¿Cuánto es 13 + 19?", "b": "13 + 19 = 32."}
+{"a": "¿Cuánto es diecisiete más uno?", "b": "Diecisiete más uno es dieciocho."}
+{"a": "¿Cuánto es 10 + 18?", "b": "10 + 18 = 28."}
+{"a": "¿Cuánto es cinco más quince?", "b": "Cinco más quince es veinte."}
+{"a": "¿Cuánto es 9 + 1?", "b": "9 + 1 = 10."}
+{"a": "¿Cuánto es 3 + 15?", "b": "3 + 15 = 18."}
+{"a": "¿Cuánto es 6 - 0?", "b": "6 - 0 = 6."}
+{"a": "¿Cuánto es 12 + 14?", "b": "12 + 14 = 26."}
+{"a": "¿Cuál es lo contrario de «apagar»?", "b": "Lo contrario de «apagar» es «encender»."}
+{"a": "¿Cuál es la capital de Paraguay?", "b": "La capital de Paraguay es Asunción."}
+{"a": "¿Cuánto es 9 + 9?", "b": "9 + 9 = 18."}
+{"a": "¿Cuánto es 6 + 10?", "b": "6 + 10 = 16."}
+{"a": "Dime la capital de Japón.", "b": "Tokio."}
+{"a": "¿Cuánto es 12 + 10?", "b": "12 + 10 = 22."}
+{"a": "¿Cuánto es 9 + 0?", "b": "9 + 0 = 9."}
+{"a": "¿Cuánto es tres más dos?", "b": "Tres más dos es cinco."}
+{"a": "¿Ankara es la capital de qué país?", "b": "Ankara es la capital de Turquía."}
+{"a": "¿Cuánto es 6 + 1?", "b": "6 + 1 = 7."}
+{"a": "¿Cuánto es 15 - 0?", "b": "15 - 0 = 15."}
+{"a": "¿Cuál es lo contrario de «caliente»?", "b": "Lo contrario de «caliente» es «frío»."}
+{"a": "¿Cuánto es seis más ocho?", "b": "Seis más ocho es catorce."}
+{"a": "¿Cuánto es 4 + 17?", "b": "4 + 17 = 21."}
+{"a": "¿Cuánto es 13 - 13?", "b": "13 - 13 = 0."}
+{"a": "¿Cuánto es 17 + 2?", "b": "17 + 2 = 19."}
+{"a": "¿Cuánto es 14 - 0?", "b": "14 - 0 = 14."}
+{"a": "¿Cuánto es siete más trece?", "b": "Siete más trece es veinte."}
+{"a": "Dime la capital de Argentina.", "b": "Buenos Aires."}
+{"a": "¿Cuánto es 8 + 18?", "b": "8 + 18 = 26."}
+{"a": "¿Cuánto es 1 + 10?", "b": "1 + 10 = 11."}
+{"a": "¿Cuál es lo contrario de «pequeño»?", "b": "Lo contrario de «pequeño» es «grande»."}
+{"a": "¿Cuánto es 7 + 0?", "b": "7 + 0 = 7."}
+{"a": "¿Cuál es la capital de Costa Rica?", "b": "La capital de Costa Rica es San José."}
+{"a": "¿Cuánto es 12 + 2?", "b": "12 + 2 = 14."}
+{"a": "¿Cuánto es nueve más cinco?", "b": "Nueve más cinco es catorce."}
+{"a": "¿Cuánto es 9 + 5?", "b": "9 + 5 = 14."}
+{"a": "¿Cuánto es 0 + 15?", "b": "0 + 15 = 15."}
+{"a": "¿Cuánto es 5 + 16?", "b": "5 + 16 = 21."}
+{"a": "¿Cuánto es 15 + 17?", "b": "15 + 17 = 32."}
+{"a": "¿Cuánto es 14 - 4?", "b": "14 - 4 = 10."}
+{"a": "¿Cuánto es 16 - 8?", "b": "16 - 8 = 8."}
+{"a": "¿Cuánto es tres más diecisiete?", "b": "Tres más diecisiete es veinte."}
+{"a": "¿Cuánto es 2 + 0?", "b": "2 + 0 = 2."}
+{"a": "¿Cuánto es 20 - 3?", "b": "20 - 3 = 17."}
+{"a": "¿Cuánto es 9 - 5?", "b": "9 - 5 = 4."}
+{"a": "¿Cuánto es 13 + 9?", "b": "13 + 9 = 22."}
+{"a": "¿Cuánto es 14 - 13?", "b": "14 - 13 = 1."}
+{"a": "¿Lisboa es la capital de qué país?", "b": "Lisboa es la capital de Portugal."}
+{"a": "¿Cuánto es 17 + 20?", "b": "17 + 20 = 37."}
+{"a": "¿Cuánto es 0 + 2?", "b": "0 + 2 = 2."}
+{"a": "¿Cuánto es 12 - 11?", "b": "12 - 11 = 1."}
+{"a": "¿Cuánto es 1 - 0?", "b": "1 - 0 = 1."}
+{"a": "¿Cuánto es 11 + 4?", "b": "11 + 4 = 15."}
+{"a": "¿Cuánto es 8 - 1?", "b": "8 - 1 = 7."}
+{"a": "¿Cuánto es once más cuatro?", "b": "Once más cuatro es quince."}
+{"a": "¿Cuánto es 1 + 20?", "b": "1 + 20 = 21."}
+{"a": "¿Cuánto es 13 - 6?", "b": "13 - 6 = 7."}
+{"a": "¿Cuánto es 14 - 14?", "b": "14 - 14 = 0."}
+{"a": "¿Cuánto es 17 - 0?", "b": "17 - 0 = 17."}
+{"a": "¿Qué mes va después de marzo?", "b": "Después de marzo va abril."}
+{"a": "¿Cuánto es 12 - 1?", "b": "12 - 1 = 11."}
+{"a": "¿Cuánto es nueve más seis?", "b": "Nueve más seis es quince."}
+{"a": "¿Cuánto es siete más cinco?", "b": "Siete más cinco es doce."}
+{"a": "¿Cuánto es dos más dos?", "b": "Dos más dos es cuatro."}
+{"a": "¿Cuánto es tres más siete?", "b": "Tres más siete es diez."}
+{"a": "¿Cuánto es 10 - 4?", "b": "10 - 4 = 6."}
+{"a": "Dime la capital de Austria.", "b": "Viena."}
+{"a": "¿Cuánto es dos más siete?", "b": "Dos más siete es nueve."}
+{"a": "¿Cuánto es 8 - 0?", "b": "8 - 0 = 8."}
+{"a": "¿Cuánto es 10 + 6?", "b": "10 + 6 = 16."}
+{"a": "Dime la capital de Alemania.", "b": "Berlín."}
+{"a": "¿Cuánto es 3 + 2?", "b": "3 + 2 = 5."}
+{"a": "¿Cuánto es dos más trece?", "b": "Dos más trece es quince."}
+{"a": "¿Cuánto es siete más diez?", "b": "Siete más diez es diecisiete."}
+{"a": "¿Cuánto es 6 + 15?", "b": "6 + 15 = 21."}
+{"a": "¿Cuánto es 17 + 13?", "b": "17 + 13 = 30."}
+{"a": "¿Cuánto es uno más cuatro?", "b": "Uno más cuatro es cinco."}
+{"a": "¿Cuánto es diez más diez?", "b": "Diez más diez es veinte."}
+{"a": "¿Cuánto es 2 + 11?", "b": "2 + 11 = 13."}
+{"a": "¿Cuánto es 3 + 8?", "b": "3 + 8 = 11."}
+{"a": "¿Cuánto es 3 + 3?", "b": "3 + 3 = 6."}
+{"a": "¿Cuánto es 10 - 0?", "b": "10 - 0 = 10."}
+{"a": "¿Cuánto es ocho más nueve?", "b": "Ocho más nueve es diecisiete."}
+{"a": "¿Qué mes va después de abril?", "b": "Después de abril va mayo."}
+{"a": "Dime la capital de India.", "b": "Nueva Delhi."}
+{"a": "¿Cuál es la capital de Brasil?", "b": "La capital de Brasil es Brasilia."}
+{"a": "¿Qué día va después del miércoles?", "b": "Después del miércoles va el jueves."}
+{"a": "¿Cuánto es 14 + 5?", "b": "14 + 5 = 19."}
+{"a": "¿Cuánto es 7 + 1?", "b": "7 + 1 = 8."}
+{"a": "¿Cuánto es 12 - 6?", "b": "12 - 6 = 6."}
+{"a": "¿Cuánto es 19 + 9?", "b": "19 + 9 = 28."}
+{"a": "¿Cuál es lo contrario de «claro»?", "b": "Lo contrario de «claro» es «oscuro»."}
+{"a": "¿Cuánto es 7 + 19?", "b": "7 + 19 = 26."}
+{"a": "¿Cuánto es cinco más catorce?", "b": "Cinco más catorce es diecinueve."}
+{"a": "¿Cuánto es 0 + 14?", "b": "0 + 14 = 14."}
+{"a": "¿Cuánto es 9 + 15?", "b": "9 + 15 = 24."}
+{"a": "¿Cuál es lo contrario de «entrar»?", "b": "Lo contrario de «entrar» es «salir»."}
+{"a": "¿Cuánto es 17 + 1?", "b": "17 + 1 = 18."}
+{"a": "¿Cuál es lo contrario de «alto»?", "b": "Lo contrario de «alto» es «bajo»."}
+{"a": "¿Cuánto es 0 + 18?", "b": "0 + 18 = 18."}
+{"a": "¿Cuánto es 19 - 0?", "b": "19 - 0 = 19."}
+{"a": "¿Cuánto es 5 - 0?", "b": "5 - 0 = 5."}
+{"a": "¿Cuánto es 11 + 6?", "b": "11 + 6 = 17."}
+{"a": "¿Qué día va después del viernes?", "b": "Después del viernes va el sábado."}
+{"a": "¿Cuánto es 18 - 1?", "b": "18 - 1 = 17."}
+{"a": "¿Cuál es la capital de Marruecos?", "b": "La capital de Marruecos es Rabat."}
+{"a": "¿Cuánto es 10 + 10?", "b": "10 + 10 = 20."}
+{"a": "¿Cuánto es 4 + 20?", "b": "4 + 20 = 24."}
+{"a": "Dime la capital de Marruecos.", "b": "Rabat."}
+{"a": "¿Cuánto es 11 + 17?", "b": "11 + 17 = 28."}
+{"a": "Dime la capital de Chile.", "b": "Santiago."}
+{"a": "¿Cuánto es 10 - 3?", "b": "10 - 3 = 7."}
+{"a": "¿Cuánto es cero más diez?", "b": "Cero más diez es diez."}
+{"a": "¿Cuánto es 19 - 12?", "b": "19 - 12 = 7."}
+{"a": "¿Cuánto es 15 + 13?", "b": "15 + 13 = 28."}
+{"a": "¿Cuánto es 20 - 14?", "b": "20 - 14 = 6."}
+{"a": "¿Cuánto es 14 + 15?", "b": "14 + 15 = 29."}
+{"a": "¿Qué mes va después de julio?", "b": "Después de julio va agosto."}
+{"a": "¿Cuánto es catorce más cinco?", "b": "Catorce más cinco es diecinueve."}
+{"a": "¿Cuánto es 11 + 16?", "b": "11 + 16 = 27."}
+{"a": "¿Cuánto es 13 + 16?", "b": "13 + 16 = 29."}
+{"a": "¿Cuánto es 3 + 14?", "b": "3 + 14 = 17."}
+{"a": "Dime la capital de Corea del Sur.", "b": "Seúl."}
+{"a": "¿Cuánto es 12 + 12?", "b": "12 + 12 = 24."}
+{"a": "¿Cuál es lo contrario de «dentro»?", "b": "Lo contrario de «dentro» es «fuera»."}
+{"a": "¿Cuánto es siete más uno?", "b": "Siete más uno es ocho."}
+{"a": "¿Cuánto es 18 + 18?", "b": "18 + 18 = 36."}
+{"a": "¿Cuánto es 9 + 7?", "b": "9 + 7 = 16."}
+{"a": "¿Cuánto es quince más cero?", "b": "Quince más cero es quince."}
+{"a": "¿Cuánto es 11 - 10?", "b": "11 - 10 = 1."}
+{"a": "¿Cuánto es 15 - 3?", "b": "15 - 3 = 12."}
+{"a": "¿Cuánto es 20 + 5?", "b": "20 + 5 = 25."}
+{"a": "¿Cuánto es 7 + 16?", "b": "7 + 16 = 23."}
+{"a": "¿Cuánto es trece más cinco?", "b": "Trece más cinco es dieciocho."}
+{"a": "¿Cuánto es 12 - 0?", "b": "12 - 0 = 12."}
+{"a": "¿Tokio es la capital de qué país?", "b": "Tokio es la capital de Japón."}
+{"a": "¿Cuánto es diez más seis?", "b": "Diez más seis es dieciséis."}
+{"a": "¿Cuánto es siete más ocho?", "b": "Siete más ocho es quince."}
+{"a": "¿Cuánto es 18 - 18?", "b": "18 - 18 = 0."}
+{"a": "¿Cuánto es 15 + 16?", "b": "15 + 16 = 31."}
+{"a": "¿Cuánto es 2 + 13?", "b": "2 + 13 = 15."}
+{"a": "¿Cuánto es 3 + 17?", "b": "3 + 17 = 20."}
+{"a": "¿Cuánto es 19 - 14?", "b": "19 - 14 = 5."}
+{"a": "¿Cuánto es 11 + 12?", "b": "11 + 12 = 23."}
+{"a": "¿Cuánto es 7 + 18?", "b": "7 + 18 = 25."}
+{"a": "¿Cuánto es 18 - 9?", "b": "18 - 9 = 9."}
+{"a": "¿Cuánto es 15 - 14?", "b": "15 - 14 = 1."}
+{"a": "¿Cuánto es tres más quince?", "b": "Tres más quince es dieciocho."}
+{"a": "¿Cuánto es 16 + 12?", "b": "16 + 12 = 28."}
+{"a": "¿Cuánto es 8 - 6?", "b": "8 - 6 = 2."}
+{"a": "¿Viena es la capital de qué país?", "b": "Viena es la capital de Austria."}
+{"a": "¿Cuál es lo contrario de «mucho»?", "b": "Lo contrario de «mucho» es «poco»."}
+{"a": "¿Cuánto es 14 - 11?", "b": "14 - 11 = 3."}
+{"a": "¿Cuánto es 17 + 17?", "b": "17 + 17 = 34."}
+{"a": "¿Cuánto es 18 + 1?", "b": "18 + 1 = 19."}
+{"a": "¿Cuánto es 17 + 7?", "b": "17 + 7 = 24."}
+{"a": "¿Cuál es la capital de Perú?", "b": "La capital de Perú es Lima."}
+{"a": "¿Cuánto es 10 - 8?", "b": "10 - 8 = 2."}
+{"a": "¿Cuánto es 11 - 5?", "b": "11 - 5 = 6."}
+{"a": "¿Cuánto es 11 - 1?", "b": "11 - 1 = 10."}
+{"a": "¿Cuánto es 11 - 9?", "b": "11 - 9 = 2."}
+{"a": "¿Cuánto es 7 + 12?", "b": "7 + 12 = 19."}
+{"a": "¿Cuánto es 17 + 14?", "b": "17 + 14 = 31."}
+{"a": "¿Cuánto es 15 + 14?", "b": "15 + 14 = 29."}
+{"a": "¿Cuál es la capital de Alemania?", "b": "La capital de Alemania es Berlín."}
+{"a": "¿Cuánto es 14 - 2?", "b": "14 - 2 = 12."}
+{"a": "¿Cuánto es 14 - 7?", "b": "14 - 7 = 7."}
+{"a": "¿Cuánto es cuatro más quince?", "b": "Cuatro más quince es diecinueve."}
+{"a": "¿Cuánto es 14 + 11?", "b": "14 + 11 = 25."}
+{"a": "¿Cuánto es 13 - 1?", "b": "13 - 1 = 12."}
+{"a": "¿Berlín es la capital de qué país?", "b": "Berlín es la capital de Alemania."}
+{"a": "¿Bruselas es la capital de qué país?", "b": "Bruselas es la capital de Bélgica."}
+{"a": "¿Cuánto es 11 - 2?", "b": "11 - 2 = 9."}
+{"a": "¿Cuál es lo contrario de «vacío»?", "b": "Lo contrario de «vacío» es «lleno»."}
+{"a": "¿Cuánto es 18 + 11?", "b": "18 + 11 = 29."}
+{"a": "¿Cuánto es 17 + 0?", "b": "17 + 0 = 17."}
+{"a": "¿Cuánto es 11 + 1?", "b": "11 + 1 = 12."}
+{"a": "¿Cuánto es 15 - 5?", "b": "15 - 5 = 10."}
+{"a": "¿Cuánto es nueve más cuatro?", "b": "Nueve más cuatro es trece."}
+{"a": "¿Cuánto es 10 + 13?", "b": "10 + 13 = 23."}
+{"a": "Dime la capital de Egipto.", "b": "El Cairo."}
+{"a": "¿Cuánto es 2 + 4?", "b": "2 + 4 = 6."}
+{"a": "¿Cuánto es 19 + 14?", "b": "19 + 14 = 33."}
+{"a": "¿Cuánto es 9 + 8?", "b": "9 + 8 = 17."}
+{"a": "¿Cuánto es 15 + 7?", "b": "15 + 7 = 22."}
+{"a": "¿Cuánto es 17 + 15?", "b": "17 + 15 = 32."}
+{"a": "¿Cuánto es ocho más ocho?", "b": "Ocho más ocho es dieciséis."}
+{"a": "¿Cuánto es 15 + 18?", "b": "15 + 18 = 33."}
+{"a": "¿Cuánto es 6 + 11?", "b": "6 + 11 = 17."}
+{"a": "¿Cuánto es 1 + 5?", "b": "1 + 5 = 6."}
+{"a": "¿Qué mes va después de mayo?", "b": "Después de mayo va junio."}
+{"a": "¿Cuánto es 5 + 12?", "b": "5 + 12 = 17."}
+{"a": "¿Cuál es lo contrario de «fuerte»?", "b": "Lo contrario de «fuerte» es «débil»."}
+{"a": "¿Buenos Aires es la capital de qué país?", "b": "Buenos Aires es la capital de Argentina."}
+{"a": "¿Cuál es la capital de Turquía?", "b": "La capital de Turquía es Ankara."}
+{"a": "¿Cuánto es 4 + 6?", "b": "4 + 6 = 10."}
+{"a": "¿Cuánto es dieciséis más dos?", "b": "Dieciséis más dos es dieciocho."}
+{"a": "¿Cuánto es seis más nueve?", "b": "Seis más nueve es quince."}
+{"a": "¿Cuánto es 12 - 2?", "b": "12 - 2 = 10."}
+{"a": "¿Cuánto es 2 + 12?", "b": "2 + 12 = 14."}
+{"a": "¿Cuánto es cinco más seis?", "b": "Cinco más seis es once."}
+{"a": "¿Cuánto es 9 + 17?", "b": "9 + 17 = 26."}
+{"a": "¿Cuánto es 16 + 16?", "b": "16 + 16 = 32."}
+{"a": "¿Cuánto es 3 + 4?", "b": "3 + 4 = 7."}
+{"a": "¿Cuánto es 6 + 3?", "b": "6 + 3 = 9."}
+{"a": "¿Cuánto es 12 + 1?", "b": "12 + 1 = 13."}
+{"a": "¿Cuánto es 13 + 8?", "b": "13 + 8 = 21."}
+{"a": "¿Qué día va después del lunes?", "b": "Después del lunes va el martes."}
+{"a": "¿Cuánto es ocho más dos?", "b": "Ocho más dos es diez."}
+{"a": "¿Cuánto es 20 + 10?", "b": "20 + 10 = 30."}
+{"a": "¿Moscú es la capital de qué país?", "b": "Moscú es la capital de Rusia."}
+{"a": "¿Cuál es la capital de Corea del Sur?", "b": "La capital de Corea del Sur es Seúl."}
+{"a": "¿Cuánto es 4 + 13?", "b": "4 + 13 = 17."}
+{"a": "¿Cuánto es cero más seis?", "b": "Cero más seis es seis."}
+{"a": "¿Cuánto es 19 - 17?", "b": "19 - 17 = 2."}
+{"a": "¿Cuánto es 8 + 10?", "b": "8 + 10 = 18."}
+{"a": "¿Cuánto es 3 + 20?", "b": "3 + 20 = 23."}
+{"a": "¿Cuánto es 9 - 9?", "b": "9 - 9 = 0."}
+{"a": "¿Cuánto es 18 - 8?", "b": "18 - 8 = 10."}
+{"a": "¿Cuánto es 18 - 4?", "b": "18 - 4 = 14."}
+{"a": "¿Cuál es lo contrario de «lejos»?", "b": "Lo contrario de «lejos» es «cerca»."}
+{"a": "¿Cuánto es 18 + 13?", "b": "18 + 13 = 31."}
+{"a": "¿Cuánto es 2 + 8?", "b": "2 + 8 = 10."}
+{"a": "¿Qué día va después del sábado?", "b": "Después del sábado va el domingo."}
+{"a": "¿Cuánto es 16 + 11?", "b": "16 + 11 = 27."}
+{"a": "¿Cuánto es 19 - 18?", "b": "19 - 18 = 1."}
+{"a": "¿Cuánto es 3 - 1?", "b": "3 - 1 = 2."}
+{"a": "¿Cuánto es 19 + 8?", "b": "19 + 8 = 27."}
+{"a": "¿Cuánto es 2 + 9?", "b": "2 + 9 = 11."}
+{"a": "¿Cuánto es diecinueve más cero?", "b": "Diecinueve más cero es diecinueve."}
+{"a": "¿Tegucigalpa es la capital de qué país?", "b": "Tegucigalpa es la capital de Honduras."}
+{"a": "¿Cuánto es 10 + 0?", "b": "10 + 0 = 10."}
+{"a": "¿Cuánto es 20 + 19?", "b": "20 + 19 = 39."}
+{"a": "¿Cuánto es 14 + 19?", "b": "14 + 19 = 33."}
+{"a": "¿Cuánto es 10 + 19?", "b": "10 + 19 = 29."}
+{"a": "¿Cuánto es 12 + 20?", "b": "12 + 20 = 32."}
+{"a": "¿Cuánto es 9 + 3?", "b": "9 + 3 = 12."}
+{"a": "¿Cuál es la capital de India?", "b": "La capital de India es Nueva Delhi."}
+{"a": "¿Cuánto es 7 + 3?", "b": "7 + 3 = 10."}
+{"a": "¿Cuánto es dos más quince?", "b": "Dos más quince es diecisiete."}
+{"a": "¿Cuánto es 7 - 2?", "b": "7 - 2 = 5."}
+{"a": "¿Cuál es la capital de Portugal?", "b": "La capital de Portugal es Lisboa."}
+{"a": "¿Cuánto es 9 + 18?", "b": "9 + 18 = 27."}
+{"a": "Dime la capital de Suecia.", "b": "Estocolmo."}
+{"a": "¿Cuánto es 19 + 0?", "b": "19 + 0 = 19."}
+{"a": "¿Cuánto es 2 + 6?", "b": "2 + 6 = 8."}
+{"a": "¿Cuánto es 2 + 1?", "b": "2 + 1 = 3."}
+{"a": "¿Londres es la capital de qué país?", "b": "Londres es la capital de el Reino Unido."}
+{"a": "¿Cuánto es 4 + 19?", "b": "4 + 19 = 23."}
+{"a": "¿Cuánto es 9 - 8?", "b": "9 - 8 = 1."}
+{"a": "¿Cuánto es 12 - 8?", "b": "12 - 8 = 4."}
+{"a": "¿Cuánto es 9 + 19?", "b": "9 + 19 = 28."}
+{"a": "¿Cuánto es 10 + 3?", "b": "10 + 3 = 13."}
+{"a": "¿Cuánto es 18 - 0?", "b": "18 - 0 = 18."}
+{"a": "¿Cuánto es 16 + 17?", "b": "16 + 17 = 33."}
+{"a": "¿Cuánto es 4 - 3?", "b": "4 - 3 = 1."}
+{"a": "¿Cuál es lo contrario de «fuera»?", "b": "Lo contrario de «fuera» es «dentro»."}
+{"a": "¿Cuánto es 13 - 2?", "b": "13 - 2 = 11."}
+{"a": "¿Cuánto es 0 + 17?", "b": "0 + 17 = 17."}
+{"a": "¿Cuánto es 1 + 17?", "b": "1 + 17 = 18."}
+{"a": "¿Qué mes va después de diciembre?", "b": "Después de diciembre va enero."}
+{"a": "¿Cuánto es 15 - 10?", "b": "15 - 10 = 5."}
+{"a": "Dime la capital de Paraguay.", "b": "Asunción."}
+{"a": "¿Caracas es la capital de qué país?", "b": "Caracas es la capital de Venezuela."}
+{"a": "¿Cuánto es 6 + 20?", "b": "6 + 20 = 26."}
+{"a": "¿Cuánto es cinco más cuatro?", "b": "Cinco más cuatro es nueve."}
+{"a": "¿Cuál es la capital de Irlanda?", "b": "La capital de Irlanda es Dublín."}
+{"a": "¿Cuánto es 6 + 9?", "b": "6 + 9 = 15."}
+{"a": "¿Cuánto es 11 + 19?", "b": "11 + 19 = 30."}
+{"a": "¿Cuánto es 12 + 9?", "b": "12 + 9 = 21."}
+{"a": "Dime la capital de Hungría.", "b": "Budapest."}
+{"a": "¿Cuánto es 4 - 0?", "b": "4 - 0 = 4."}
+{"a": "¿Cuál es lo contrario de «salir»?", "b": "Lo contrario de «salir» es «entrar»."}
+{"a": "¿Cuánto es 3 + 19?", "b": "3 + 19 = 22."}
+{"a": "¿Cuánto es 8 + 7?", "b": "8 + 7 = 15."}
+{"a": "¿Cuál es lo contrario de «último»?", "b": "Lo contrario de «último» es «primero»."}
+{"a": "¿Cuánto es 19 + 5?", "b": "19 + 5 = 24."}
+{"a": "¿Cuánto es 14 + 8?", "b": "14 + 8 = 22."}
+{"a": "¿Cuánto es 20 + 20?", "b": "20 + 20 = 40."}
+{"a": "¿Cuánto es 4 + 10?", "b": "4 + 10 = 14."}
+{"a": "¿Cuánto es cinco más once?", "b": "Cinco más once es dieciséis."}
+{"a": "¿Cuánto es 0 + 1?", "b": "0 + 1 = 1."}
+{"a": "¿Cuánto es 12 + 16?", "b": "12 + 16 = 28."}
+{"a": "¿Cuánto es cinco más dos?", "b": "Cinco más dos es siete."}
+{"a": "¿Cuál es lo contrario de «día»?", "b": "Lo contrario de «día» es «noche»."}
+{"a": "¿Cuánto es uno más dieciocho?", "b": "Uno más dieciocho es diecinueve."}
+{"a": "¿Cuánto es 9 + 20?", "b": "9 + 20 = 29."}
+{"a": "¿Cuánto es tres más seis?", "b": "Tres más seis es nueve."}
+{"a": "¿Cuánto es 16 - 13?", "b": "16 - 13 = 3."}
+{"a": "¿Cuánto es 14 - 10?", "b": "14 - 10 = 4."}
+{"a": "¿Cuánto es 5 + 11?", "b": "5 + 11 = 16."}
+{"a": "Dime la capital de Francia.", "b": "París."}
+{"a": "¿Ottawa es la capital de qué país?", "b": "Ottawa es la capital de Canadá."}
+{"a": "¿Cuánto es 18 + 0?", "b": "18 + 0 = 18."}
+{"a": "¿Cuánto es 16 + 3?", "b": "16 + 3 = 19."}
+{"a": "¿Cuánto es 14 - 6?", "b": "14 - 6 = 8."}
+{"a": "¿Cuánto es 3 + 9?", "b": "3 + 9 = 12."}
+{"a": "¿Cuánto es 17 - 1?", "b": "17 - 1 = 16."}
+{"a": "Dime la capital de Kenia.", "b": "Nairobi."}
+{"a": "¿Ciudad de México es la capital de qué país?", "b": "Ciudad de México es la capital de México."}
+{"a": "¿Cuánto es 6 + 19?", "b": "6 + 19 = 25."}
+{"a": "¿Seúl es la capital de qué país?", "b": "Seúl es la capital de Corea del Sur."}
+{"a": "¿Cuánto es 8 + 15?", "b": "8 + 15 = 23."}
+{"a": "¿Cuánto es 14 + 12?", "b": "14 + 12 = 26."}
+{"a": "¿Cuánto es 8 + 5?", "b": "8 + 5 = 13."}
+{"a": "¿Cuánto es 5 + 4?", "b": "5 + 4 = 9."}
+{"a": "Dime la capital de Costa Rica.", "b": "San José."}
+{"a": "¿Cuánto es 14 + 17?", "b": "14 + 17 = 31."}
+{"a": "¿Cuál es la capital de Uruguay?", "b": "La capital de Uruguay es Montevideo."}
+{"a": "¿Cuánto es 20 - 2?", "b": "20 - 2 = 18."}
+{"a": "¿Cuánto es 8 + 11?", "b": "8 + 11 = 19."}
+{"a": "¿Cuánto es 15 + 6?", "b": "15 + 6 = 21."}
+{"a": "¿Cuánto es 20 + 9?", "b": "20 + 9 = 29."}
+{"a": "¿Cuánto es doce más tres?", "b": "Doce más tres es quince."}
+{"a": "¿Cuánto es 1 + 15?", "b": "1 + 15 = 16."}
+{"a": "¿Cuánto es diez más siete?", "b": "Diez más siete es diecisiete."}
+{"a": "¿Cuánto es 4 + 14?", "b": "4 + 14 = 18."}
+{"a": "¿Cuál es la capital de Argentina?", "b": "La capital de Argentina es Buenos Aires."}
+{"a": "¿Cuánto es 19 - 19?", "b": "19 - 19 = 0."}
+{"a": "¿Cuánto es 6 + 0?", "b": "6 + 0 = 6."}
+{"a": "¿Cuánto es 10 + 4?", "b": "10 + 4 = 14."}
+{"a": "¿Cuánto es 0 + 7?", "b": "0 + 7 = 7."}
+{"a": "¿Cuánto es ocho más seis?", "b": "Ocho más seis es catorce."}
+{"a": "¿Cuánto es 18 - 2?", "b": "18 - 2 = 16."}
+{"a": "¿Cuánto es 17 + 18?", "b": "17 + 18 = 35."}
+{"a": "¿Cuánto es 4 - 4?", "b": "4 - 4 = 0."}
+{"a": "¿Cuánto es 12 + 11?", "b": "12 + 11 = 23."}
+{"a": "¿Cuánto es 14 - 8?", "b": "14 - 8 = 6."}
+{"a": "¿Cuánto es 6 + 2?", "b": "6 + 2 = 8."}
+{"a": "¿Cuánto es 2 - 0?", "b": "2 - 0 = 2."}
+{"a": "¿Cuánto es 9 + 4?", "b": "9 + 4 = 13."}
+{"a": "¿Cuánto es 0 + 0?", "b": "0 + 0 = 0."}
+{"a": "¿Cuánto es 10 - 2?", "b": "10 - 2 = 8."}
+{"a": "¿Cuánto es 20 + 17?", "b": "20 + 17 = 37."}
+{"a": "¿Cuánto es 9 + 13?", "b": "9 + 13 = 22."}
+{"a": "¿Cuál es lo contrario de «abrir»?", "b": "Lo contrario de «abrir» es «cerrar»."}
+{"a": "¿Cuánto es 20 + 7?", "b": "20 + 7 = 27."}
+{"a": "¿Cuánto es 11 - 3?", "b": "11 - 3 = 8."}
+{"a": "¿Cuál es la capital de México?", "b": "La capital de México es Ciudad de México."}
+{"a": "¿Qué mes va después de septiembre?", "b": "Después de septiembre va octubre."}
+{"a": "¿Cuánto es 14 + 7?", "b": "14 + 7 = 21."}
+{"a": "¿Cuánto es 13 - 3?", "b": "13 - 3 = 10."}
+{"a": "¿Cuánto es 15 + 0?", "b": "15 + 0 = 15."}
+{"a": "¿Cuánto es 16 + 18?", "b": "16 + 18 = 34."}
+{"a": "Dime la capital de el Reino Unido.", "b": "Londres."}
+{"a": "¿Cuánto es 1 + 19?", "b": "1 + 19 = 20."}
+{"a": "¿Budapest es la capital de qué país?", "b": "Budapest es la capital de Hungría."}
+{"a": "¿Cuánto es tres más catorce?", "b": "Tres más catorce es diecisiete."}
+{"a": "Dime la capital de Finlandia.", "b": "Helsinki."}
+{"a": "¿Cuál es la capital de Japón?", "b": "La capital de Japón es Tokio."}
+{"a": "¿Roma es la capital de qué país?", "b": "Roma es la capital de Italia."}
+{"a": "¿Cuánto es 19 + 15?", "b": "19 + 15 = 34."}
+{"a": "¿Cuánto es 20 - 5?", "b": "20 - 5 = 15."}
+{"a": "¿Cuánto es 1 + 18?", "b": "1 + 18 = 19."}
+{"a": "¿Cuánto es 2 + 18?", "b": "2 + 18 = 20."}
+{"a": "¿Cuánto es 11 + 8?", "b": "11 + 8 = 19."}
+{"a": "¿Cuánto es 6 + 18?", "b": "6 + 18 = 24."}
+{"a": "¿Asunción es la capital de qué país?", "b": "Asunción es la capital de Paraguay."}
+{"a": "¿Cuánto es 20 - 7?", "b": "20 - 7 = 13."}
+{"a": "¿Cuánto es 19 - 13?", "b": "19 - 13 = 6."}
+{"a": "¿Cuánto es veinte más cero?", "b": "Veinte más cero es veinte."}
+{"a": "¿Cuánto es 11 + 5?", "b": "11 + 5 = 16."}
+{"a": "¿Cuánto es 7 + 15?", "b": "7 + 15 = 22."}
+{"a": "¿Cuánto es diecisiete más tres?", "b": "Diecisiete más tres es veinte."}
+{"a": "¿Cuánto es 15 + 10?", "b": "15 + 10 = 25."}
+{"a": "¿Cuánto es cero más dieciséis?", "b": "Cero más dieciséis es dieciséis."}
+{"a": "¿Cuánto es 8 + 13?", "b": "8 + 13 = 21."}
+{"a": "¿Cuánto es 13 + 17?", "b": "13 + 17 = 30."}
+{"a": "¿Cuánto es seis más cinco?", "b": "Seis más cinco es once."}
+{"a": "¿Cuánto es 11 - 11?", "b": "11 - 11 = 0."}
+{"a": "¿Cuánto es 15 + 19?", "b": "15 + 19 = 34."}
+{"a": "¿Cuánto es cinco más tres?", "b": "Cinco más tres es ocho."}
+{"a": "¿Cuánto es 1 + 6?", "b": "1 + 6 = 7."}
+{"a": "¿Cuánto es 12 + 0?", "b": "12 + 0 = 12."}
+{"a": "¿Cuánto es 18 - 14?", "b": "18 - 14 = 4."}
+{"a": "¿Cuánto es 7 + 13?", "b": "7 + 13 = 20."}
+{"a": "¿Cuál es la capital de China?", "b": "La capital de China es Pekín."}
+{"a": "¿Cuánto es 18 - 3?", "b": "18 - 3 = 15."}
+{"a": "¿Cuánto es uno más dieciséis?", "b": "Uno más dieciséis es diecisiete."}
+{"a": "¿Cuánto es 16 - 1?", "b": "16 - 1 = 15."}
+{"a": "Dime la capital de Cuba.", "b": "La Habana."}
+{"a": "¿Cuánto es uno más diez?", "b": "Uno más diez es once."}
+{"a": "¿Cuánto es 17 + 12?", "b": "17 + 12 = 29."}
+{"a": "¿Cuánto es 12 + 19?", "b": "12 + 19 = 31."}
+{"a": "¿Helsinki es la capital de qué país?", "b": "Helsinki es la capital de Finlandia."}
+{"a": "¿Cuánto es trece más uno?", "b": "Trece más uno es catorce."}
+{"a": "¿Cuánto es 11 + 15?", "b": "11 + 15 = 26."}
+{"a": "¿Cuánto es 16 + 15?", "b": "16 + 15 = 31."}
+{"a": "Dime la capital de Honduras.", "b": "Tegucigalpa."}
+{"a": "¿Cuánto es 17 - 5?", "b": "17 - 5 = 12."}
+{"a": "¿Cuánto es 16 - 5?", "b": "16 - 5 = 11."}
+{"a": "¿Cuánto es 18 + 6?", "b": "18 + 6 = 24."}
+{"a": "¿Cuánto es 4 + 1?", "b": "4 + 1 = 5."}
+{"a": "¿Cuánto es 2 + 17?", "b": "2 + 17 = 19."}
+{"a": "¿Cuánto es 8 + 2?", "b": "8 + 2 = 10."}
+{"a": "¿Cuánto es 4 - 2?", "b": "4 - 2 = 2."}
+{"a": "¿Cuánto es cero más veinte?", "b": "Cero más veinte es veinte."}
+{"a": "Dime la capital de Bélgica.", "b": "Bruselas."}
+{"a": "¿Cuánto es dos más ocho?", "b": "Dos más ocho es diez."}
+{"a": "¿Cuánto es siete más tres?", "b": "Siete más tres es diez."}
+{"a": "¿Cuánto es 20 + 2?", "b": "20 + 2 = 22."}
+{"a": "¿Cuánto es 12 - 12?", "b": "12 - 12 = 0."}
+{"a": "¿Cuál es la capital de Australia?", "b": "La capital de Australia es Canberra."}
+{"a": "¿Cuánto es siete más nueve?", "b": "Siete más nueve es dieciséis."}
+{"a": "¿Cuánto es 14 - 12?", "b": "14 - 12 = 2."}
+{"a": "¿Cuánto es 20 + 0?", "b": "20 + 0 = 20."}
+{"a": "¿Cuánto es 20 - 12?", "b": "20 - 12 = 8."}
+{"a": "¿Cuánto es 12 + 5?", "b": "12 + 5 = 17."}
+{"a": "¿Cuánto es 15 + 15?", "b": "15 + 15 = 30."}
+{"a": "¿Cuánto es 1 + 13?", "b": "1 + 13 = 14."}
+{"a": "¿Santiago es la capital de qué país?", "b": "Santiago es la capital de Chile."}
+{"a": "¿Cuánto es 8 + 17?", "b": "8 + 17 = 25."}
+{"a": "¿Cuánto es cinco más ocho?", "b": "Cinco más ocho es trece."}
+{"a": "¿Cuánto es 17 - 7?", "b": "17 - 7 = 10."}
+{"a": "¿Cuánto es 6 + 5?", "b": "6 + 5 = 11."}
+{"a": "¿Cuánto es siete más seis?", "b": "Siete más seis es trece."}
+{"a": "¿Cuánto es 0 + 11?", "b": "0 + 11 = 11."}
+{"a": "¿Cuánto es 20 + 6?", "b": "20 + 6 = 26."}
+{"a": "¿Cuánto es 16 + 8?", "b": "16 + 8 = 24."}
+{"a": "¿Cuánto es 9 + 12?", "b": "9 + 12 = 21."}
+{"a": "¿Cuánto es 1 + 1?", "b": "1 + 1 = 2."}
+{"a": "¿Cuánto es 7 - 4?", "b": "7 - 4 = 3."}
+{"a": "¿Cuánto es 20 - 15?", "b": "20 - 15 = 5."}
+{"a": "¿Cuál es la capital de Chile?", "b": "La capital de Chile es Santiago."}
+{"a": "¿Cuánto es 19 - 15?", "b": "19 - 15 = 4."}
+{"a": "¿Cuánto es 13 + 10?", "b": "13 + 10 = 23."}
+{"a": "¿Cuánto es 2 + 5?", "b": "2 + 5 = 7."}
+{"a": "¿Cuánto es 17 + 11?", "b": "17 + 11 = 28."}
+{"a": "¿Cuánto es 5 + 7?", "b": "5 + 7 = 12."}
+{"a": "¿Cuánto es ocho más doce?", "b": "Ocho más doce es veinte."}
+{"a": "¿Cuánto es 2 + 2?", "b": "2 + 2 = 4."}
+{"a": "¿Cuánto es 15 + 4?", "b": "15 + 4 = 19."}
+{"a": "¿Cuánto es 8 + 1?", "b": "8 + 1 = 9."}
+{"a": "¿Cuánto es 10 + 8?", "b": "10 + 8 = 18."}
+{"a": "¿Cuánto es 3 + 13?", "b": "3 + 13 = 16."}
+{"a": "¿Cuánto es 18 - 13?", "b": "18 - 13 = 5."}
+{"a": "¿Cuánto es 18 + 12?", "b": "18 + 12 = 30."}
+{"a": "Dime la capital de China.", "b": "Pekín."}
+{"a": "¿Cuánto es 19 + 7?", "b": "19 + 7 = 26."}
+{"a": "¿Cuánto es 7 - 5?", "b": "7 - 5 = 2."}
+{"a": "¿Cuál es lo contrario de «oscuro»?", "b": "Lo contrario de «oscuro» es «claro»."}
+{"a": "¿Cuál es lo contrario de «feliz»?", "b": "Lo contrario de «feliz» es «triste»."}
+{"a": "¿Cuánto es 17 + 3?", "b": "17 + 3 = 20."}
+{"a": "¿Santo Domingo es la capital de qué país?", "b": "Santo Domingo es la capital de la República Dominicana."}
+{"a": "¿Cuánto es cero más catorce?", "b": "Cero más catorce es catorce."}
+{"a": "¿Cuánto es quince más dos?", "b": "Quince más dos es diecisiete."}
+{"a": "¿Cuánto es 5 + 0?", "b": "5 + 0 = 5."}
+{"a": "¿Cuánto es once más siete?", "b": "Once más siete es dieciocho."}
+{"a": "¿Cuánto es 13 - 10?", "b": "13 - 10 = 3."}
+{"a": "¿Cuánto es 15 + 20?", "b": "15 + 20 = 35."}
+{"a": "¿Cuánto es 10 + 17?", "b": "10 + 17 = 27."}
+{"a": "¿Cuánto es 20 - 20?", "b": "20 - 20 = 0."}
+{"a": "¿Cuánto es 12 + 18?", "b": "12 + 18 = 30."}
+{"a": "¿Cuánto es 3 + 6?", "b": "3 + 6 = 9."}
+{"a": "¿Cuánto es 10 - 1?", "b": "10 - 1 = 9."}
+{"a": "¿Cuánto es 9 - 4?", "b": "9 - 4 = 5."}
+{"a": "¿Qué mes va después de agosto?", "b": "Después de agosto va septiembre."}
+{"a": "¿Cuál es lo contrario de «ganar»?", "b": "Lo contrario de «ganar» es «perder»."}
+{"a": "¿Cuánto es 20 - 4?", "b": "20 - 4 = 16."}
+{"a": "¿Cuánto es 9 - 6?", "b": "9 - 6 = 3."}
+{"a": "¿Cuánto es diecinueve más uno?", "b": "Diecinueve más uno es veinte."}
+{"a": "¿Cuánto es 14 + 0?", "b": "14 + 0 = 14."}
+{"a": "¿Cuál es la capital de Grecia?", "b": "La capital de Grecia es Atenas."}
+{"a": "¿Cuánto es 8 + 16?", "b": "8 + 16 = 24."}
+{"a": "¿Cuánto es 15 - 9?", "b": "15 - 9 = 6."}
+{"a": "¿Cuánto es 9 + 14?", "b": "9 + 14 = 23."}
+{"a": "¿Cuánto es 14 + 14?", "b": "14 + 14 = 28."}
+{"a": "¿Cuánto es 7 + 17?", "b": "7 + 17 = 24."}
+{"a": "¿Cuánto es 19 - 4?", "b": "19 - 4 = 15."}
+{"a": "¿Cuánto es 18 + 5?", "b": "18 + 5 = 23."}
+{"a": "¿París es la capital de qué país?", "b": "París es la capital de Francia."}
+{"a": "¿Cuánto es nueve más ocho?", "b": "Nueve más ocho es diecisiete."}
+{"a": "¿Cuánto es uno más tres?", "b": "Uno más tres es cuatro."}
+{"a": "¿Cuánto es cinco más uno?", "b": "Cinco más uno es seis."}
+{"a": "¿Cuánto es cuatro más nueve?", "b": "Cuatro más nueve es trece."}
+{"a": "¿Cuánto es 19 + 10?", "b": "19 + 10 = 29."}
+{"a": "¿Cuánto es dos más doce?", "b": "Dos más doce es catorce."}
+{"a": "¿Madrid es la capital de qué país?", "b": "Madrid es la capital de España."}
+{"a": "¿Cuánto es 20 - 11?", "b": "20 - 11 = 9."}
+{"a": "¿Cuánto es 16 + 0?", "b": "16 + 0 = 16."}
+{"a": "¿Cuánto es 18 - 15?", "b": "18 - 15 = 3."}
+{"a": "¿Cuánto es 17 - 2?", "b": "17 - 2 = 15."}
+{"a": "¿Cuánto es siete más cero?", "b": "Siete más cero es siete."}
+{"a": "¿Cuánto es 11 + 11?", "b": "11 + 11 = 22."}
+{"a": "¿Cuánto es 18 + 14?", "b": "18 + 14 = 32."}
+{"a": "¿Cuánto es 14 + 3?", "b": "14 + 3 = 17."}
+{"a": "¿Cuánto es 15 + 8?", "b": "15 + 8 = 23."}
+{"a": "¿Cuánto es 5 - 1?", "b": "5 - 1 = 4."}
+{"a": "¿Qué día va después del jueves?", "b": "Después del jueves va el viernes."}
+{"a": "¿Cuánto es 13 + 2?", "b": "13 + 2 = 15."}
+{"a": "¿Cuánto es 8 + 0?", "b": "8 + 0 = 8."}
+{"a": "¿Cuánto es 19 + 20?", "b": "19 + 20 = 39."}
+{"a": "¿Cuál es lo contrario de «primero»?", "b": "Lo contrario de «primero» es «último»."}
+{"a": "¿Cuánto es 6 + 8?", "b": "6 + 8 = 14."}
+{"a": "¿Cuánto es 20 - 19?", "b": "20 - 19 = 1."}
+{"a": "¿Cuánto es nueve más uno?", "b": "Nueve más uno es diez."}
+{"a": "¿Cuál es la capital de Canadá?", "b": "La capital de Canadá es Ottawa."}
+{"a": "¿Cuánto es 8 + 4?", "b": "8 + 4 = 12."}
+{"a": "¿Bogotá es la capital de qué país?", "b": "Bogotá es la capital de Colombia."}
+{"a": "¿Cuánto es 16 + 7?", "b": "16 + 7 = 23."}
+{"a": "¿Cuánto es 6 - 6?", "b": "6 - 6 = 0."}
+{"a": "¿Cuál es lo contrario de «grande»?", "b": "Lo contrario de «grande» es «pequeño»."}
+{"a": "¿Cuánto es 10 + 11?", "b": "10 + 11 = 21."}
+{"a": "¿Cuánto es 18 - 17?", "b": "18 - 17 = 1."}
+{"a": "¿Cuánto es diez más cero?", "b": "Diez más cero es diez."}
+{"a": "¿Cuánto es 19 + 11?", "b": "19 + 11 = 30."}
+{"a": "¿Nairobi es la capital de qué país?", "b": "Nairobi es la capital de Kenia."}
+{"a": "¿Cuánto es 10 + 15?", "b": "10 + 15 = 25."}
+{"a": "¿Cuánto es 9 + 2?", "b": "9 + 2 = 11."}
+{"a": "¿Cuánto es 20 + 11?", "b": "20 + 11 = 31."}
+{"a": "¿Cuánto es 12 + 15?", "b": "12 + 15 = 27."}
+{"a": "¿Cuánto es seis más cuatro?", "b": "Seis más cuatro es diez."}
+{"a": "¿Cuánto es 5 + 6?", "b": "5 + 6 = 11."}
+{"a": "¿Cuánto es tres más diez?", "b": "Tres más diez es trece."}
+{"a": "¿Cuánto es cero más nueve?", "b": "Cero más nueve es nueve."}
+{"a": "¿Cuánto es 9 + 16?", "b": "9 + 16 = 25."}
+{"a": "¿Cuál es lo contrario de «bajar»?", "b": "Lo contrario de «bajar» es «subir»."}
+{"a": "¿Cuánto es 9 - 1?", "b": "9 - 1 = 8."}
+{"a": "¿Cuánto es 0 + 13?", "b": "0 + 13 = 13."}
+{"a": "¿Cuánto es 12 - 3?", "b": "12 - 3 = 9."}
+{"a": "¿Cuánto es 14 + 13?", "b": "14 + 13 = 27."}
+{"a": "¿Cuánto es 17 - 15?", "b": "17 - 15 = 2."}
+{"a": "¿Cuál es la capital de Cuba?", "b": "La capital de Cuba es La Habana."}
+{"a": "¿Cuánto es 8 - 7?", "b": "8 - 7 = 1."}
+{"a": "¿Cuánto es 6 + 14?", "b": "6 + 14 = 20."}
+{"a": "¿Cuánto es 3 + 16?", "b": "3 + 16 = 19."}
+{"a": "¿Cuánto es 7 + 6?", "b": "7 + 6 = 13."}
+{"a": "¿Cuánto es 0 + 9?", "b": "0 + 9 = 9."}
+{"a": "¿Cuánto es 17 + 19?", "b": "17 + 19 = 36."}
+{"a": "¿Cuánto es 4 + 0?", "b": "4 + 0 = 4."}
+{"a": "¿Cuánto es 6 + 16?", "b": "6 + 16 = 22."}
+{"a": "¿Atenas es la capital de qué país?", "b": "Atenas es la capital de Grecia."}
+{"a": "¿Cuánto es 1 + 3?", "b": "1 + 3 = 4."}
+{"a": "¿Cuánto es 7 + 20?", "b": "7 + 20 = 27."}
+{"a": "¿Cuánto es 8 - 5?", "b": "8 - 5 = 3."}
+{"a": "¿Cuánto es 11 - 8?", "b": "11 - 8 = 3."}
+{"a": "¿Cuánto es 16 - 11?", "b": "16 - 11 = 5."}
+{"a": "Dime la capital de Turquía.", "b": "Ankara."}
+{"a": "¿Cuánto es 0 + 3?", "b": "0 + 3 = 3."}
+{"a": "¿Cuál es lo contrario de «subir»?", "b": "Lo contrario de «subir» es «bajar»."}
+{"a": "¿Cuánto es 6 + 12?", "b": "6 + 12 = 18."}
+{"a": "¿Cuánto es 9 - 7?", "b": "9 - 7 = 2."}
+{"a": "¿Cuánto es 20 - 16?", "b": "20 - 16 = 4."}
+{"a": "¿Cuánto es 10 - 6?", "b": "10 - 6 = 4."}
+{"a": "Dime la capital de Rusia.", "b": "Moscú."}
+{"a": "¿Cuánto es 13 + 1?", "b": "13 + 1 = 14."}
+{"a": "¿Cuánto es 6 - 5?", "b": "6 - 5 = 1."}
+{"a": "¿Cuánto es 4 + 3?", "b": "4 + 3 = 7."}
+{"a": "¿Cuánto es 4 + 8?", "b": "4 + 8 = 12."}
+{"a": "¿Qué mes va después de junio?", "b": "Después de junio va julio."}
+{"a": "¿Cuánto es 10 - 10?", "b": "10 - 10 = 0."}
+{"a": "¿Cuál es la capital de Austria?", "b": "La capital de Austria es Viena."}
+{"a": "¿Cuál es lo contrario de «perder»?", "b": "Lo contrario de «perder» es «ganar»."}
+{"a": "¿Cuánto es 1 + 14?", "b": "1 + 14 = 15."}
+{"a": "¿Cuánto es 1 + 16?", "b": "1 + 16 = 17."}
+{"a": "¿Cuánto es 16 - 0?", "b": "16 - 0 = 16."}
+{"a": "¿Cuánto es 8 + 6?", "b": "8 + 6 = 14."}
+{"a": "¿Cuánto es 11 + 18?", "b": "11 + 18 = 29."}
+{"a": "¿Cuánto es 11 + 2?", "b": "11 + 2 = 13."}
+{"a": "Dime la capital de Italia.", "b": "Roma."}
+{"a": "¿Cuánto es 2 - 2?", "b": "2 - 2 = 0."}
+{"a": "¿Cuánto es 18 + 3?", "b": "18 + 3 = 21."}
+{"a": "¿Cuánto es 17 - 17?", "b": "17 - 17 = 0."}
+{"a": "¿Cuánto es cero más ocho?", "b": "Cero más ocho es ocho."}
+{"a": "¿Cuánto es 1 + 4?", "b": "1 + 4 = 5."}
+{"a": "¿Cuánto es catorce más cuatro?", "b": "Catorce más cuatro es dieciocho."}
+{"a": "¿Cuánto es 5 + 1?", "b": "5 + 1 = 6."}
+{"a": "¿Cuánto es 17 - 9?", "b": "17 - 9 = 8."}
+{"a": "¿Dublín es la capital de qué país?", "b": "Dublín es la capital de Irlanda."}
+{"a": "¿Cuánto es 16 + 20?", "b": "16 + 20 = 36."}
+{"a": "¿Cuánto es 13 - 8?", "b": "13 - 8 = 5."}
+{"a": "¿Cuánto es 5 + 19?", "b": "5 + 19 = 24."}
+{"a": "¿Cuál es lo contrario de «rápido»?", "b": "Lo contrario de «rápido» es «lento»."}
+{"a": "¿Cuánto es 1 + 2?", "b": "1 + 2 = 3."}
