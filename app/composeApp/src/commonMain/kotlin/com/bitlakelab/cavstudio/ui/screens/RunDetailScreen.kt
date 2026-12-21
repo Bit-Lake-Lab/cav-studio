@@ -179,7 +179,7 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     BigMetric(stringResource(Res.string.metric_holdout_loss), run.lastEval?.holdoutLoss?.let { Fmt.fixed(it, 4) } ?: "—")
-                    BigMetric(stringResource(Res.string.metric_best), run.best?.let { "${Fmt.fixed(it.holdoutLoss, 4)} · ${Fmt.round(it.round)}" } ?: "—")
+                    BigMetric(stringResource(Res.string.metric_best), run.best?.let { Fmt.bestEval(it) } ?: "—")
                     run.lastEval?.neighborAccuracy?.let { BigMetric(stringResource(Res.string.metric_neighbor_acc), Fmt.pct(it, 1)) }
                     run.lastEval?.accuracy?.let { BigMetric(stringResource(Res.string.metric_accuracy), Fmt.pct(it, 1)) }
                     run.params?.let { BigMetric(stringResource(Res.string.metric_params), Fmt.compact(it.toDouble())) }
@@ -247,10 +247,12 @@ private fun BigMetric(label: String, value: String) {
 @Composable
 private fun RunCharts(run: Run, rounds: List<RoundRecord>, series: RunSeries?, colors: Map<NodeId, Color>, nodeName: (NodeId) -> String) {
     val waiting = stringResource(Res.string.chart_waiting)
+    // a node out of the run for a while leaves a gap instead of a straight line across it
+    val gap = run.recipe.innerSteps * 1.5
     fun perNode(name: String, transform: (Double) -> Double = { it }): List<ChartSeries> =
         series?.byNode(name).orEmpty().filterKeys { it != null }.entries
             .sortedBy { colors.keys.indexOf(it.key) }
-            .map { (node, samples) -> ChartSeries(nodeName(node!!), colors[node] ?: Brand.Accent, samples.map { ChartPoint(it.step.toDouble(), transform(it.value)) }) }
+            .map { (node, samples) -> ChartSeries(nodeName(node!!), colors[node] ?: Brand.Accent, samples.map { ChartPoint(it.step.toDouble(), transform(it.value)) }, gapAbove = gap) }
 
     ChartCard(stringResource(Res.string.chart_train_loss), Modifier.fillMaxWidth(), stringResource(Res.string.chart_train_loss_note), height = 250.dp) {
         LineChart(perNode(MetricNames.TRAIN_LOSS), Modifier.fillMaxSize(), waiting, xFormat = { Fmt.compact(it) }, yFormat = { Fmt.num(it) }, xTitle = stringResource(Res.string.chart_step), tag = "chart-train-loss")
@@ -387,7 +389,7 @@ private fun MembersPanel(studio: Studio, run: Run, nodes: List<Node>, rounds: Li
                         else -> stringResource(Res.string.member_since, m.joinedRound.toString())
                     }
                     val last = outcome?.let { o ->
-                        if (o.outcome == MemberOutcome.Done) Fmt.num(o.examplesPerSec) + " ex/s · " + Fmt.duration(o.durationMs) else o.outcome.label()
+                        if (o.outcome == MemberOutcome.Done) Fmt.compact(o.examplesPerSec) + " ex/s · " + Fmt.duration(o.durationMs) else o.outcome.label()
                     }
                     Text(
                         status + (last?.let { " · $it" } ?: ""),
@@ -479,7 +481,7 @@ private fun RoundsTable(rounds: List<RoundRecord>, run: Run, nodeName: (NodeId) 
         val score = if (run.architecture.task == Task.Classifier) stringResource(Res.string.metric_accuracy) else stringResource(Res.string.metric_neighbor_acc)
         TableHeader(
             stringResource(Res.string.chart_round) to 0.6f, stringResource(Res.string.rounds_duration) to 0.9f, stringResource(Res.string.rounds_members) to 1.6f,
-            stringResource(Res.string.rounds_train) to 0.9f, stringResource(Res.string.chart_holdout) to 0.9f, score to 0.8f, "‖Δ‖" to 0.7f, "lr" to 0.7f,
+            stringResource(Res.string.rounds_train) to 0.9f, stringResource(Res.string.chart_holdout) to 0.9f, score to 0.8f, stringResource(Res.string.rounds_outer) to 0.7f, "lr" to 0.7f,
         )
         rounds.sortedByDescending { it.round }.take(50).forEach { r ->
             val slow = Insights.stragglers(r).toSet()

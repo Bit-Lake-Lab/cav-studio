@@ -383,6 +383,8 @@ class FlowsUiTest {
         setContent { TestStudio(studio, ui) }
         waitFor("projection-chart")
         waitUntil { api.bodies.any { it is InferRequest && it.op is InferOp.Project } }
+        // ungrouped frequent words come back in the first projection: it projects the grouped ones alone
+        waitUntil { api.bodies.any { it is InferRequest && (it.op as? InferOp.Project)?.words == Samples.categories.keys.toList() } }
         onNodeWithTag("neighbors-query").performTextInput("cat")
         onNodeWithTag("neighbors-go").performClick()
         waitUntil { hasTextNode("horse") }

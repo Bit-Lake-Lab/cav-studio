@@ -101,4 +101,11 @@ object Fmt {
 
     /** A round or checkpoint: rounds start at 1, checkpoint r holds the weights after round r and checkpoint 0 the initial ones. */
     fun round(round: Int): String = "r$round"
+
+    /**
+     * The control's best round with the score it was picked by: neighbor accuracy or accuracy
+     * when the model has one (higher is better), else the held-out loss (lower is better).
+     */
+    fun bestEval(e: com.bitlakelab.cavstudio.model.EvalReport): String =
+        round(e.round) + " · " + ((e.neighborAccuracy ?: e.accuracy)?.let { pct(it, 1) } ?: fixed(e.holdoutLoss, 4))
 }

@@ -370,7 +370,7 @@ fun EnrollDialog(studio: Studio, onDismiss: () -> Unit) {
             Field(labels, { labels = it }, stringResource(Res.string.field_labels_hint), Modifier.fillMaxWidth().testTag("enroll-labels"), placeholder = "lab, gpu")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Select(stringResource(Res.string.enroll_ttl), ttlOptions, ttl, { ttl = it }, { ttlLabel(it) }, Modifier.weight(1f))
-                NumberField(maxUses, { maxUses = it }, stringResource(Res.string.enroll_max_uses), parseInt(1, 1000), Modifier.weight(1f))
+                NumberField(maxUses, { maxUses = it }, stringResource(Res.string.enroll_max_uses), parseInt(1, 1000), Modifier.weight(1f).testTag("enroll-uses"))
             }
             InfoNote(stringResource(Res.string.enroll_note))
         } else {

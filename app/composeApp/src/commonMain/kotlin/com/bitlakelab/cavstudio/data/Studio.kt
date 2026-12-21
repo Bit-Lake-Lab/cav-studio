@@ -94,7 +94,9 @@ class Studio(
                 val node = event.node
                 when {
                     before == null -> log(Activity.NodeJoined(clock(), node.id, node.name))
-                    before.state != node.state -> log(Activity.NodeStateChanged(clock(), node.id, node.name, node.state))
+                    // online ⇄ busy flips every round: the feed keeps only the changes people act on
+                    before.state != node.state && !(before.state.idleOrBusy && node.state.idleOrBusy) ->
+                        log(Activity.NodeStateChanged(clock(), node.id, node.name, node.state))
                 }
             }
             is Event.NodeRemoved -> {
@@ -150,3 +152,6 @@ class Studio(
         const val ACTIVITY_MAX = 200
     }
 }
+
+private val com.bitlakelab.cavstudio.model.NodeState.idleOrBusy: Boolean
+    get() = this == com.bitlakelab.cavstudio.model.NodeState.Online || this == com.bitlakelab.cavstudio.model.NodeState.Busy

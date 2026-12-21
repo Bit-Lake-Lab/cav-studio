@@ -69,7 +69,9 @@ class ControlLauncher(
         File(cmd.first()).let { if (it.isFile && !it.canExecute()) it.setExecutable(true) }
         val args = cmd + listOf("--data-dir", dir.path, "--listen", "0.0.0.0:${settings.port}")
         log("$ ${args.joinToString(" ")}")
-        val proc = ProcessBuilder(args).directory(dir).redirectErrorStream(true).start()
+        val proc = ProcessBuilder(args).directory(dir).redirectErrorStream(true)
+            .apply { environment()["NO_COLOR"] = "1" }
+            .start()
         process = proc
         val tail = ArrayDeque<String>()
         val logFile = File(dir, "control.log")
@@ -77,7 +79,7 @@ class ControlLauncher(
             runCatching {
                 logFile.appendText("\n--- start ${java.time.Instant.now()} ---\n")
                 proc.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
+                    lines.map { it.replace(ANSI, "") }.forEach { line ->
                         logFile.appendText(line + "\n")
                         synchronized(tail) { tail.addLast(line); if (tail.size > 40) tail.removeFirst() }
                         log(line)
@@ -136,6 +138,8 @@ class ControlLauncher(
     val running: Boolean get() = process?.isAlive == true
 
     companion object {
+        /** Terminal color codes, in case the control writes them anyway. */
+        private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
         val exeName: String get() = if (AppDirs.isWindows) "cav-studio-control.exe" else "cav-studio-control"
 
         /** The control binary: env, then the app's resources, then `rust/target/release` above [cwd]. */

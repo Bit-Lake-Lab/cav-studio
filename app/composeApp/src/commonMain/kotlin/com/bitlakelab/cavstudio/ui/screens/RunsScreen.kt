@@ -152,7 +152,7 @@ fun RunsScreen(studio: Studio, ui: UiState) {
                             Mono(Fmt.shortId(run.datasetVersion) + (run.params?.let { " · " + Fmt.compact(it.toDouble()) } ?: ""), color = Brand.TextFaint, size = 11f)
                         }
                         Text(run.members.count { it.leftRound == null && it.pending != com.bitlakelab.cavstudio.model.Pending.Join }.toString(), Modifier.width(80.dp), style = MaterialTheme.typography.bodyMedium, color = Brand.Text)
-                        Mono(run.best?.holdoutLoss?.let { Fmt.fixed(it, 4) } ?: "—", Modifier.width(120.dp), color = Brand.Text, size = 12.5f)
+                        Mono(run.best?.let { Fmt.bestEval(it) } ?: "—", Modifier.width(120.dp), color = Brand.Text, size = 12.5f)
                     }
                 }
             }

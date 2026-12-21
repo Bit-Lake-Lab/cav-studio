@@ -83,6 +83,13 @@ class StudioStateTest {
         val size = studio.activity.value.size
         studio.apply(Event.RunUpdated(run.copy(round = 13)))
         assertEquals(size, studio.activity.value.size)
+        // nor a node going from idle to a round and back
+        val mbp = Samples.nodes.first { it.id == "n_mbp" }
+        studio.apply(Event.NodeUpdated(mbp.copy(state = NodeState.Online)))
+        studio.apply(Event.NodeUpdated(mbp.copy(state = NodeState.Busy)))
+        assertEquals(size, studio.activity.value.size)
+        studio.apply(Event.NodeUpdated(mbp.copy(state = NodeState.Offline)))
+        assertEquals(size + 1, studio.activity.value.size)
     }
 
     @Test

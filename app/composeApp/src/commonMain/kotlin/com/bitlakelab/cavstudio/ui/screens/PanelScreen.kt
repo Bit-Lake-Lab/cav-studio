@@ -191,7 +191,7 @@ private fun RecentRunRow(run: Run, onClick: () -> Unit) {
         Text(run.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Brand.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(run.state.label(), style = MaterialTheme.typography.labelMedium, color = run.state.color)
         Spacer(Modifier.width(14.dp))
-        Mono(run.best?.holdoutLoss?.let { Fmt.fixed(it, 4) } ?: "—", color = Brand.TextDim, size = 12f)
+        Mono(run.best?.let { Fmt.bestEval(it) } ?: "—", color = Brand.TextDim, size = 12f)
         Spacer(Modifier.width(8.dp))
         SecondaryButton(stringResource(Res.string.action_open), onClick)
     }

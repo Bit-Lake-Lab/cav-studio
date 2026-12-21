@@ -294,13 +294,14 @@ class FakeStudioApi(
             is InferOp.Similarity -> InferResponse.Similarity(round, if (Samples.categories[op.a] == Samples.categories[op.b]) 0.82 else 0.12)
             is InferOp.Project -> {
                 val cats = Samples.categories.values.distinct()
-                InferResponse.Project(
-                    round,
-                    Samples.categories.entries.mapIndexed { i, (w, c) ->
-                        val k = cats.indexOf(c)
-                        Point2(w, 3 * cos(k * 1.57) + 0.6 * sin(i * 2.3), 3 * sin(k * 1.57) + 0.6 * cos(i * 1.7), c)
-                    }.take(op.limit),
-                )
+                // the most frequent words include a few without a group, as with real data
+                val grouped = Samples.categories.entries.mapIndexed { i, (w, c) ->
+                    val k = cats.indexOf(c)
+                    Point2(w, 3 * cos(k * 1.57) + 0.6 * sin(i * 2.3), 3 * sin(k * 1.57) + 0.6 * cos(i * 1.7), c)
+                }
+                val points = op.words?.let { ws -> grouped.filter { it.item in ws } }
+                    ?: (listOf(Point2("the", -9.0, 0.1, null), Point2("a", -8.6, -0.2, null)) + grouped).take(op.limit)
+                InferResponse.Project(round, points)
             }
             is InferOp.Classify -> InferResponse.Classify(round, listOf(Scored("sports", 0.71), Scored("politics", 0.18), Scored("tech", 0.11)))
         }

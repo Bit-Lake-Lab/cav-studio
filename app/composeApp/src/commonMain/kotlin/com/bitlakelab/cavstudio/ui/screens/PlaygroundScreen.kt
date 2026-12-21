@@ -44,6 +44,7 @@ import com.bitlakelab.cavstudio.ui.charts.ScoreBars
 import com.bitlakelab.cavstudio.ui.components.Caption
 import com.bitlakelab.cavstudio.ui.components.EmptyState
 import com.bitlakelab.cavstudio.ui.components.Field
+import com.bitlakelab.cavstudio.ui.components.LabeledSwitch
 import com.bitlakelab.cavstudio.ui.components.InfoNote
 import com.bitlakelab.cavstudio.ui.components.Mono
 import com.bitlakelab.cavstudio.ui.components.NumberField
@@ -187,13 +188,24 @@ private fun SimilarityPanel(modifier: Modifier, infer: suspend (InferOp) -> Infe
 private fun ProjectionPanel(run: Run, round: Int?, infer: suspend (InferOp) -> InferResponse?) {
     val notifier = LocalNotifier.current
     var limit by remember { mutableStateOf(150) }
+    var onlyGrouped by remember { mutableStateOf(true) }
     var result by remember(run.id, round) { mutableStateOf<InferResponse.Project?>(null) }
-    LaunchedEffect(run.id, round) { result = infer(InferOp.Project(null, limit)) as? InferResponse.Project }
+    // Frequent words without a group (articles, verbs) dominate the PCA and squeeze the groups into
+    // a dot; projecting only the grouped words spreads them out.
+    suspend fun project(): InferResponse.Project? {
+        val all = infer(InferOp.Project(null, limit)) as? InferResponse.Project ?: return null
+        val grouped = all.points.filter { it.category != null }.map { it.item }
+        if (!onlyGrouped || grouped.size < 3 || grouped.size == all.points.size) return all
+        return infer(InferOp.Project(grouped, limit)) as? InferResponse.Project ?: all
+    }
+    LaunchedEffect(run.id, round, onlyGrouped) { result = project() }
     val groups = result?.points?.mapNotNull { it.category }?.distinct()?.sorted().orEmpty()
     Panel(Modifier.fillMaxWidth().testTag("projection")) {
         SectionHeader(stringResource(Res.string.play_projection), subtitle = stringResource(Res.string.play_projection_note)) {
+            LabeledSwitch(stringResource(Res.string.play_only_grouped), onlyGrouped, { onlyGrouped = it }, Modifier.width(250.dp), tag = "project-grouped")
+            Spacer(Modifier.width(12.dp))
             NumberField(limit, { limit = it }, stringResource(Res.string.play_limit), parseInt(2, 2000), Modifier.width(120.dp))
-            SecondaryButton(stringResource(Res.string.play_project), { notifier.launch { result = infer(InferOp.Project(null, limit)) as? InferResponse.Project } }, Modifier.testTag("project-go"))
+            SecondaryButton(stringResource(Res.string.play_project), { notifier.launch { result = project() } }, Modifier.testTag("project-go"))
         }
         Spacer(Modifier.height(10.dp))
         ScatterChart(

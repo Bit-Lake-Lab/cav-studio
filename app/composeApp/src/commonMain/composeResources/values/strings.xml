@@ -194,7 +194,7 @@
     <string name="member_remove">Quitar del entrenamiento</string>
     <string name="member_since">desde la ronda %1$s</string>
     <string name="metric_accuracy">Exactitud</string>
-    <string name="metric_best">Mejor</string>
+    <string name="metric_best">Mejor ronda</string>
     <string name="metric_champion">Campeón</string>
     <string name="metric_holdout_loss">Pérdida held-out</string>
     <string name="metric_neighbor_acc">Precisión vecinos</string>
@@ -285,6 +285,7 @@
     <string name="play_neighbors_texts">Los textos de validación más parecidos (coseno).</string>
     <string name="play_neighbors_words">Las palabras más parecidas (coseno).</string>
     <string name="play_no_categories">Sin categorías: los puntos no se colorean por grupo.</string>
+    <string name="play_only_grouped">Solo palabras con grupo</string>
     <string name="play_project">Proyectar</string>
     <string name="play_projection">Mapa 2-D</string>
     <string name="play_projection_note">Proyección PCA de las palabras más frecuentes, coloreadas por su grupo. Pasa el ratón por encima para ver cada una.</string>
@@ -331,6 +332,7 @@
     <string name="rounds_duration">Duración</string>
     <string name="rounds_members">Instancias</string>
     <string name="rounds_note">En naranja, el rezagado (tardó más de 1,5× la mediana); en rojo, fallo o tiempo agotado.</string>
+    <string name="rounds_outer">Act. ext.</string>
     <string name="rounds_title">Rondas</string>
     <string name="rounds_train">Entrenamiento</string>
     <string name="run_branch_of">Rama de %1$s · ronda %2$s</string>
@@ -358,7 +360,7 @@
     <string name="run_stop">Detener</string>
     <string name="run_stop_body">Termina ahora; se conservan sus checkpoints y puedes ramificar desde ellos.</string>
     <string name="run_stop_title">¿Detener el entrenamiento?</string>
-    <string name="runs_col_best">Mejor held-out</string>
+    <string name="runs_col_best">Mejor ronda</string>
     <string name="runs_col_members">Instancias</string>
     <string name="runs_col_model">Modelo · datos</string>
     <string name="runs_col_name">Entrenamiento</string>

@@ -66,6 +66,8 @@ data class ChartSeries(
     val points: List<ChartPoint>,
     val dashed: Boolean = false,
     val dots: Boolean = false,
+    /** A jump in x larger than this starts a new stroke (a gap in the data), when set. */
+    val gapAbove: Double? = null,
 )
 
 private val gridColor = Brand.Border.copy(alpha = 0.7f)
@@ -176,7 +178,10 @@ fun LineChart(
                         if (pts.size == 1 || s.dots) pts.forEach { p -> drawCircle(s.color, 3.dp.toPx(), Offset(px(p.x), py(p.y))) }
                         if (pts.size > 1) {
                             val path = Path()
-                            pts.forEachIndexed { i, p -> if (i == 0) path.moveTo(px(p.x), py(p.y)) else path.lineTo(px(p.x), py(p.y)) }
+                            pts.forEachIndexed { i, p ->
+                                val jump = i > 0 && s.gapAbove != null && p.x - pts[i - 1].x > s.gapAbove
+                                if (i == 0 || jump) path.moveTo(px(p.x), py(p.y)) else path.lineTo(px(p.x), py(p.y))
+                            }
                             drawPath(
                                 path, s.color,
                                 style = Stroke(
