@@ -82,12 +82,17 @@ impl Harness {
     }
 
     pub async fn start_with(engine: SharedEngine) -> Harness {
-        init_tracing();
-        cav_studio_agent::client::install_crypto();
         let dir = tempfile::Builder::new()
             .prefix("cav-studio-test")
             .tempdir()
             .unwrap();
+        Harness::start_in(dir, engine).await
+    }
+
+    /// A control on the data dir `dir/control` (which may hold old data).
+    pub async fn start_in(dir: tempfile::TempDir, engine: SharedEngine) -> Harness {
+        init_tracing();
+        cav_studio_agent::client::install_crypto();
         let control = cav_studio_control::start(config(dir.path(), 0), engine.clone())
             .await
             .unwrap();
@@ -278,8 +283,28 @@ impl Harness {
         self.get(&format!("/v1/runs/{id}")).await
     }
 
+    /// Every round of a run, oldest first.
     pub async fn rounds(&self, id: &str) -> Vec<RoundRecord> {
-        self.get(&format!("/v1/runs/{id}/rounds")).await
+        self.all(&format!("/v1/runs/{id}/rounds?sort=round")).await
+    }
+
+    /// Every item of a paged list, following `next_cursor`.
+    pub async fn all<T: DeserializeOwned>(&self, p: &str) -> Vec<T> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        let sep = if p.contains('?') { '&' } else { '?' };
+        loop {
+            let url = match &cursor {
+                Some(c) => format!("{p}{sep}limit=500&cursor={c}"),
+                None => format!("{p}{sep}limit=500"),
+            };
+            let page: Page<T> = self.get(&url).await;
+            out.extend(page.items);
+            match page.next_cursor {
+                Some(c) => cursor = Some(c),
+                None => return out,
+            }
+        }
     }
 
     pub async fn wait_online(&self, ids: &[&str]) {

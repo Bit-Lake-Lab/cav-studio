@@ -108,5 +108,13 @@ where
 }
 
 fn rejection(e: JsonRejection) -> ApiErr {
+    // A body over the route's limit keeps its 413 (code `invalid`).
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        return ApiErr::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "invalid",
+            "the request body is too large",
+        );
+    }
     ApiErr::invalid(e.body_text())
 }

@@ -10,11 +10,13 @@ use cav_studio_engine::outer::OuterState;
 use cav_studio_engine::vocab::Vocab;
 use cav_studio_proto::{
     Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource, EvalReport,
-    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, VocabParams,
+    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, TokenizerKind, TokenizerSpec,
+    VocabParams,
 };
 
 use crate::engine::{
-    DatasetRef, Engine, EngineError, EngineResult, Materialized, OuterStep, VocabInfo, VocabRef,
+    DatasetRef, Engine, EngineError, EngineResult, Lang, Materialized, OuterStep, VocabInfo,
+    VocabRef,
 };
 
 /// Parsed datasets and vocabularies kept between calls (evaluation every
@@ -85,11 +87,13 @@ fn info(v: &Vocab) -> VocabInfo {
 }
 
 impl Engine for RealEngine {
-    fn templates(&self) -> Vec<Template> {
+    // The engine answers in English until its v2 (`templates::all(lang)`,
+    // `analyze(req, lang)`) is wired in.
+    fn templates(&self, _lang: Lang) -> Vec<Template> {
         eng::templates::all()
     }
 
-    fn analyze(&self, req: &AnalyzeRequest) -> Analysis {
+    fn analyze(&self, req: &AnalyzeRequest, _lang: Lang) -> Analysis {
         eng::analyze::analyze(req)
     }
 
@@ -116,7 +120,18 @@ impl Engine for RealEngine {
         Ok(materialize(&out))
     }
 
-    fn vocab_build(&self, data: &DatasetRef, params: &VocabParams) -> EngineResult<VocabInfo> {
+    fn vocab_build(
+        &self,
+        _task: Task,
+        data: &DatasetRef,
+        tokenizer: &TokenizerSpec,
+        params: &VocabParams,
+    ) -> EngineResult<VocabInfo> {
+        if tokenizer.kind != TokenizerKind::Word {
+            return Err(EngineError(
+                format!("this engine has no {:?} tokenizer yet", tokenizer.kind).to_lowercase(),
+            ));
+        }
         let c = self.content(data)?;
         Ok(info(&Vocab::build(&c, params)))
     }
@@ -258,7 +273,9 @@ mod tests {
             .unwrap();
         assert_ne!(shuffled.version_id, m.version_id);
         let recipe = defaults::recipe(Task::EmbeddingSgns);
-        let vocab = e.vocab_build(&d, &recipe.vocab).unwrap();
+        let vocab = e
+            .vocab_build(Task::EmbeddingSgns, &d, &recipe.tokenizer, &recipe.vocab)
+            .unwrap();
         assert!(vocab.size > 10);
         let spec = eng::templates::all()
             .into_iter()

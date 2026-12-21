@@ -40,7 +40,7 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
         )
         .await;
     assert!(ds.first.as_ref().unwrap().has_categories);
-    let templates: Vec<Template> = h.get("/v1/templates").await;
+    let templates: Vec<Template> = h.all("/v1/templates").await;
     let w2v = templates
         .iter()
         .find(|t| t.id == "word2vec")
@@ -138,7 +138,9 @@ async fn word2vec_on_two_agents_with_a_membership_change() {
     }
 
     // Playground and export.
-    let ckpts: Vec<Checkpoint> = h.get(&format!("/v1/runs/{}/checkpoints", run.id)).await;
+    let ckpts: Vec<Checkpoint> = h
+        .all(&format!("/v1/runs/{}/checkpoints?sort=round", run.id))
+        .await;
     assert_eq!(ckpts.len(), 9);
     let preview: DatasetPreview = h
         .get(&format!(

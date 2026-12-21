@@ -1,0 +1,407 @@
+-- A data dir written by the v1 control (commit 78c6251): one node, two text
+-- datasets (one with a second version), a saved architecture, two completed
+-- word2vec runs and one left running. `sqlite3 control.db .dump`, host name
+-- replaced.
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE enroll_codes (
+    hash TEXT PRIMARY KEY,
+    prefix TEXT NOT NULL,
+    labels TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    max_uses INTEGER NOT NULL,
+    uses INTEGER NOT NULL,
+    used_by TEXT NOT NULL,
+    last_used_at INTEGER,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO enroll_codes VALUES('c427acf7198248ef7ba974c19017898e633164dabf42f5bd564e8ada17562db9','NKQW','["lab"]',1797892528240,1797893128240,2,1,'["nd_68feb7773cfa9dd5"]',1797892529277,0);
+CREATE TABLE nodes (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    draining INTEGER NOT NULL DEFAULT 0,
+    json TEXT NOT NULL
+);
+INSERT INTO nodes VALUES('nd_68feb7773cfa9dd5','ee8f57e7eb1ee6cbb5d95f6107d1670b4aaf521b0ba2dbb8fb39c6c760952f24',0,0,'{"id":"nd_68feb7773cfa9dd5","name":"v1-node","labels":["lab"],"state":"online","hardware":{"os":"macos","arch":"aarch64","hostname":"v1-host","cpus":18,"mem_total_bytes":51539607552,"gpus":[{"name":"Apple M5 Pro","vendor":"Apple Inc.","mem_bytes":null}],"container":false},"calibration":{"cpu_gflops":106.55335919906663,"download_mbps":7136.837103588302,"latency_ms":0.190625,"measured_at":1797892529286},"agent_version":"0.1.0","enrolled_at":1797892529277,"last_seen":1797892649416,"system":{"cpu_pct":99.988914,"mem_used_bytes":25319030784,"mem_total_bytes":51539607552,"load1":21.90918,"t":1797892649416},"work":null}');
+CREATE TABLE architectures (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    json TEXT NOT NULL
+);
+INSERT INTO architectures VALUES('ar_936393d87a8e6ff9',1797892540949,'{"id":"ar_936393d87a8e6ff9","name":"my w2v","spec":{"schema":1,"name":"Word embeddings (word2vec)","task":"embedding_sgns","layers":[{"type":"embedding","dim":64}]},"created_at":1797892540949,"source":"user"}');
+CREATE TABLE datasets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+INSERT INTO datasets VALUES('ds_ba25f79dd61e1992','v1 toy','"text"',1797892540470);
+INSERT INTO datasets VALUES('ds_f41a4fc7dad02dcb','v1 notes','"text"',1797892540793);
+CREATE TABLE dataset_versions (
+    dataset_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (dataset_id, id)
+);
+INSERT INTO dataset_versions VALUES('ds_ba25f79dd61e1992','v_ed910adf50ff3dfb',1797892540470,'{"id":"v_ed910adf50ff3dfb","dataset_id":"ds_ba25f79dd61e1992","parent":null,"label":"v1","ops":[],"stats":{"records":300,"train_records":270,"holdout_records":30,"tokens":2848,"distinct_words":167,"bytes":21812},"holdout_fraction":0.1,"has_categories":true,"created_at":1797892540470}');
+INSERT INTO dataset_versions VALUES('ds_ba25f79dd61e1992','v_9edc7ce09e53a178',1797892540716,'{"id":"v_9edc7ce09e53a178","dataset_id":"ds_ba25f79dd61e1992","parent":"v_ed910adf50ff3dfb","label":"v2","ops":[{"op":"shuffle","seed":2}],"stats":{"records":300,"train_records":270,"holdout_records":30,"tokens":2848,"distinct_words":167,"bytes":21812},"holdout_fraction":0.1,"has_categories":true,"created_at":1797892540716}');
+INSERT INTO dataset_versions VALUES('ds_f41a4fc7dad02dcb','v_6efb06ee0bef53a1',1797892540793,'{"id":"v_6efb06ee0bef53a1","dataset_id":"ds_f41a4fc7dad02dcb","parent":null,"label":"v1","ops":[],"stats":{"records":3,"train_records":2,"holdout_records":1,"tokens":7,"distinct_words":7,"bytes":119},"holdout_fraction":0.1,"has_categories":false,"created_at":1797892540793}');
+CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    extra TEXT NOT NULL
+);
+INSERT INTO runs VALUES('run_3e05f9572894e679',1797892632711,'{"id":"run_3e05f9572894e679","name":"v1 run","state":"completed","created_at":1797892632711,"started_at":1797892632711,"finished_at":1797892634093,"dataset_version":"v_9edc7ce09e53a178","architecture":{"schema":1,"name":"Word embeddings (word2vec)","task":"embedding_sgns","layers":[{"type":"embedding","dim":64}]},"architecture_id":null,"recipe":{"seed":42,"rounds":4,"inner_steps":10,"global_batch":64,"inner_lr":0.01,"weight_decay":0.0,"schedule":{"kind":"wsd","decay_fraction":0.2},"warmup_rounds":0,"outer":{"lr":0.7,"momentum":0.9,"nesterov":true},"sgns":{"window":5,"negatives":5,"subsample_t":0.0001},"contrastive":null,"vocab":{"min_count":2,"max_size":20000},"eval_every_rounds":1,"round_timeout_secs":120,"min_nodes":1,"balance":"equal"},"members":[{"node_id":"nd_68feb7773cfa9dd5","joined_round":1,"left_round":null,"pending":null}],"round":4,"parent":null,"hypothesis":"v1 data survives","champion":3,"best":{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null},"last_eval":{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null},"vocab_size":166,"params":21248,"error":null}','{"kind":"text","vocab_id":"9c3652cfe50bf580e857243d1d24c5b408019d824de567a6a4b6af878bd5d61a","num_labels":null,"signature":"context.weight[166, 64];embedding.weight[166, 64]","failed_attempts":0,"auto":false,"max_nodes":null}');
+INSERT INTO runs VALUES('run_5127cfdcb2ee9afc',1797892635346,'{"id":"run_5127cfdcb2ee9afc","name":"v1 queued","state":"completed","created_at":1797892635346,"started_at":1797892635347,"finished_at":1797892636153,"dataset_version":"v_9edc7ce09e53a178","architecture":{"schema":1,"name":"Word embeddings (word2vec)","task":"embedding_sgns","layers":[{"type":"embedding","dim":64}]},"architecture_id":"ar_936393d87a8e6ff9","recipe":{"seed":42,"rounds":4,"inner_steps":10,"global_batch":64,"inner_lr":0.01,"weight_decay":0.0,"schedule":{"kind":"wsd","decay_fraction":0.2},"warmup_rounds":0,"outer":{"lr":0.7,"momentum":0.9,"nesterov":true},"sgns":{"window":5,"negatives":5,"subsample_t":0.0001},"contrastive":null,"vocab":{"min_count":2,"max_size":20000},"eval_every_rounds":1,"round_timeout_secs":120,"min_nodes":1,"balance":"equal"},"members":[{"node_id":"nd_68feb7773cfa9dd5","joined_round":1,"left_round":null,"pending":null}],"round":4,"parent":null,"hypothesis":null,"champion":null,"best":{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null},"last_eval":{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null},"vocab_size":166,"params":21248,"error":null}','{"kind":"text","vocab_id":"9c3652cfe50bf580e857243d1d24c5b408019d824de567a6a4b6af878bd5d61a","num_labels":null,"signature":"context.weight[166, 64];embedding.weight[166, 64]","failed_attempts":0,"auto":false,"max_nodes":null}');
+INSERT INTO runs VALUES('run_daedb2ddd659e713',1797892652532,'{"id":"run_daedb2ddd659e713","name":"v1 waiting","state":"running","created_at":1797892652532,"started_at":1797892652532,"finished_at":null,"dataset_version":"v_ed910adf50ff3dfb","architecture":{"schema":1,"name":"Word embeddings (word2vec)","task":"embedding_sgns","layers":[{"type":"embedding","dim":64}]},"architecture_id":null,"recipe":{"seed":42,"rounds":3,"inner_steps":10,"global_batch":64,"inner_lr":0.01,"weight_decay":0.0,"schedule":{"kind":"wsd","decay_fraction":0.2},"warmup_rounds":0,"outer":{"lr":0.7,"momentum":0.9,"nesterov":true},"sgns":{"window":5,"negatives":5,"subsample_t":0.0001},"contrastive":null,"vocab":{"min_count":2,"max_size":20000},"eval_every_rounds":1,"round_timeout_secs":120,"min_nodes":1,"balance":"equal"},"members":[{"node_id":"nd_68feb7773cfa9dd5","joined_round":1,"left_round":null,"pending":null}],"round":0,"parent":null,"hypothesis":null,"champion":null,"best":null,"last_eval":null,"vocab_size":166,"params":21248,"error":null}','{"kind":"text","vocab_id":"9c3652cfe50bf580e857243d1d24c5b408019d824de567a6a4b6af878bd5d61a","num_labels":null,"signature":"context.weight[166, 64];embedding.weight[166, 64]","failed_attempts":0,"auto":false,"max_nodes":null}');
+CREATE TABLE rounds (
+    run_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (run_id, round)
+);
+INSERT INTO rounds VALUES('run_3e05f9572894e679',1,'{"round":1,"started_at":1797892632711,"ended_at":1797892633472,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":4.083562850952148,"duration_ms":3,"upload_bytes":85160,"examples_per_sec":213333.33333333334}],"train_loss":4.083562850952148,"eval":{"round":1,"holdout_loss":3.9528270740799494,"neighbor_accuracy":0.1076923076923077,"accuracy":null},"outer_update_norm":5.216426704388229,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_3e05f9572894e679',2,'{"round":2,"started_at":1797892633472,"ended_at":1797892633678,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":3.3673386573791504,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":3.3673386573791504,"eval":{"round":2,"holdout_loss":3.158061349936548,"neighbor_accuracy":0.1111111111111111,"accuracy":null},"outer_update_norm":7.323229499109682,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_3e05f9572894e679',3,'{"round":3,"started_at":1797892633678,"ended_at":1797892633886,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":2.8062520027160645,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":2.8062520027160645,"eval":{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null},"outer_update_norm":6.647892966533586,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_3e05f9572894e679',4,'{"round":4,"started_at":1797892633886,"ended_at":1797892634093,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":3.2239720821380615,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":3.2239720821380615,"eval":{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null},"outer_update_norm":2.2688875208394212,"inner_lr":0.005}');
+INSERT INTO rounds VALUES('run_5127cfdcb2ee9afc',1,'{"round":1,"started_at":1797892635347,"ended_at":1797892635511,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":4.083562850952148,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":4.083562850952148,"eval":{"round":1,"holdout_loss":3.9528270740799494,"neighbor_accuracy":0.1076923076923077,"accuracy":null},"outer_update_norm":5.216426704388229,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_5127cfdcb2ee9afc',2,'{"round":2,"started_at":1797892635512,"ended_at":1797892635720,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":3.3673386573791504,"duration_ms":3,"upload_bytes":85160,"examples_per_sec":213333.33333333334}],"train_loss":3.3673386573791504,"eval":{"round":2,"holdout_loss":3.158061349936548,"neighbor_accuracy":0.1111111111111111,"accuracy":null},"outer_update_norm":7.323229499109682,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_5127cfdcb2ee9afc',3,'{"round":3,"started_at":1797892635720,"ended_at":1797892635929,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":2.8062520027160645,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":2.8062520027160645,"eval":{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null},"outer_update_norm":6.647892966533586,"inner_lr":0.01}');
+INSERT INTO rounds VALUES('run_5127cfdcb2ee9afc',4,'{"round":4,"started_at":1797892635930,"ended_at":1797892636153,"members":[{"node_id":"nd_68feb7773cfa9dd5","outcome":"done","examples":640,"steps":10,"batch":64,"final_loss":3.2239720821380615,"duration_ms":2,"upload_bytes":85160,"examples_per_sec":320000.0}],"train_loss":3.2239720821380615,"eval":{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null},"outer_update_norm":2.2688875208394212,"inner_lr":0.005}');
+CREATE TABLE checkpoints (
+    run_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    eval TEXT,
+    PRIMARY KEY (run_id, round)
+);
+INSERT INTO checkpoints VALUES('run_3e05f9572894e679',0,1797892632711,85160,NULL);
+INSERT INTO checkpoints VALUES('run_3e05f9572894e679',1,1797892633472,85160,'{"round":1,"holdout_loss":3.9528270740799494,"neighbor_accuracy":0.1076923076923077,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_3e05f9572894e679',2,1797892633678,85160,'{"round":2,"holdout_loss":3.158061349936548,"neighbor_accuracy":0.1111111111111111,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_3e05f9572894e679',3,1797892633886,85160,'{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_3e05f9572894e679',4,1797892634093,85160,'{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_5127cfdcb2ee9afc',0,1797892635346,85160,NULL);
+INSERT INTO checkpoints VALUES('run_5127cfdcb2ee9afc',1,1797892635511,85160,'{"round":1,"holdout_loss":3.9528270740799494,"neighbor_accuracy":0.1076923076923077,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_5127cfdcb2ee9afc',2,1797892635720,85160,'{"round":2,"holdout_loss":3.158061349936548,"neighbor_accuracy":0.1111111111111111,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_5127cfdcb2ee9afc',3,1797892635929,85160,'{"round":3,"holdout_loss":4.576779128331219,"neighbor_accuracy":0.12478632478632479,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_5127cfdcb2ee9afc',4,1797892636153,85160,'{"round":4,"holdout_loss":6.2961096129441625,"neighbor_accuracy":0.11965811965811966,"accuracy":null}');
+INSERT INTO checkpoints VALUES('run_daedb2ddd659e713',0,1797892652532,85160,NULL);
+CREATE TABLE metrics (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    node_id TEXT,
+    round INTEGER NOT NULL,
+    step INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    value REAL NOT NULL,
+    t INTEGER NOT NULL
+);
+INSERT INTO metrics VALUES(1,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,1,'train/loss',4.1588830947875977,1797892633465);
+INSERT INTO metrics VALUES(2,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,1,'train/lr',0.01,1797892633465);
+INSERT INTO metrics VALUES(3,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,1,'train/examples_per_sec',84674.677243945102,1797892633465);
+INSERT INTO metrics VALUES(4,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,2,'train/loss',4.1587610244750977,1797892633465);
+INSERT INTO metrics VALUES(5,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,2,'train/lr',0.01,1797892633465);
+INSERT INTO metrics VALUES(6,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,2,'train/examples_per_sec',367376.92872887582,1797892633465);
+INSERT INTO metrics VALUES(7,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,3,'train/loss',4.1579623222351074,1797892633465);
+INSERT INTO metrics VALUES(8,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,3,'train/lr',0.01,1797892633465);
+INSERT INTO metrics VALUES(9,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,3,'train/examples_per_sec',404743.08300395258,1797892633465);
+INSERT INTO metrics VALUES(10,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,4,'train/loss',4.1565470695495606,1797892633466);
+INSERT INTO metrics VALUES(11,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,4,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(12,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,4,'train/examples_per_sec',404848.0554641835,1797892633466);
+INSERT INTO metrics VALUES(13,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,5,'train/loss',4.1529111862182617,1797892633466);
+INSERT INTO metrics VALUES(14,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,5,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(15,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,5,'train/examples_per_sec',410693.43018853391,1797892633466);
+INSERT INTO metrics VALUES(16,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,6,'train/loss',4.1461572647094727,1797892633466);
+INSERT INTO metrics VALUES(17,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,6,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(18,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,6,'train/examples_per_sec',406457.59504121734,1797892633466);
+INSERT INTO metrics VALUES(19,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,7,'train/loss',4.1347866058349609,1797892633466);
+INSERT INTO metrics VALUES(20,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,7,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(21,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,7,'train/examples_per_sec',404528.18739768281,1797892633466);
+INSERT INTO metrics VALUES(22,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,8,'train/loss',4.1246776580810547,1797892633466);
+INSERT INTO metrics VALUES(23,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,8,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(24,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,8,'train/examples_per_sec',417730.0289147505,1797892633466);
+INSERT INTO metrics VALUES(25,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,9,'train/loss',4.0967183113098145,1797892633466);
+INSERT INTO metrics VALUES(26,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,9,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(27,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,9,'train/examples_per_sec',416712.7872225442,1797892633466);
+INSERT INTO metrics VALUES(28,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,10,'train/loss',4.0835628509521484,1797892633466);
+INSERT INTO metrics VALUES(29,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,10,'train/lr',0.01,1797892633466);
+INSERT INTO metrics VALUES(30,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,10,'train/examples_per_sec',416712.7872225442,1797892633466);
+INSERT INTO metrics VALUES(31,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,10,'sys/cpu_pct',98.685821533203125,1797892633467);
+INSERT INTO metrics VALUES(32,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',1,10,'sys/mem_used_bytes',21303345152.0,1797892633467);
+INSERT INTO metrics VALUES(33,'run_3e05f9572894e679',NULL,1,10,'round/duration_ms',761.0,1797892633472);
+INSERT INTO metrics VALUES(34,'run_3e05f9572894e679',NULL,1,10,'round/outer_update_norm',5.2164267043882289,1797892633472);
+INSERT INTO metrics VALUES(35,'run_3e05f9572894e679',NULL,1,10,'round/train_loss',4.0835628509521484,1797892633472);
+INSERT INTO metrics VALUES(36,'run_3e05f9572894e679',NULL,1,10,'eval/holdout_loss',3.9528270740799494,1797892633472);
+INSERT INTO metrics VALUES(37,'run_3e05f9572894e679',NULL,1,10,'eval/neighbor_accuracy',0.1076923076923077,1797892633472);
+INSERT INTO metrics VALUES(38,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,11,'train/loss',3.9612739086151119,1797892633672);
+INSERT INTO metrics VALUES(39,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,11,'train/lr',0.01,1797892633672);
+INSERT INTO metrics VALUES(40,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,11,'train/examples_per_sec',267083.98539384455,1797892633672);
+INSERT INTO metrics VALUES(41,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,12,'train/loss',3.9307384490966801,1797892633672);
+INSERT INTO metrics VALUES(42,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,12,'train/lr',0.01,1797892633672);
+INSERT INTO metrics VALUES(43,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,12,'train/examples_per_sec',365799.98742562544,1797892633672);
+INSERT INTO metrics VALUES(44,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,13,'train/loss',3.8592760562896729,1797892633672);
+INSERT INTO metrics VALUES(45,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,13,'train/lr',0.01,1797892633672);
+INSERT INTO metrics VALUES(46,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,13,'train/examples_per_sec',234933.94318269417,1797892633672);
+INSERT INTO metrics VALUES(47,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,14,'train/loss',3.8396298885345459,1797892633673);
+INSERT INTO metrics VALUES(48,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,14,'train/lr',0.01,1797892633673);
+INSERT INTO metrics VALUES(49,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,14,'train/examples_per_sec',322893.12237649335,1797892633673);
+INSERT INTO metrics VALUES(50,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,15,'train/loss',3.7424161434173584,1797892633673);
+INSERT INTO metrics VALUES(51,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,15,'train/lr',0.01,1797892633673);
+INSERT INTO metrics VALUES(52,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,15,'train/examples_per_sec',362093.35219236219,1797892633673);
+INSERT INTO metrics VALUES(53,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,16,'train/loss',3.6663200855255127,1797892633673);
+INSERT INTO metrics VALUES(54,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,16,'train/lr',0.01,1797892633673);
+INSERT INTO metrics VALUES(55,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,16,'train/examples_per_sec',416712.7872225442,1797892633673);
+INSERT INTO metrics VALUES(56,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,17,'train/loss',3.627399206161499,1797892633673);
+INSERT INTO metrics VALUES(57,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,17,'train/lr',0.01,1797892633673);
+INSERT INTO metrics VALUES(58,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,17,'train/examples_per_sec',430130.65218560142,1797892633673);
+INSERT INTO metrics VALUES(59,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,18,'train/loss',3.6191685199737549,1797892633673);
+INSERT INTO metrics VALUES(60,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,18,'train/lr',0.01,1797892633673);
+INSERT INTO metrics VALUES(61,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,18,'train/examples_per_sec',290414.06693136698,1797892633673);
+INSERT INTO metrics VALUES(62,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,19,'train/loss',3.4734814167022705,1797892633674);
+INSERT INTO metrics VALUES(63,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,19,'train/lr',0.01,1797892633674);
+INSERT INTO metrics VALUES(64,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,19,'train/examples_per_sec',374450.75680008426,1797892633674);
+INSERT INTO metrics VALUES(65,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,20,'train/loss',3.3673386573791504,1797892633674);
+INSERT INTO metrics VALUES(66,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,20,'train/lr',0.01,1797892633674);
+INSERT INTO metrics VALUES(67,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,20,'train/examples_per_sec',253800.06107063967,1797892633674);
+INSERT INTO metrics VALUES(68,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,20,'sys/cpu_pct',98.965850830078125,1797892633674);
+INSERT INTO metrics VALUES(69,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',2,20,'sys/mem_used_bytes',21348040704.0,1797892633674);
+INSERT INTO metrics VALUES(70,'run_3e05f9572894e679',NULL,2,20,'round/duration_ms',206.0,1797892633678);
+INSERT INTO metrics VALUES(71,'run_3e05f9572894e679',NULL,2,20,'round/outer_update_norm',7.323229499109682,1797892633678);
+INSERT INTO metrics VALUES(72,'run_3e05f9572894e679',NULL,2,20,'round/train_loss',3.3673386573791504,1797892633678);
+INSERT INTO metrics VALUES(73,'run_3e05f9572894e679',NULL,2,20,'eval/holdout_loss',3.1580613499365482,1797892633678);
+INSERT INTO metrics VALUES(74,'run_3e05f9572894e679',NULL,2,20,'eval/neighbor_accuracy',0.1111111111111111,1797892633678);
+INSERT INTO metrics VALUES(75,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,21,'train/loss',3.1411459445953369,1797892633881);
+INSERT INTO metrics VALUES(76,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,21,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(77,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,21,'train/examples_per_sec',286033.51955307263,1797892633881);
+INSERT INTO metrics VALUES(78,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,22,'train/loss',2.9280967712402344,1797892633881);
+INSERT INTO metrics VALUES(79,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,22,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(80,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,22,'train/examples_per_sec',421515.74427166686,1797892633881);
+INSERT INTO metrics VALUES(81,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,23,'train/loss',2.9675807952880859,1797892633881);
+INSERT INTO metrics VALUES(82,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,23,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(83,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,23,'train/examples_per_sec',446251.14177538222,1797892633881);
+INSERT INTO metrics VALUES(84,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,24,'train/loss',2.9263155460357666,1797892633881);
+INSERT INTO metrics VALUES(85,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,24,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(86,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,24,'train/examples_per_sec',324392.27135413495,1797892633881);
+INSERT INTO metrics VALUES(87,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,25,'train/loss',2.835690975189209,1797892633881);
+INSERT INTO metrics VALUES(88,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,25,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(89,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,25,'train/examples_per_sec',335517.69331585843,1797892633881);
+INSERT INTO metrics VALUES(90,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,26,'train/loss',2.7960810661315918,1797892633881);
+INSERT INTO metrics VALUES(91,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,26,'train/lr',0.01,1797892633881);
+INSERT INTO metrics VALUES(92,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,26,'train/examples_per_sec',386608.83642821771,1797892633881);
+INSERT INTO metrics VALUES(93,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,27,'train/loss',2.839601993560791,1797892633882);
+INSERT INTO metrics VALUES(94,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,27,'train/lr',0.01,1797892633882);
+INSERT INTO metrics VALUES(95,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,27,'train/examples_per_sec',393543.42813220603,1797892633882);
+INSERT INTO metrics VALUES(96,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,28,'train/loss',2.6851038932800293,1797892633882);
+INSERT INTO metrics VALUES(97,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,28,'train/lr',0.01,1797892633882);
+INSERT INTO metrics VALUES(98,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,28,'train/examples_per_sec',388467.3748103187,1797892633882);
+INSERT INTO metrics VALUES(99,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,29,'train/loss',2.963956356048584,1797892633882);
+INSERT INTO metrics VALUES(100,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,29,'train/lr',0.01,1797892633882);
+INSERT INTO metrics VALUES(101,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,29,'train/examples_per_sec',396591.7893106119,1797892633882);
+INSERT INTO metrics VALUES(102,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,30,'train/loss',2.8062520027160645,1797892633882);
+INSERT INTO metrics VALUES(103,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,30,'train/lr',0.01,1797892633882);
+INSERT INTO metrics VALUES(104,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,30,'train/examples_per_sec',402515.7232704403,1797892633882);
+INSERT INTO metrics VALUES(105,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,30,'sys/cpu_pct',99.482925415039063,1797892633882);
+INSERT INTO metrics VALUES(106,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',3,30,'sys/mem_used_bytes',21426880512.0,1797892633882);
+INSERT INTO metrics VALUES(107,'run_3e05f9572894e679',NULL,3,30,'round/duration_ms',208.0,1797892633886);
+INSERT INTO metrics VALUES(108,'run_3e05f9572894e679',NULL,3,30,'round/outer_update_norm',6.6478929665335862,1797892633886);
+INSERT INTO metrics VALUES(109,'run_3e05f9572894e679',NULL,3,30,'round/train_loss',2.8062520027160645,1797892633886);
+INSERT INTO metrics VALUES(110,'run_3e05f9572894e679',NULL,3,30,'eval/holdout_loss',4.5767791283312187,1797892633886);
+INSERT INTO metrics VALUES(111,'run_3e05f9572894e679',NULL,3,30,'eval/neighbor_accuracy',0.12478632478632479,1797892633886);
+INSERT INTO metrics VALUES(112,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,31,'train/loss',3.4120407104492188,1797892634088);
+INSERT INTO metrics VALUES(113,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,31,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(114,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,31,'train/examples_per_sec',279374.72444485186,1797892634088);
+INSERT INTO metrics VALUES(115,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,32,'train/loss',3.4579641819000244,1797892634088);
+INSERT INTO metrics VALUES(116,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,32,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(117,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,32,'train/examples_per_sec',374450.75680008426,1797892634088);
+INSERT INTO metrics VALUES(118,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,33,'train/loss',3.3221123218536377,1797892634088);
+INSERT INTO metrics VALUES(119,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,33,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(120,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,33,'train/examples_per_sec',391638.51764821069,1797892634088);
+INSERT INTO metrics VALUES(121,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,34,'train/loss',3.3149631023406982,1797892634088);
+INSERT INTO metrics VALUES(122,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,34,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(123,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,34,'train/examples_per_sec',326182.79487689148,1797892634088);
+INSERT INTO metrics VALUES(124,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,35,'train/loss',3.471376895904541,1797892634088);
+INSERT INTO metrics VALUES(125,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,35,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(126,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,35,'train/examples_per_sec',364846.99229260732,1797892634088);
+INSERT INTO metrics VALUES(127,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,36,'train/loss',3.4859094619750977,1797892634088);
+INSERT INTO metrics VALUES(128,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,36,'train/lr',0.005,1797892634088);
+INSERT INTO metrics VALUES(129,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,36,'train/examples_per_sec',407861.5310102221,1797892634088);
+INSERT INTO metrics VALUES(130,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,37,'train/loss',3.2870573997497559,1797892634089);
+INSERT INTO metrics VALUES(131,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,37,'train/lr',0.005,1797892634089);
+INSERT INTO metrics VALUES(132,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,37,'train/examples_per_sec',382660.68759342301,1797892634089);
+INSERT INTO metrics VALUES(133,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,38,'train/loss',3.6195945739746098,1797892634089);
+INSERT INTO metrics VALUES(134,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,38,'train/lr',0.005,1797892634089);
+INSERT INTO metrics VALUES(135,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,38,'train/examples_per_sec',364240.6720240399,1797892634089);
+INSERT INTO metrics VALUES(136,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,39,'train/loss',3.3473176956176758,1797892634089);
+INSERT INTO metrics VALUES(137,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,39,'train/lr',0.005,1797892634089);
+INSERT INTO metrics VALUES(138,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,39,'train/examples_per_sec',406889.14178179298,1797892634089);
+INSERT INTO metrics VALUES(139,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,40,'train/loss',3.2239720821380615,1797892634089);
+INSERT INTO metrics VALUES(140,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,40,'train/lr',0.005,1797892634089);
+INSERT INTO metrics VALUES(141,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,40,'train/examples_per_sec',417277.91361043195,1797892634089);
+INSERT INTO metrics VALUES(142,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,40,'sys/cpu_pct',100.0,1797892634089);
+INSERT INTO metrics VALUES(143,'run_3e05f9572894e679','nd_68feb7773cfa9dd5',4,40,'sys/mem_used_bytes',21633351680.0,1797892634089);
+INSERT INTO metrics VALUES(144,'run_3e05f9572894e679',NULL,4,40,'round/duration_ms',207.0,1797892634093);
+INSERT INTO metrics VALUES(145,'run_3e05f9572894e679',NULL,4,40,'round/outer_update_norm',2.2688875208394213,1797892634093);
+INSERT INTO metrics VALUES(146,'run_3e05f9572894e679',NULL,4,40,'round/train_loss',3.2239720821380615,1797892634093);
+INSERT INTO metrics VALUES(147,'run_3e05f9572894e679',NULL,4,40,'eval/holdout_loss',6.2961096129441625,1797892634093);
+INSERT INTO metrics VALUES(148,'run_3e05f9572894e679',NULL,4,40,'eval/neighbor_accuracy',0.11965811965811966,1797892634093);
+INSERT INTO metrics VALUES(149,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,1,'train/loss',4.1588830947875977,1797892635506);
+INSERT INTO metrics VALUES(150,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,1,'train/lr',0.01,1797892635506);
+INSERT INTO metrics VALUES(151,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,1,'train/examples_per_sec',223711.30056661877,1797892635506);
+INSERT INTO metrics VALUES(152,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,2,'train/loss',4.1587610244750977,1797892635506);
+INSERT INTO metrics VALUES(153,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,2,'train/lr',0.01,1797892635506);
+INSERT INTO metrics VALUES(154,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,2,'train/examples_per_sec',296983.75870069605,1797892635506);
+INSERT INTO metrics VALUES(155,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,3,'train/loss',4.1579623222351074,1797892635506);
+INSERT INTO metrics VALUES(156,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,3,'train/lr',0.01,1797892635506);
+INSERT INTO metrics VALUES(157,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,3,'train/examples_per_sec',351488.05764404143,1797892635506);
+INSERT INTO metrics VALUES(158,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,4,'train/loss',4.1565470695495606,1797892635506);
+INSERT INTO metrics VALUES(159,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,4,'train/lr',0.01,1797892635506);
+INSERT INTO metrics VALUES(160,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,4,'train/examples_per_sec',353267.16933640972,1797892635506);
+INSERT INTO metrics VALUES(161,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,5,'train/loss',4.1529111862182617,1797892635506);
+INSERT INTO metrics VALUES(162,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,5,'train/lr',0.01,1797892635506);
+INSERT INTO metrics VALUES(163,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,5,'train/examples_per_sec',286780.75163442624,1797892635506);
+INSERT INTO metrics VALUES(164,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,6,'train/loss',4.1461572647094727,1797892635507);
+INSERT INTO metrics VALUES(165,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,6,'train/lr',0.01,1797892635507);
+INSERT INTO metrics VALUES(166,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,6,'train/examples_per_sec',330605.83519299113,1797892635507);
+INSERT INTO metrics VALUES(167,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,7,'train/loss',4.1347866058349609,1797892635507);
+INSERT INTO metrics VALUES(168,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,7,'train/lr',0.01,1797892635507);
+INSERT INTO metrics VALUES(169,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,7,'train/examples_per_sec',348062.54248810333,1797892635507);
+INSERT INTO metrics VALUES(170,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,8,'train/loss',4.1246776580810547,1797892635507);
+INSERT INTO metrics VALUES(171,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,8,'train/lr',0.01,1797892635507);
+INSERT INTO metrics VALUES(172,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,8,'train/examples_per_sec',368521.36560198542,1797892635507);
+INSERT INTO metrics VALUES(173,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,9,'train/loss',4.0967183113098145,1797892635507);
+INSERT INTO metrics VALUES(174,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,9,'train/lr',0.01,1797892635507);
+INSERT INTO metrics VALUES(175,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,9,'train/examples_per_sec',362776.82989734551,1797892635507);
+INSERT INTO metrics VALUES(176,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,10,'train/loss',4.0835628509521484,1797892635507);
+INSERT INTO metrics VALUES(177,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,10,'train/lr',0.01,1797892635507);
+INSERT INTO metrics VALUES(178,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,10,'train/examples_per_sec',364932.28795438347,1797892635507);
+INSERT INTO metrics VALUES(179,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,10,'sys/cpu_pct',99.949951171875,1797892635507);
+INSERT INTO metrics VALUES(180,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',1,10,'sys/mem_used_bytes',21973286912.0,1797892635507);
+INSERT INTO metrics VALUES(181,'run_5127cfdcb2ee9afc',NULL,1,10,'round/duration_ms',164.0,1797892635511);
+INSERT INTO metrics VALUES(182,'run_5127cfdcb2ee9afc',NULL,1,10,'round/outer_update_norm',5.2164267043882289,1797892635511);
+INSERT INTO metrics VALUES(183,'run_5127cfdcb2ee9afc',NULL,1,10,'round/train_loss',4.0835628509521484,1797892635511);
+INSERT INTO metrics VALUES(184,'run_5127cfdcb2ee9afc',NULL,1,10,'eval/holdout_loss',3.9528270740799494,1797892635511);
+INSERT INTO metrics VALUES(185,'run_5127cfdcb2ee9afc',NULL,1,10,'eval/neighbor_accuracy',0.1076923076923077,1797892635511);
+INSERT INTO metrics VALUES(186,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,11,'train/loss',3.9612739086151119,1797892635712);
+INSERT INTO metrics VALUES(187,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,11,'train/lr',0.01,1797892635712);
+INSERT INTO metrics VALUES(188,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,11,'train/examples_per_sec',277606.6833809024,1797892635712);
+INSERT INTO metrics VALUES(189,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,12,'train/loss',3.9307384490966801,1797892635712);
+INSERT INTO metrics VALUES(190,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,12,'train/lr',0.01,1797892635712);
+INSERT INTO metrics VALUES(191,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,12,'train/examples_per_sec',400939.70242756465,1797892635712);
+INSERT INTO metrics VALUES(192,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,13,'train/loss',3.8592760562896729,1797892635713);
+INSERT INTO metrics VALUES(193,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,13,'train/lr',0.01,1797892635713);
+INSERT INTO metrics VALUES(194,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,13,'train/examples_per_sec',400312.74433150899,1797892635713);
+INSERT INTO metrics VALUES(195,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,14,'train/loss',3.8396298885345459,1797892635714);
+INSERT INTO metrics VALUES(196,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,14,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(197,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,14,'train/examples_per_sec',72217.727420958268,1797892635714);
+INSERT INTO metrics VALUES(198,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,15,'train/loss',3.7424161434173584,1797892635714);
+INSERT INTO metrics VALUES(199,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,15,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(200,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,15,'train/examples_per_sec',279781.42076502735,1797892635714);
+INSERT INTO metrics VALUES(201,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,16,'train/loss',3.6663200855255127,1797892635714);
+INSERT INTO metrics VALUES(202,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,16,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(203,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,16,'train/examples_per_sec',428451.88284518826,1797892635714);
+INSERT INTO metrics VALUES(204,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,17,'train/loss',3.627399206161499,1797892635714);
+INSERT INTO metrics VALUES(205,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,17,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(206,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,17,'train/examples_per_sec',450045.0045004501,1797892635714);
+INSERT INTO metrics VALUES(207,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,18,'train/loss',3.6191685199737549,1797892635714);
+INSERT INTO metrics VALUES(208,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,18,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(209,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,18,'train/examples_per_sec',447944.00699912512,1797892635714);
+INSERT INTO metrics VALUES(210,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,19,'train/loss',3.4734814167022705,1797892635714);
+INSERT INTO metrics VALUES(211,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,19,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(212,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,19,'train/examples_per_sec',440240.75666380051,1797892635714);
+INSERT INTO metrics VALUES(213,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,20,'train/loss',3.3673386573791504,1797892635714);
+INSERT INTO metrics VALUES(214,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,20,'train/lr',0.01,1797892635714);
+INSERT INTO metrics VALUES(215,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,20,'train/examples_per_sec',441379.31034482759,1797892635714);
+INSERT INTO metrics VALUES(216,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,20,'sys/cpu_pct',100.0,1797892635716);
+INSERT INTO metrics VALUES(217,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',2,20,'sys/mem_used_bytes',21980823552.0,1797892635716);
+INSERT INTO metrics VALUES(218,'run_5127cfdcb2ee9afc',NULL,2,20,'round/duration_ms',208.0,1797892635720);
+INSERT INTO metrics VALUES(219,'run_5127cfdcb2ee9afc',NULL,2,20,'round/outer_update_norm',7.323229499109682,1797892635720);
+INSERT INTO metrics VALUES(220,'run_5127cfdcb2ee9afc',NULL,2,20,'round/train_loss',3.3673386573791504,1797892635720);
+INSERT INTO metrics VALUES(221,'run_5127cfdcb2ee9afc',NULL,2,20,'eval/holdout_loss',3.1580613499365482,1797892635720);
+INSERT INTO metrics VALUES(222,'run_5127cfdcb2ee9afc',NULL,2,20,'eval/neighbor_accuracy',0.1111111111111111,1797892635720);
+INSERT INTO metrics VALUES(223,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,21,'train/loss',3.1411459445953369,1797892635922);
+INSERT INTO metrics VALUES(224,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,21,'train/lr',0.01,1797892635922);
+INSERT INTO metrics VALUES(225,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,21,'train/examples_per_sec',235546.9842625171,1797892635922);
+INSERT INTO metrics VALUES(226,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,22,'train/loss',2.9280967712402344,1797892635922);
+INSERT INTO metrics VALUES(227,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,22,'train/lr',0.01,1797892635922);
+INSERT INTO metrics VALUES(228,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,22,'train/examples_per_sec',311878.67919379362,1797892635922);
+INSERT INTO metrics VALUES(229,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,23,'train/loss',2.9675807952880859,1797892635922);
+INSERT INTO metrics VALUES(230,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,23,'train/lr',0.01,1797892635922);
+INSERT INTO metrics VALUES(231,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,23,'train/examples_per_sec',323232.32323232328,1797892635922);
+INSERT INTO metrics VALUES(232,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,24,'train/loss',2.9263155460357666,1797892635922);
+INSERT INTO metrics VALUES(233,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,24,'train/lr',0.01,1797892635922);
+INSERT INTO metrics VALUES(234,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,24,'train/examples_per_sec',397103.62543200527,1797892635922);
+INSERT INTO metrics VALUES(235,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,25,'train/loss',2.835690975189209,1797892635922);
+INSERT INTO metrics VALUES(236,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,25,'train/lr',0.01,1797892635922);
+INSERT INTO metrics VALUES(237,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,25,'train/examples_per_sec',444574.11189374683,1797892635922);
+INSERT INTO metrics VALUES(238,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,26,'train/loss',2.7960810661315918,1797892635923);
+INSERT INTO metrics VALUES(239,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,26,'train/lr',0.01,1797892635923);
+INSERT INTO metrics VALUES(240,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,26,'train/examples_per_sec',442780.94104786869,1797892635923);
+INSERT INTO metrics VALUES(241,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,27,'train/loss',2.839601993560791,1797892635923);
+INSERT INTO metrics VALUES(242,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,27,'train/lr',0.01,1797892635923);
+INSERT INTO metrics VALUES(243,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,27,'train/examples_per_sec',438356.16438356158,1797892635923);
+INSERT INTO metrics VALUES(244,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,28,'train/loss',2.6851038932800293,1797892635923);
+INSERT INTO metrics VALUES(245,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,28,'train/lr',0.01,1797892635923);
+INSERT INTO metrics VALUES(246,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,28,'train/examples_per_sec',397207.13731574867,1797892635923);
+INSERT INTO metrics VALUES(247,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,29,'train/loss',2.963956356048584,1797892635923);
+INSERT INTO metrics VALUES(248,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,29,'train/lr',0.01,1797892635923);
+INSERT INTO metrics VALUES(249,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,29,'train/examples_per_sec',415473.80242922338,1797892635923);
+INSERT INTO metrics VALUES(250,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,30,'train/loss',2.8062520027160645,1797892635923);
+INSERT INTO metrics VALUES(251,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,30,'train/lr',0.01,1797892635923);
+INSERT INTO metrics VALUES(252,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,30,'train/examples_per_sec',432190.05557693989,1797892635923);
+INSERT INTO metrics VALUES(253,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,30,'sys/cpu_pct',100.0,1797892635923);
+INSERT INTO metrics VALUES(254,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',3,30,'sys/mem_used_bytes',21923528704.0,1797892635923);
+INSERT INTO metrics VALUES(255,'run_5127cfdcb2ee9afc',NULL,3,30,'round/duration_ms',209.0,1797892635929);
+INSERT INTO metrics VALUES(256,'run_5127cfdcb2ee9afc',NULL,3,30,'round/outer_update_norm',6.6478929665335862,1797892635929);
+INSERT INTO metrics VALUES(257,'run_5127cfdcb2ee9afc',NULL,3,30,'round/train_loss',2.8062520027160645,1797892635929);
+INSERT INTO metrics VALUES(258,'run_5127cfdcb2ee9afc',NULL,3,30,'eval/holdout_loss',4.5767791283312187,1797892635929);
+INSERT INTO metrics VALUES(259,'run_5127cfdcb2ee9afc',NULL,3,30,'eval/neighbor_accuracy',0.12478632478632479,1797892635929);
+INSERT INTO metrics VALUES(260,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,31,'train/loss',3.4120407104492188,1797892636146);
+INSERT INTO metrics VALUES(261,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,31,'train/lr',0.005,1797892636146);
+INSERT INTO metrics VALUES(262,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,31,'train/examples_per_sec',247501.77891903601,1797892636146);
+INSERT INTO metrics VALUES(263,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,32,'train/loss',3.4579641819000244,1797892636146);
+INSERT INTO metrics VALUES(264,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,32,'train/lr',0.005,1797892636146);
+INSERT INTO metrics VALUES(265,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,32,'train/examples_per_sec',273456.36021039047,1797892636146);
+INSERT INTO metrics VALUES(266,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,33,'train/loss',3.3221123218536377,1797892636146);
+INSERT INTO metrics VALUES(267,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,33,'train/lr',0.005,1797892636146);
+INSERT INTO metrics VALUES(268,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,33,'train/examples_per_sec',368080.51761322789,1797892636146);
+INSERT INTO metrics VALUES(269,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,34,'train/loss',3.3149631023406982,1797892636147);
+INSERT INTO metrics VALUES(270,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,34,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(271,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,34,'train/examples_per_sec',415134.23754759447,1797892636147);
+INSERT INTO metrics VALUES(272,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,35,'train/loss',3.471376895904541,1797892636147);
+INSERT INTO metrics VALUES(273,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,35,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(274,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,35,'train/examples_per_sec',416035.571041324,1797892636147);
+INSERT INTO metrics VALUES(275,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,36,'train/loss',3.4859094619750977,1797892636147);
+INSERT INTO metrics VALUES(276,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,36,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(277,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,36,'train/examples_per_sec',403681.06672721886,1797892636147);
+INSERT INTO metrics VALUES(278,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,37,'train/loss',3.2870573997497559,1797892636147);
+INSERT INTO metrics VALUES(279,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,37,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(280,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,37,'train/examples_per_sec',411575.56270096463,1797892636147);
+INSERT INTO metrics VALUES(281,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,38,'train/loss',3.6195945739746098,1797892636147);
+INSERT INTO metrics VALUES(282,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,38,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(283,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,38,'train/examples_per_sec',297214.08237474051,1797892636147);
+INSERT INTO metrics VALUES(284,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,39,'train/loss',3.3473176956176758,1797892636147);
+INSERT INTO metrics VALUES(285,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,39,'train/lr',0.005,1797892636147);
+INSERT INTO metrics VALUES(286,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,39,'train/examples_per_sec',397002.63014242466,1797892636147);
+INSERT INTO metrics VALUES(287,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,40,'train/loss',3.2239720821380615,1797892636148);
+INSERT INTO metrics VALUES(288,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,40,'train/lr',0.005,1797892636148);
+INSERT INTO metrics VALUES(289,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,40,'train/examples_per_sec',221166.30669546439,1797892636148);
+INSERT INTO metrics VALUES(290,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,40,'sys/cpu_pct',100.0,1797892636148);
+INSERT INTO metrics VALUES(291,'run_5127cfdcb2ee9afc','nd_68feb7773cfa9dd5',4,40,'sys/mem_used_bytes',21975531520.0,1797892636148);
+INSERT INTO metrics VALUES(292,'run_5127cfdcb2ee9afc',NULL,4,40,'round/duration_ms',223.0,1797892636153);
+INSERT INTO metrics VALUES(293,'run_5127cfdcb2ee9afc',NULL,4,40,'round/outer_update_norm',2.2688875208394213,1797892636153);
+INSERT INTO metrics VALUES(294,'run_5127cfdcb2ee9afc',NULL,4,40,'round/train_loss',3.2239720821380615,1797892636153);
+INSERT INTO metrics VALUES(295,'run_5127cfdcb2ee9afc',NULL,4,40,'eval/holdout_loss',6.2961096129441625,1797892636153);
+INSERT INTO metrics VALUES(296,'run_5127cfdcb2ee9afc',NULL,4,40,'eval/neighbor_accuracy',0.11965811965811966,1797892636153);
+PRAGMA writable_schema=ON;
+CREATE TABLE IF NOT EXISTS sqlite_sequence(name,seq);
+DELETE FROM sqlite_sequence;
+INSERT INTO sqlite_sequence VALUES('metrics',296);
+CREATE INDEX dataset_versions_id ON dataset_versions(id);
+CREATE INDEX metrics_run_seq ON metrics(run_id, seq);
+PRAGMA writable_schema=OFF;
+COMMIT;

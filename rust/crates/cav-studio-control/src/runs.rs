@@ -5,30 +5,50 @@ use std::io::Write;
 use std::sync::Arc;
 
 use cav_studio_proto::{
-    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, Checkpoint,
-    CreateArchitecture, CreateRun, DatasetKind, InferRequest, InferResponse, Member, MetricsPage,
-    Promote, Recipe, RoundRecord, Run, RunState, Task, defaults,
+    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, CreateArchitecture, CreateRun,
+    DatasetKind, Event, InferRequest, InferResponse, InputSpec, Layer, Member, MetricsPage,
+    Promote, Recipe, Run, RunState, Task, TokenizerKind, defaults,
 };
+use serde_json::json;
 
-use crate::engine::VocabRef;
+use crate::engine::{Lang, VocabRef};
 use crate::error::{ApiErr, ApiResult};
-use crate::state::{App, Phase, RunRt};
+use crate::state::{App, Counts, Phase, RunRt};
 use crate::store::RunExtra;
 use crate::util::{new_id, now_ms, write_atomic};
 
+/// Raw metric points per page at most.
 pub const METRICS_PAGE: u32 = 10_000;
 
-pub fn dataset_kind_for(task: Task) -> DatasetKind {
+/// The data a task trains on (a language model: text, or pairs to fine-tune).
+pub fn dataset_kinds_for(task: Task) -> &'static [DatasetKind] {
     match task {
-        Task::EmbeddingSgns => DatasetKind::Text,
-        Task::EmbeddingContrastive => DatasetKind::Pairs,
-        Task::Classifier => DatasetKind::Labeled,
-        _ => DatasetKind::Text,
+        Task::EmbeddingSgns => &[DatasetKind::Text],
+        Task::EmbeddingContrastive => &[DatasetKind::Pairs],
+        Task::Classifier => &[DatasetKind::Labeled],
+        Task::CausalLm => &[DatasetKind::Text, DatasetKind::Pairs],
+        _ => &[DatasetKind::Text],
     }
 }
 
+/// The smallest `max_len` of the spec's positional embeddings, if any.
+fn positional_max_len(layers: &[Layer]) -> Option<u32> {
+    layers
+        .iter()
+        .filter_map(|l| match l {
+            Layer::PositionalEmbedding { max_len } => Some(*max_len),
+            Layer::Residual { layers } | Layer::Repeat { layers, .. } => positional_max_len(layers),
+            _ => None,
+        })
+        .min()
+}
+
+/// Largest vocabulary of a `byte_bpe` tokenizer.
+pub const MAX_BPE_VOCAB: u32 = 1 << 20;
+
 /// Checks a recipe and fills the task parameters it lacks with defaults.
-pub fn validate_recipe(task: Task, mut r: Recipe) -> Result<Recipe, String> {
+pub fn validate_recipe(spec: &ArchitectureSpec, mut r: Recipe) -> Result<Recipe, String> {
+    let task = spec.task;
     let d = defaults::recipe(task);
     if r.rounds == 0 || r.rounds > 1_000_000 {
         return Err("rounds must be between 1 and 1000000".into());
@@ -74,6 +94,39 @@ pub fn validate_recipe(task: Task, mut r: Recipe) -> Result<Recipe, String> {
     if task == Task::EmbeddingContrastive && r.contrastive.is_none() {
         r.contrastive = d.contrastive;
     }
+    if !(r.grad_clip.is_finite() && r.grad_clip >= 0.0) {
+        return Err("grad_clip must be zero or positive".into());
+    }
+    if r.tokenizer.kind == TokenizerKind::ByteBpe
+        && !(258..=MAX_BPE_VOCAB).contains(&r.tokenizer.vocab_size)
+    {
+        return Err(format!(
+            "tokenizer.vocab_size must be between 258 and {MAX_BPE_VOCAB} for byte_bpe"
+        ));
+    }
+    if task == Task::CausalLm {
+        if r.lm.is_none() {
+            r.lm = defaults::lm_recipe().lm;
+        }
+        let seq_len = r.lm.as_ref().map(|l| l.seq_len).unwrap_or(0);
+        if seq_len < 2 {
+            return Err("lm.seq_len must be at least 2".into());
+        }
+        if let Some(InputSpec::Tokens { max_len }) = spec.input
+            && seq_len > max_len
+        {
+            return Err(format!(
+                "lm.seq_len ({seq_len}) is longer than the input's max_len ({max_len})"
+            ));
+        }
+        if let Some(max_len) = positional_max_len(&spec.layers)
+            && seq_len > max_len
+        {
+            return Err(format!(
+                "lm.seq_len ({seq_len}) is longer than the positional embedding ({max_len})"
+            ));
+        }
+    }
     Ok(r)
 }
 
@@ -92,7 +145,7 @@ pub fn resolve_architecture(
         }
         ArchitectureRef::Template { id } => app
             .engine
-            .templates()
+            .templates(Lang::En)
             .into_iter()
             .find(|t| &t.id == id)
             .map(|t| (t.spec, None))
@@ -103,17 +156,9 @@ pub fn resolve_architecture(
 
 pub fn get(app: &App, id: &str) -> ApiResult<Run> {
     app.lock()
-        .runs
-        .get(id)
-        .map(|r| r.run.clone())
+        .run_snapshot(id)?
+        .map(|(r, _)| r)
         .ok_or_else(|| ApiErr::not_found(format!("run {id}")))
-}
-
-pub fn list(app: &App) -> Vec<Run> {
-    let g = app.lock();
-    let mut runs: Vec<Run> = g.runs.values().map(|r| r.run.clone()).collect();
-    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
-    runs
 }
 
 pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
@@ -121,7 +166,7 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
     if name.is_empty() {
         return Err(ApiErr::invalid("the run needs a name"));
     }
-    let (version, kind) = app
+    let (version, dataset_id, kind) = app
         .lock()
         .store
         .find_version(&req.dataset_version)?
@@ -129,18 +174,17 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
             ApiErr::invalid(format!("unknown dataset version {}", req.dataset_version))
         })?;
     let (spec, architecture_id) = resolve_architecture(app, &req.architecture)?;
-    if dataset_kind_for(spec.task) != kind {
+    let kinds = dataset_kinds_for(spec.task);
+    if !kinds.contains(&kind) {
         return Err(ApiErr::invalid(
             format!(
                 "a {:?} model trains on {:?} data, but this dataset is {:?}",
-                spec.task,
-                dataset_kind_for(spec.task),
-                kind
+                spec.task, kinds, kind
             )
             .to_lowercase(),
         ));
     }
-    let recipe = validate_recipe(spec.task, req.recipe.clone()).map_err(ApiErr::invalid)?;
+    let recipe = validate_recipe(&spec, req.recipe.clone()).map_err(ApiErr::invalid)?;
     {
         let g = app.lock();
         for n in &req.nodes.ids {
@@ -161,12 +205,7 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
         Some(p) => {
             let parent = get(app, &p.run_id)
                 .map_err(|_| ApiErr::invalid(format!("unknown parent run {}", p.run_id)))?;
-            let has = app
-                .lock()
-                .store
-                .list_checkpoints(&p.run_id)?
-                .iter()
-                .any(|c| c.round == p.round);
+            let has = app.lock().store.has_checkpoint(&p.run_id, p.round)?;
             let ckpt_path = app.paths.checkpoint(&p.run_id, p.round);
             if !has || !ckpt_path.exists() {
                 return Err(ApiErr::invalid(format!(
@@ -191,25 +230,29 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
         let vocab = match &parent_blobs {
             Some((v, _)) => engine.vocab_parse(v).map_err(|e| e.0)?,
             None => engine
-                .vocab_build(&data.view(), &recipe2.vocab)
+                .vocab_build(spec2.task, &data.view(), &recipe2.tokenizer, &recipe2.vocab)
                 .map_err(|e| e.0)?,
         };
         let num_labels = (spec2.task == Task::Classifier).then_some(vocab.labels.len() as u32);
         if num_labels.is_some_and(|n| n < 2) {
             return Err("a classifier needs at least 2 labels in the training split".into());
         }
-        let analysis = engine.analyze(&AnalyzeRequest {
-            spec: spec2.clone(),
-            vocab_size: vocab.size,
-            num_labels,
-            recipe: Some(recipe2.clone()),
-        });
+        let analysis = engine.analyze(
+            &AnalyzeRequest {
+                spec: spec2.clone(),
+                vocab_size: vocab.size,
+                num_labels,
+                recipe: Some(recipe2.clone()),
+            },
+            Lang::En,
+        );
         if !analysis.valid {
             return Err(format!(
                 "invalid architecture: {}",
                 analysis.errors.join("; ")
             ));
         }
+        crate::engines::check_choice(recipe2.engine, &analysis.trainable_with)?;
         let vref = VocabRef {
             id: &vocab.id,
             json: &vocab.json,
@@ -228,11 +271,18 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
             }
             None => fresh,
         };
-        Ok((vocab, num_labels, analysis.params, signature, initial))
+        Ok((
+            vocab,
+            num_labels,
+            analysis.params,
+            signature,
+            initial,
+            analysis.trainable_with,
+        ))
     })
     .await?
     .map_err(ApiErr::invalid)?;
-    let (vocab, num_labels, params, signature, initial) = prepared;
+    let (vocab, num_labels, params, signature, initial, trainable_with) = prepared;
 
     write_atomic(&app.paths.vocab(&id), &vocab.json)?;
     write_atomic(&app.paths.checkpoint(&id, 0), &initial)?;
@@ -279,31 +329,33 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
         failed_attempts: 0,
         auto: req.nodes.ids.is_empty() && req.nodes.auto,
         max_nodes: req.nodes.max,
+        dataset_id: Some(dataset_id),
+        trainable_with: Some(trainable_with),
     };
     {
         let mut g = app.lock();
-        let ckpt = Checkpoint {
+        let ckpt = cav_studio_proto::Checkpoint {
             round: 0,
             created_at: now,
             bytes: initial.len() as u64,
             eval: None,
         };
         g.store.transaction(|s| {
-            s.save_run(&run, &extra)?;
-            s.insert_checkpoint(&id, &ckpt)
+            s.save_run(&run, &extra, now)?;
+            s.insert_checkpoint(&id, &ckpt, crate::store::NO_SCORE)
         })?;
-        g.runs.insert(
-            id.clone(),
-            RunRt {
-                run: run.clone(),
-                extra,
-                phase: Phase::Idle,
-                speeds: Default::default(),
-                last_failure: None,
-            },
-        );
+        g.runs.insert(id.clone(), RunRt::new(run.clone(), extra));
         g.emit_run(&app.events, &id);
+        g.activity(
+            &app.events,
+            "run_created",
+            Some((&id, &run.name)),
+            None,
+            json!({"task": run.architecture.task, "dataset_version": run.dataset_version,
+                   "parent": run.parent, "params": run.params}),
+        );
     }
+    Counts::add(&app.counts.runs);
     tracing::info!(run = %id, "run created");
     app.wake.notify_one();
     Ok(run)
@@ -311,34 +363,24 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
 
 pub fn delete(app: &App, id: &str) -> ApiResult<()> {
     let mut g = app.lock();
-    let rt = g
-        .runs
-        .get(id)
-        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
-    if rt.run.state == RunState::Running || matches!(rt.phase, Phase::Closing(_)) {
-        return Err(ApiErr::conflict("the run is running; stop it first"));
+    match g.runs.get(id) {
+        Some(rt) => {
+            if rt.run.state == RunState::Running || matches!(rt.phase, Phase::Closing(_)) {
+                return Err(ApiErr::conflict("the run is running; stop it first"));
+            }
+        }
+        None => {
+            if g.store.load_run(id)?.is_none() {
+                return Err(ApiErr::not_found(format!("run {id}")));
+            }
+        }
     }
     g.store.transaction(|s| s.delete_run(id))?;
     g.runs.remove(id);
     drop(g);
+    Counts::sub(&app.counts.runs);
     let _ = std::fs::remove_dir_all(app.paths.run_dir(id));
     Ok(())
-}
-
-pub fn rounds(app: &App, id: &str) -> ApiResult<Vec<RoundRecord>> {
-    let g = app.lock();
-    if !g.runs.contains_key(id) {
-        return Err(ApiErr::not_found(format!("run {id}")));
-    }
-    Ok(g.store.list_rounds(id)?)
-}
-
-pub fn checkpoints(app: &App, id: &str) -> ApiResult<Vec<Checkpoint>> {
-    let g = app.lock();
-    if !g.runs.contains_key(id) {
-        return Err(ApiErr::not_found(format!("run {id}")));
-    }
-    Ok(g.store.list_checkpoints(id)?)
 }
 
 pub fn metrics(
@@ -347,61 +389,73 @@ pub fn metrics(
     since: u64,
     names: &[String],
     node: Option<&str>,
+    limit: u32,
 ) -> ApiResult<MetricsPage> {
-    let g = app.lock();
-    if !g.runs.contains_key(id) {
+    let known = app.lock().runs.contains_key(id);
+    let conn = app.read();
+    if !known && !crate::store::run_exists(&conn, id)? {
         return Err(ApiErr::not_found(format!("run {id}")));
     }
-    let points = g
-        .store
-        .query_metrics(id, since, names, node, METRICS_PAGE)?;
+    let points =
+        crate::store::query_metrics(&conn, id, since, names, node, limit.clamp(1, METRICS_PAGE))?;
     let next_seq = points.last().map(|p| p.seq).unwrap_or(since);
     Ok(MetricsPage { points, next_seq })
 }
 
 pub fn promote(app: &App, id: &str, req: Promote) -> ApiResult<Run> {
     let mut g = app.lock();
-    let rt = g
-        .runs
-        .get(id)
+    let (run, extra) = g
+        .run_snapshot(id)?
         .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
     let round = req
         .round
-        .or(rt.run.best.as_ref().map(|b| b.round))
+        .or(run.best.as_ref().map(|b| b.round))
         .ok_or_else(|| ApiErr::invalid("no evaluated round to promote yet"))?;
-    if !g
-        .store
-        .list_checkpoints(id)?
-        .iter()
-        .any(|c| c.round == round)
-    {
+    if !g.store.has_checkpoint(id, round)? {
         return Err(ApiErr::invalid(format!("round {round} has no checkpoint")));
     }
-    g.runs.get_mut(id).expect("checked").run.champion = Some(round);
-    g.save_run(id);
-    g.emit_run(&app.events, id);
-    Ok(g.runs[id].run.clone())
+    let run = if let Some(rt) = g.runs.get_mut(id) {
+        rt.run.champion = Some(round);
+        g.save_run(&app.events, id);
+        g.emit_run(&app.events, id);
+        g.runs[id].run.clone()
+    } else {
+        let mut run = run;
+        run.champion = Some(round);
+        g.store.save_run(&run, &extra, now_ms())?;
+        app.events.send(Event::RunUpdated { run: run.clone() });
+        run
+    };
+    g.activity(
+        &app.events,
+        "promoted",
+        Some((id, &run.name)),
+        None,
+        json!({"round": round}),
+    );
+    Ok(run)
 }
 
 /// The round served by inference and export: the asked one, else the
 /// champion, else the latest checkpoint.
 fn pick_round(app: &App, id: &str, asked: Option<u32>) -> ApiResult<(Run, RunExtra, u32)> {
     let g = app.lock();
-    let rt = g
-        .runs
-        .get(id)
+    let (run, extra) = g
+        .run_snapshot(id)?
         .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
-    let ckpts = g.store.list_checkpoints(id)?;
-    let round = asked
-        .or(rt.run.champion)
-        .or(ckpts.iter().map(|c| c.round).max())
-        .ok_or_else(|| ApiErr::not_found("the run has no checkpoint"))?;
-    if !ckpts.iter().any(|c| c.round == round) {
+    let round = match asked.or(run.champion) {
+        Some(r) => r,
+        None => g
+            .store
+            .latest_checkpoint(id)?
+            .ok_or_else(|| ApiErr::not_found("the run has no checkpoint"))?,
+    };
+    if !g.store.has_checkpoint(id, round)? {
         return Err(ApiErr::not_found(format!(
             "round {round} has no checkpoint"
         )));
     }
-    Ok((rt.run.clone(), rt.extra.clone(), round))
+    Ok((run, extra, round))
 }
 
 pub async fn infer(app: &Arc<App>, id: &str, req: InferRequest) -> ApiResult<InferResponse> {
@@ -477,24 +531,47 @@ pub async fn export(app: &Arc<App>, id: &str, asked: Option<u32>) -> ApiResult<(
 
 // ───────────────────────────── architectures ─────────────────────────────
 
-/// Validates a spec with a nominal vocabulary (and 2 labels for classifiers).
-pub fn check_spec(app: &App, spec: &ArchitectureSpec) -> ApiResult<()> {
-    if spec.schema != 1 {
-        return Err(ApiErr::invalid("schema must be 1"));
+/// Vocabulary size of the analyses that check saved architectures.
+pub const NOMINAL_VOCAB: u32 = 1000;
+
+/// Validates a spec with a nominal vocabulary (and 2 labels for
+/// classifiers); answers its parameter count.
+pub fn check_spec(app: &App, spec: &ArchitectureSpec, vocab_size: u32) -> ApiResult<u64> {
+    if !matches!(spec.schema, 1 | 2) {
+        return Err(ApiErr::invalid("schema must be 1 or 2"));
     }
-    let analysis = app.engine.analyze(&AnalyzeRequest {
-        spec: spec.clone(),
-        vocab_size: 1000,
-        num_labels: (spec.task == Task::Classifier).then_some(2),
-        recipe: None,
-    });
+    let analysis = app.engine.analyze(
+        &AnalyzeRequest {
+            spec: spec.clone(),
+            vocab_size,
+            num_labels: (spec.task == Task::Classifier).then_some(2),
+            recipe: None,
+        },
+        Lang::En,
+    );
     if !analysis.valid {
         return Err(ApiErr::invalid(format!(
             "invalid architecture: {}",
             analysis.errors.join("; ")
         )));
     }
-    Ok(())
+    Ok(analysis.params)
+}
+
+/// The vocabulary an architecture's parameters are counted at: its
+/// template's reference vocabulary, else [`NOMINAL_VOCAB`].
+pub fn params_vocab(app: &App, source: &str) -> u32 {
+    source
+        .strip_prefix("template:")
+        .and_then(|id| {
+            app.engine
+                .templates(Lang::En)
+                .into_iter()
+                .find(|t| t.id == id)
+        })
+        .map(|t| t.reference_vocab)
+        .filter(|v| *v > 0)
+        .unwrap_or(NOMINAL_VOCAB)
 }
 
 pub fn create_architecture(app: &App, req: CreateArchitecture) -> ApiResult<Architecture> {
@@ -502,18 +579,53 @@ pub fn create_architecture(app: &App, req: CreateArchitecture) -> ApiResult<Arch
     if name.is_empty() {
         return Err(ApiErr::invalid("the architecture needs a name"));
     }
-    check_spec(app, &req.spec)?;
+    let source = req
+        .source
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "user".into());
+    let params = check_spec(app, &req.spec, params_vocab(app, &source))?;
     let a = Architecture {
         id: new_id("ar"),
         name,
         spec: req.spec,
         created_at: now_ms(),
-        source: req
-            .source
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "user".into()),
-        params: None,
+        source,
+        params: Some(params),
     };
     app.lock().store.insert_architecture(&a)?;
+    Counts::add(&app.counts.architectures);
     Ok(a)
+}
+
+pub fn delete_architecture(app: &App, id: &str) -> ApiResult<()> {
+    if !app.lock().store.delete_architecture(id)? {
+        return Err(ApiErr::not_found(format!("architecture {id}")));
+    }
+    Counts::sub(&app.counts.architectures);
+    Ok(())
+}
+
+/// Counts the parameters of architectures saved by the v1 control, which
+/// did not (at most 10 000 per start).
+pub fn backfill_params(app: &App) {
+    let missing = match app.lock().store.architectures_without_params() {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::error!("reading architectures: {e}");
+            return;
+        }
+    };
+    for mut a in missing {
+        let vocab = params_vocab(app, &a.source);
+        let Ok(params) = check_spec(app, &a.spec, vocab) else {
+            continue;
+        };
+        if params == 0 {
+            continue;
+        }
+        a.params = Some(params);
+        if let Err(e) = app.lock().store.set_architecture_params(&a) {
+            tracing::error!(architecture = %a.id, "saving params: {e}");
+        }
+    }
 }

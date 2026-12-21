@@ -5,17 +5,26 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cav_studio_proto::{
-    AgentCommand, DatasetKind, Event, Member, MemberOutcome, MetricPoint, Node, NodeId, NodeState,
-    NodeWork, Run, RunId, RunState, Shard, SystemSample, WorkId, WorkResultMeta,
+    ActivityItem, AgentCommand, DatasetKind, EngineKind, Event, Member, MemberOutcome, MetricPoint,
+    Node, NodeId, NodeState, NodeWork, Run, RunId, RunState, Shard, SystemSample, WorkId,
+    WorkResultMeta,
 };
+use rusqlite::Connection;
+use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
 use crate::engine::SharedEngine;
 use crate::paths::Paths;
 use crate::store::{RunExtra, Store};
+
+/// Default cap of a `path` dataset source.
+pub const DEFAULT_MAX_PATH_BYTES: u64 = 4 << 30;
+/// Finished runs kept in memory (the others are read from the store).
+pub const FINISHED_RUNS_IN_MEMORY: usize = 64;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -27,6 +36,8 @@ pub struct Config {
     pub lease_secs: u32,
     /// Period of the coordinator's housekeeping tick.
     pub tick_ms: u64,
+    /// Largest total size of the files a `path` dataset source may read.
+    pub max_path_bytes: u64,
 }
 
 impl Config {
@@ -38,6 +49,7 @@ impl Config {
             heartbeat_secs: 5,
             lease_secs: 30,
             tick_ms: 250,
+            max_path_bytes: DEFAULT_MAX_PATH_BYTES,
         }
     }
 }
@@ -49,6 +61,11 @@ pub struct App {
     pub admin_token: String,
     pub key: [u8; 32],
     pub inner: Mutex<Inner>,
+    /// A second store connection for lists and charts: they never wait for
+    /// the coordinator's lock. Never lock `inner` while holding it.
+    pub reader: Mutex<Connection>,
+    /// Row counts answered as `total` of unfiltered lists.
+    pub counts: Counts,
     pub events: EventHub,
     /// Wakes the coordinator loop before its next tick.
     pub wake: Notify,
@@ -68,6 +85,35 @@ impl App {
     }
     pub fn lease_ms(&self) -> i64 {
         self.cfg.lease_secs as i64 * 1000
+    }
+    pub fn read(&self) -> MutexGuard<'_, Connection> {
+        self.reader.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// Counters of the tables whose `total` would otherwise need a full count.
+#[derive(Debug, Default)]
+pub struct Counts {
+    pub runs: AtomicU64,
+    pub datasets: AtomicU64,
+    pub architectures: AtomicU64,
+}
+
+impl Counts {
+    pub fn get(c: &AtomicU64) -> u64 {
+        c.load(Ordering::Relaxed)
+    }
+    pub fn add(c: &AtomicU64) {
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+    pub fn sub(c: &AtomicU64) {
+        let mut v = c.load(Ordering::Relaxed);
+        while v > 0 {
+            match c.compare_exchange_weak(v, v - 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(now) => v = now,
+            }
+        }
     }
 }
 
@@ -96,7 +142,7 @@ pub struct Inner {
     pub nodes: BTreeMap<NodeId, NodeRt>,
     /// token hash → node id
     pub tokens: HashMap<String, NodeId>,
-    /// Every run, finished ones included.
+    /// Runs not finished, and the last finished ones; the store has all.
     pub runs: BTreeMap<RunId, RunRt>,
 }
 
@@ -122,11 +168,36 @@ pub struct RunRt {
     pub run: Run,
     pub extra: RunExtra,
     pub phase: Phase,
-    /// Examples/s of each node in its last finished unit of this run.
-    pub speeds: HashMap<NodeId, f64>,
+    /// Examples/s of each node with each engine in this run (smoothed).
+    pub speeds: HashMap<(NodeId, EngineKind), f64>,
     /// Last error a member reported.
     pub last_failure: Option<String>,
+    /// The state last written to the store (a change is a `run_state` line
+    /// of the activity feed).
+    pub saved_state: RunState,
+    /// Why no round can start (no member can train): shown as `Run.error`
+    /// while it lasts.
+    pub waiting: Option<String>,
 }
+
+impl RunRt {
+    pub fn new(run: Run, extra: RunExtra) -> RunRt {
+        // A reason to wait saved before a restart is cleared like a new one.
+        let waiting = run.error.clone().filter(|e| e.starts_with(WAITING_PREFIX));
+        RunRt {
+            saved_state: run.state,
+            run,
+            extra,
+            phase: Phase::Idle,
+            speeds: HashMap::new(),
+            last_failure: None,
+            waiting,
+        }
+    }
+}
+
+/// How the reason a run waits for members starts (in `run.error`).
+pub const WAITING_PREFIX: &str = "waiting for members that can train this run";
 
 #[derive(Debug)]
 pub enum Phase {
@@ -154,6 +225,8 @@ pub struct UnitRt {
     pub batch: u32,
     pub seed: u64,
     pub status: UnitStatus,
+    pub engine: EngineKind,
+    pub device: Option<String>,
     pub lease_until: i64,
     pub claimed_at: Option<i64>,
     pub last_sys_t: i64,
@@ -265,12 +338,103 @@ impl Inner {
         }
     }
 
-    pub fn save_run(&self, id: &str) {
-        if let Some(r) = self.runs.get(id)
-            && let Err(e) = self.store.save_run(&r.run, &r.extra)
-        {
+    /// Writes the run to the store; a new state is a line of the activity feed.
+    pub fn save_run(&mut self, events: &EventHub, id: &str) {
+        let now = crate::util::now_ms();
+        let Some(r) = self.runs.get_mut(id) else {
+            return;
+        };
+        if let Err(e) = self.store.save_run(&r.run, &r.extra, now) {
             tracing::error!(run = id, "saving run: {e}");
+            return;
         }
+        if r.saved_state != r.run.state {
+            let from = r.saved_state;
+            r.saved_state = r.run.state;
+            let mut data =
+                serde_json::json!({"state": r.run.state, "from": from, "round": r.run.round});
+            if let Some(e) = &r.run.error {
+                data["error"] = Value::from(e.as_str());
+            }
+            let (rid, name) = (r.run.id.clone(), r.run.name.clone());
+            self.activity(events, "run_state", Some((&rid, &name)), None, data);
+        }
+    }
+
+    /// The display name of a node, if known.
+    pub fn node_name(&self, id: &str) -> Option<String> {
+        self.nodes.get(id).map(|n| n.node.name.clone())
+    }
+
+    /// Writes a line of the activity feed and sends it as an event.
+    pub fn activity(
+        &self,
+        events: &EventHub,
+        kind: &str,
+        run: Option<(&str, &str)>,
+        node: Option<&str>,
+        data: Value,
+    ) {
+        let mut item = ActivityItem {
+            seq: 0,
+            t: crate::util::now_ms(),
+            kind: kind.to_string(),
+            run_id: run.map(|r| r.0.to_string()),
+            node_id: node.map(String::from),
+            run_name: run.map(|r| r.1.to_string()),
+            node_name: node.and_then(|n| self.node_name(n)),
+            data,
+        };
+        match self.store.insert_activity(&mut item) {
+            Ok(()) => events.send(Event::Activity { item }),
+            Err(e) => tracing::error!("saving activity: {e}"),
+        }
+    }
+
+    /// A run with its extra state, from memory or from the store.
+    pub fn run_snapshot(&self, id: &str) -> rusqlite::Result<Option<(Run, RunExtra)>> {
+        if let Some(r) = self.runs.get(id) {
+            return Ok(Some((r.run.clone(), r.extra.clone())));
+        }
+        self.store.load_run(id)
+    }
+
+    /// Drops the oldest finished runs from memory, keeping
+    /// [`FINISHED_RUNS_IN_MEMORY`] of them.
+    pub fn evict_finished(&mut self) {
+        let mut finished: Vec<(i64, String)> = self
+            .runs
+            .values()
+            .filter(|r| r.run.state.finished() && matches!(r.phase, Phase::Idle))
+            .map(|r| {
+                (
+                    r.run.finished_at.unwrap_or(r.run.created_at),
+                    r.run.id.clone(),
+                )
+            })
+            .collect();
+        if finished.len() <= FINISHED_RUNS_IN_MEMORY {
+            return;
+        }
+        finished.sort();
+        let excess = finished.len() - FINISHED_RUNS_IN_MEMORY;
+        for (_, id) in finished.into_iter().take(excess) {
+            self.runs.remove(&id);
+        }
+    }
+}
+
+/// Whether a run state is final.
+pub trait Finished {
+    fn finished(&self) -> bool;
+}
+
+impl Finished for RunState {
+    fn finished(&self) -> bool {
+        matches!(
+            self,
+            RunState::Completed | RunState::Failed | RunState::Stopped
+        )
     }
 }
 

@@ -2,7 +2,7 @@
 //! members' results are weighted, which checkpoints are kept, which
 //! evaluation is the best. Kept free of I/O so they are tested directly.
 
-use cav_studio_proto::{Balance, EvalReport};
+use cav_studio_proto::{Balance, EvalReport, Task};
 
 /// Each member's share of `global_batch`. `speeds[i]` is member `i`'s
 /// examples/s in its last round, if measured. Shares sum to `global_batch`
@@ -103,6 +103,26 @@ pub fn eval_score(e: &EvalReport) -> f64 {
         .unwrap_or(-e.holdout_loss)
 }
 
+/// The score of a task's evaluation: language models are compared by
+/// held-out loss alone (lower is better), the others by [`eval_score`].
+pub fn score_for(task: Task, e: &EvalReport) -> f64 {
+    if task == Task::CausalLm {
+        -e.holdout_loss
+    } else {
+        eval_score(e)
+    }
+}
+
+/// [`better`] for a task: language models keep the lowest held-out loss.
+pub fn better_for(task: Task, candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
+    if task != Task::CausalLm {
+        return better(candidate, best);
+    }
+    candidate.holdout_loss.is_finite()
+        && best
+            .is_none_or(|b| !b.holdout_loss.is_finite() || candidate.holdout_loss < b.holdout_loss)
+}
+
 /// Whether `candidate` beats `best`: a higher score, or the same score with a
 /// lower held-out loss. Accuracy saturates (the toy data reaches 100 % in the
 /// first round), and without the tie-break the best round stayed at the first
@@ -124,6 +144,32 @@ pub fn better(candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_models_keep_the_lowest_holdout_loss() {
+        let e = |loss: f64, acc: Option<f64>| EvalReport {
+            round: 1,
+            holdout_loss: loss,
+            neighbor_accuracy: None,
+            accuracy: acc,
+            perplexity: Some(loss.exp()),
+        };
+        // A token accuracy does not decide for a language model.
+        assert!(better_for(
+            Task::CausalLm,
+            &e(2.0, Some(0.1)),
+            Some(&e(3.0, Some(0.9)))
+        ));
+        assert!(!better_for(
+            Task::CausalLm,
+            &e(3.0, Some(0.9)),
+            Some(&e(2.0, Some(0.1)))
+        ));
+        assert!(better_for(Task::CausalLm, &e(3.0, None), None));
+        assert!(!better_for(Task::CausalLm, &e(f64::NAN, None), None));
+        assert_eq!(score_for(Task::CausalLm, &e(2.0, Some(0.5))), -2.0);
+        assert_eq!(score_for(Task::Classifier, &e(2.0, Some(0.5))), 0.5);
+    }
 
     #[test]
     fn equal_split_sums_to_the_global_batch() {

@@ -12,14 +12,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cav_studio_proto::{
-    AgentCommand, Checkpoint, EvalReport, Event, Member, MemberOutcome, MembershipChange,
-    MetricPoint, Pending, RoundMember, RoundRecord, Run, RunState, Shard, WorkMetrics,
-    WorkResultMeta, WorkUnit,
+    AgentCommand, Checkpoint, EngineKind, EvalReport, Event, Member, MemberOutcome,
+    MembershipChange, MetricPoint, NodeId, Pending, RoundMember, RoundRecord, Run, RunState, Shard,
+    Task, WorkMetrics, WorkResultMeta, WorkUnit,
 };
+use serde_json::json;
 
+use crate::engines;
 use crate::error::{ApiErr, ApiResult};
 use crate::plan;
-use crate::state::{App, Inner, Phase, RoundRt, RunRt, SharedApp, UnitRt, UnitStatus};
+use crate::state::{App, Finished, Inner, Phase, RoundRt, RunRt, SharedApp, UnitRt, UnitStatus};
 use crate::util::{new_id, now_ms, write_atomic};
 
 /// Retried rounds in a row where every member failed before the run fails.
@@ -65,6 +67,7 @@ pub fn tick_once(app: &SharedApp) {
         for id in running {
             advance_run(app, &mut g, &id, now, &mut closes);
         }
+        g.evict_finished();
     }
     for job in closes {
         let app = app.clone();
@@ -109,12 +112,70 @@ fn check_liveness(app: &App, g: &mut Inner, now: i64) {
             tracing::info!(node = %id, "node back online");
         }
         g.emit_node(&app.events, id);
+        let (state, from) = if *offline {
+            ("offline", "online")
+        } else {
+            ("online", "offline")
+        };
+        g.activity(
+            &app.events,
+            "node_state",
+            None,
+            Some(id),
+            json!({"state": state, "from": from}),
+        );
     }
 }
 
 /// Whether `node` can take a unit now: available and not holding one anywhere.
 fn node_free(g: &Inner, node: &str) -> bool {
     g.nodes.get(node).is_some_and(|n| n.available()) && g.node_work(node).is_none()
+}
+
+/// The engine and device `node` would train run `rt` with.
+fn assignment(g: &Inner, rt: &RunRt, node: &str) -> engines::Assignment {
+    let n = g
+        .nodes
+        .get(node)
+        .ok_or_else(|| format!("node {node} is unknown"))?;
+    engines::assign(
+        rt.run.recipe.engine,
+        rt.extra.trainable_with.as_deref(),
+        &n.node,
+    )
+}
+
+fn waiting_text(reasons: &[String]) -> String {
+    format!("{}: {}", crate::state::WAITING_PREFIX, reasons.join("; "))
+}
+
+/// Shows why the run waits in `run.error` (cleared when it no longer
+/// waits); answers whether anything changed.
+fn set_waiting(rt: &mut RunRt, waiting: Option<String>) -> bool {
+    if rt.waiting == waiting {
+        return false;
+    }
+    if let Some(w) = &waiting {
+        tracing::warn!(run = %rt.run.id, "{w}");
+        rt.run.error = Some(w.clone());
+    } else if rt.run.error.is_some() && rt.run.error == rt.waiting {
+        rt.run.error = None;
+    }
+    rt.waiting = waiting;
+    true
+}
+
+/// Members that join or leave, as lines of the activity feed.
+fn member_activity(app: &App, g: &Inner, run: &Run, kind: &str, nodes: &[(NodeId, u32)]) {
+    for (n, round) in nodes {
+        g.activity(
+            &app.events,
+            kind,
+            Some((&run.id, &run.name)),
+            Some(n),
+            json!({"round": round}),
+        );
+    }
 }
 
 fn start_queued(app: &App, g: &mut Inner, now: i64) {
@@ -139,7 +200,11 @@ fn start_queued(app: &App, g: &mut Inner, now: i64) {
             let mut pick: Vec<String> = g
                 .nodes
                 .keys()
-                .filter(|n| node_free(g, n) && !in_other.contains(n.as_str()))
+                .filter(|n| {
+                    node_free(g, n)
+                        && !in_other.contains(n.as_str())
+                        && assignment(g, rt, n).is_ok()
+                })
                 .cloned()
                 .collect();
             if let Some(max) = rt.extra.max_nodes {
@@ -155,13 +220,41 @@ fn start_queued(app: &App, g: &mut Inner, now: i64) {
                 .run
                 .members
                 .iter()
-                .filter(|m| m.left_round.is_none() && node_free(g, &m.node_id))
+                .filter(|m| {
+                    m.left_round.is_none()
+                        && node_free(g, &m.node_id)
+                        && assignment(g, rt, &m.node_id).is_ok()
+                })
                 .count(),
         };
         if available < min {
+            // Members chosen by hand that cannot train the run: say why.
+            let waiting = if auto_pick.is_none() {
+                let active: Vec<&str> = rt
+                    .run
+                    .members
+                    .iter()
+                    .filter(|m| m.left_round.is_none())
+                    .map(|m| m.node_id.as_str())
+                    .collect();
+                let reasons: Vec<String> = active
+                    .iter()
+                    .filter_map(|n| assignment(g, rt, n).err())
+                    .collect();
+                (active.len() - reasons.len() < min && !reasons.is_empty())
+                    .then(|| waiting_text(&reasons))
+            } else {
+                None
+            };
+            let rt = g.runs.get_mut(&id).expect("listed above");
+            if set_waiting(rt, waiting) {
+                g.save_run(&app.events, &id);
+                g.emit_run(&app.events, &id);
+            }
             continue;
         }
         let rt = g.runs.get_mut(&id).expect("listed above");
+        set_waiting(rt, None);
         if let Some(pick) = auto_pick {
             rt.run.members = pick
                 .into_iter()
@@ -178,9 +271,18 @@ fn start_queued(app: &App, g: &mut Inner, now: i64) {
             rt.run.started_at = Some(now);
         }
         rt.phase = Phase::Idle;
+        let joined: Vec<(NodeId, u32)> = rt
+            .run
+            .members
+            .iter()
+            .filter(|m| m.left_round.is_none())
+            .map(|m| (m.node_id.clone(), m.joined_round.max(rt.run.round + 1)))
+            .collect();
         tracing::info!(run = %id, "run started");
-        g.save_run(&id);
+        g.save_run(&app.events, &id);
         g.emit_run(&app.events, &id);
+        let run = g.runs[&id].run.clone();
+        member_activity(app, g, &run, "member_joined", &joined);
     }
 }
 
@@ -260,7 +362,7 @@ fn advance_run(app: &App, g: &mut Inner, id: &str, now: i64, closes: &mut Vec<Cl
                         rt.run.error.as_deref().unwrap_or("")
                     );
                 }
-                g.save_run(id);
+                g.save_run(&app.events, id);
                 g.emit_run(&app.events, id);
             } else {
                 let eval = plan::eval_due(
@@ -284,18 +386,22 @@ fn advance_run(app: &App, g: &mut Inner, id: &str, now: i64, closes: &mut Vec<Cl
 
 /// A finished run has no boundary left: joins that never happened are
 /// forgotten and pending leaves end the membership after the last round.
-fn settle_pending(run: &mut Run) {
+/// Answers the members that left.
+fn settle_pending(run: &mut Run) -> Vec<(NodeId, u32)> {
     run.members.retain(|m| m.pending != Some(Pending::Join));
     let end = run.round + 1;
+    let mut left = Vec::new();
     for m in run.members.iter_mut() {
         if m.pending.take() == Some(Pending::Leave) {
             m.left_round = Some(end);
+            left.push((m.node_id.clone(), end));
         }
     }
+    left
 }
 
 /// Applies pending membership changes and starts the next round when
-/// enough members are available.
+/// enough members are available and can train it.
 fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
     let lease_ms = app.lease_ms();
     let Some(rt) = g.runs.get_mut(id) else { return };
@@ -303,28 +409,38 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
     if r > rt.run.recipe.rounds {
         rt.run.state = RunState::Completed;
         rt.run.finished_at.get_or_insert(now);
-        settle_pending(&mut rt.run);
-        g.save_run(id);
+        let left = settle_pending(&mut rt.run);
+        let run = rt.run.clone();
+        g.save_run(&app.events, id);
         g.emit_run(&app.events, id);
+        member_activity(app, g, &run, "member_left", &left);
         return;
     }
     // Round boundary: joins and leaves take effect here.
-    let mut changed = false;
+    let mut joined = Vec::new();
+    let mut left = Vec::new();
     for m in rt.run.members.iter_mut() {
         match m.pending {
             Some(Pending::Join) => {
                 m.pending = None;
                 m.joined_round = r;
-                changed = true;
+                joined.push((m.node_id.clone(), r));
             }
             Some(Pending::Leave) => {
                 m.pending = None;
                 m.left_round = Some(r);
-                changed = true;
+                left.push((m.node_id.clone(), r));
             }
             None => {}
         }
     }
+    let mut changed = !joined.is_empty() || !left.is_empty();
+    if changed {
+        let run = rt.run.clone();
+        member_activity(app, g, &run, "member_joined", &joined);
+        member_activity(app, g, &run, "member_left", &left);
+    }
+    let rt = &g.runs[id];
     let mut candidates: Vec<String> = rt
         .run
         .members
@@ -334,25 +450,43 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
         .collect();
     candidates.sort();
     candidates.dedup();
-    let eligible: Vec<String> = candidates.into_iter().filter(|n| node_free(g, n)).collect();
-    let rt = g.runs.get_mut(id).expect("checked above");
+    // Members free now, with the engine and device each would train with.
+    let mut eligible: Vec<(String, EngineKind, String)> = Vec::new();
+    let mut reasons: Vec<String> = Vec::new();
+    for n in candidates.iter().filter(|n| node_free(g, n)) {
+        match assignment(g, rt, n) {
+            Ok((engine, device)) => eligible.push((n.clone(), engine, device)),
+            Err(why) => reasons.push(why),
+        }
+    }
     let min = rt.run.recipe.min_nodes.max(1) as usize;
+    let waiting = (eligible.len() < min && !reasons.is_empty()).then(|| waiting_text(&reasons));
+    let priors: Vec<Option<f64>> = eligible
+        .iter()
+        .map(|(n, e, d)| engines::prior_flops(&g.nodes[n].node, *e, d))
+        .collect();
+    let rt = g.runs.get_mut(id).expect("checked above");
+    changed |= set_waiting(rt, waiting);
     if eligible.len() < min {
         if changed {
-            g.save_run(id);
+            g.save_run(&app.events, id);
             g.emit_run(&app.events, id);
         }
         return;
     }
     let recipe = &rt.run.recipe;
-    let speeds: Vec<Option<f64>> = eligible.iter().map(|n| rt.speeds.get(n).copied()).collect();
+    let measured: Vec<Option<f64>> = eligible
+        .iter()
+        .map(|(n, e, _)| rt.speeds.get(&(n.clone(), *e)).copied())
+        .collect();
+    let speeds = engines::balance_speeds(&measured, &priors);
     let batches = plan::split_batch(recipe.global_batch, &speeds, recipe.balance);
     let n = eligible.len() as u32;
     let units = eligible
         .iter()
         .zip(batches)
         .enumerate()
-        .map(|(i, (node, batch))| UnitRt {
+        .map(|(i, ((node, engine, device), batch))| UnitRt {
             id: new_id("wk"),
             node_id: node.clone(),
             shard: Shard {
@@ -362,6 +496,8 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
             batch,
             seed: app.engine.work_seed(recipe.seed, r, i as u32),
             status: UnitStatus::Assigned,
+            engine: *engine,
+            device: Some(device.clone()),
             lease_until: now + lease_ms,
             claimed_at: None,
             last_sys_t: 0,
@@ -378,10 +514,10 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
         units,
     });
     if changed {
-        g.save_run(id);
+        g.save_run(&app.events, id);
     }
     g.emit_run(&app.events, id);
-    for node in &eligible {
+    for (node, _, _) in &eligible {
         g.emit_node(&app.events, node);
     }
 }
@@ -515,31 +651,50 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
             rt.run.state = RunState::Failed;
             rt.run.finished_at = Some(now);
             rt.run.error = Some(e);
-            g.save_run(id);
+            g.save_run(&app.events, id);
             g.emit_run(&app.events, id);
             return;
         }
     };
-    let record = round_record(&job.round, now, closed.update_norm, closed.eval.clone());
+    let task = rt.run.architecture.task;
+    let mut eval = closed.eval;
+    if task == Task::CausalLm
+        && let Some(e) = eval.as_mut()
+        && e.perplexity.is_none()
+    {
+        e.perplexity = Some(e.holdout_loss.exp()).filter(|p| p.is_finite());
+    }
+    let seq_len = rt.run.recipe.lm.as_ref().map(|l| l.seq_len);
+    let record = round_record(
+        &job.round,
+        now,
+        closed.update_norm,
+        eval.clone(),
+        task,
+        seq_len,
+    );
     for m in record
         .members
         .iter()
-        .filter(|m| m.outcome == MemberOutcome::Done)
+        .filter(|m| m.outcome == MemberOutcome::Done && m.examples_per_sec > 0.0)
     {
-        rt.speeds.insert(m.node_id.clone(), m.examples_per_sec);
+        let key = (m.node_id.clone(), m.engine);
+        let smoothed = engines::smooth(rt.speeds.get(&key).copied(), m.examples_per_sec);
+        rt.speeds.insert(key, smoothed);
     }
     rt.run.round = r;
     rt.extra.failed_attempts = 0;
-    if let Some(e) = &closed.eval {
-        if plan::better(e, rt.run.best.as_ref()) {
+    if let Some(e) = &eval {
+        if plan::better_for(task, e, rt.run.best.as_ref()) {
             rt.run.best = Some(e.clone());
         }
         rt.run.last_eval = Some(e.clone());
     }
+    let mut left = Vec::new();
     if r >= rt.run.recipe.rounds && rt.run.state == RunState::Running {
         rt.run.state = RunState::Completed;
         rt.run.finished_at = Some(now);
-        settle_pending(&mut rt.run);
+        left = settle_pending(&mut rt.run);
         tracing::info!(run = id, "run completed");
     }
     rt.phase = Phase::Idle;
@@ -573,6 +728,9 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
         if let Some(a) = e.accuracy {
             points.push(point(id, r, step, "eval/accuracy", a, now));
         }
+        if let Some(p) = e.perplexity {
+            points.push(point(id, r, step, "eval/perplexity", p, now));
+        }
     }
     let keep: Vec<u32> = [
         rt.run.best.as_ref().map(|b| b.round),
@@ -582,27 +740,51 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
     .into_iter()
     .flatten()
     .collect();
+    let score = eval
+        .as_ref()
+        .map(|e| plan::score_for(task, e))
+        .filter(|s| s.is_finite())
+        .unwrap_or(crate::store::NO_SCORE);
     let checkpoint = Checkpoint {
         round: r,
         created_at: now,
         bytes: closed.checkpoint_bytes,
-        eval: closed.eval,
+        eval,
     };
     let res = g.store.transaction(|s| {
         s.insert_round(id, &record)?;
-        s.insert_checkpoint(id, &checkpoint)?;
+        s.insert_checkpoint(id, &checkpoint, score)?;
         s.insert_metrics(&mut points)?;
-        let rounds: Vec<u32> = s.list_checkpoints(id)?.iter().map(|c| c.round).collect();
-        for gone in plan::prune_checkpoints(&rounds, &keep) {
-            s.delete_checkpoint(id, gone)?;
-            let _ = std::fs::remove_file(app.paths.checkpoint(id, gone));
+        if s.count_checkpoints(id)? as usize > plan::KEEP_ALL_UP_TO {
+            for gone in s.thinnable_checkpoints(id)? {
+                if !keep.contains(&gone) {
+                    s.delete_checkpoint(id, gone)?;
+                    let _ = std::fs::remove_file(app.paths.checkpoint(id, gone));
+                }
+            }
         }
         Ok(())
     });
     if let Err(e) = res {
         tracing::error!(run = id, "saving round {r}: {e}");
     }
-    g.save_run(id);
+    g.save_run(&app.events, id);
+    let run = g.runs[id].run.clone();
+    g.activity(
+        &app.events,
+        "round_completed",
+        Some((id, &run.name)),
+        None,
+        json!({
+            "round": r,
+            "duration_ms": record.ended_at - record.started_at,
+            "train_loss": record.train_loss,
+            "holdout_loss": record.eval.as_ref().map(|e| e.holdout_loss),
+            "members": record.members.len(),
+            "done": record.members.iter().filter(|m| m.outcome == MemberOutcome::Done).count(),
+        }),
+    );
+    member_activity(app, &g, &run, "member_left", &left);
     tracing::info!(
         run = id,
         round = r,
@@ -636,7 +818,14 @@ fn point(run: &str, round: u32, step: u64, name: &str, value: f64, t: i64) -> Me
     }
 }
 
-pub fn round_record(round: &RoundRt, now: i64, norm: f64, eval: Option<EvalReport>) -> RoundRecord {
+pub fn round_record(
+    round: &RoundRt,
+    now: i64,
+    norm: f64,
+    eval: Option<EvalReport>,
+    task: Task,
+    seq_len: Option<u32>,
+) -> RoundRecord {
     let members: Vec<RoundMember> = round
         .units
         .iter()
@@ -651,6 +840,11 @@ pub fn round_record(round: &RoundRt, now: i64, norm: f64, eval: Option<EvalRepor
                 .map(|m| m.duration_ms)
                 .unwrap_or_else(|| u.claimed_at.map(|c| (now - c).max(0) as u64).unwrap_or(0));
             let examples = meta.map(|m| m.examples).unwrap_or(0);
+            let examples_per_sec = if duration_ms > 0 {
+                examples as f64 * 1000.0 / duration_ms as f64
+            } else {
+                0.0
+            };
             RoundMember {
                 node_id: u.node_id.clone(),
                 outcome,
@@ -660,16 +854,14 @@ pub fn round_record(round: &RoundRt, now: i64, norm: f64, eval: Option<EvalRepor
                 final_loss: meta.map(|m| m.final_loss),
                 duration_ms,
                 upload_bytes: bytes,
-                engine: meta
-                    .map(|m| m.engine)
-                    .unwrap_or(cav_studio_proto::EngineKind::Native),
-                device: meta.and_then(|m| m.device.clone()),
-                tokens_per_sec: None,
-                examples_per_sec: if duration_ms > 0 {
-                    examples as f64 * 1000.0 / duration_ms as f64
-                } else {
-                    0.0
-                },
+                engine: meta.map(|m| m.engine).unwrap_or(u.engine),
+                device: meta
+                    .and_then(|m| m.device.clone())
+                    .or_else(|| u.device.clone()),
+                tokens_per_sec: meta.and_then(|m| {
+                    engines::tokens_per_sec(task, seq_len, m.tokens, examples_per_sec, duration_ms)
+                }),
+                examples_per_sec,
             }
         })
         .collect();
@@ -761,8 +953,8 @@ pub fn claim(app: &App, node: &str) -> Option<WorkUnit> {
         seed: u.seed,
         global_step_base: (round.round as u64 - 1) * run.recipe.inner_steps as u64,
         num_labels: extra.num_labels,
-        engine: cav_studio_proto::EngineKind::Native,
-        device: None,
+        engine: u.engine,
+        device: u.device.clone(),
     };
     g.emit_node(&app.events, node);
     Some(unit)
@@ -793,6 +985,9 @@ pub fn work_metrics(app: &App, node: &str, work: &str, wm: WorkMetrics) -> bool 
     };
     let run_id = rt.run.id.clone();
     let inner_steps = rt.run.recipe.inner_steps as u64;
+    let seq_len = (rt.run.architecture.task == Task::CausalLm)
+        .then(|| rt.run.recipe.lm.as_ref().map(|l| l.seq_len))
+        .flatten();
     let round = rt.round_mut().expect("found in a round");
     let r = round.round;
     let u = &mut round.units[idx];
@@ -821,6 +1016,14 @@ pub fn work_metrics(app: &App, node: &str, work: &str, wm: WorkMetrics) -> bool 
         }
         points.push(mk("train/lr", step, p.lr, p.t));
         points.push(mk("train/examples_per_sec", step, p.examples_per_sec, p.t));
+        if let Some(s) = seq_len {
+            points.push(mk(
+                "train/tokens_per_sec",
+                step,
+                p.examples_per_sec * s as f64,
+                p.t,
+            ));
+        }
     }
     if let Some(s) = &wm.system
         && now - u.last_sys_t >= 2000
@@ -949,13 +1152,24 @@ pub enum Action {
     Stop,
 }
 
+/// The error for a run that is not in memory: finished (in the store) or unknown.
+fn absent_run(g: &Inner, id: &str, action: &str) -> ApiErr {
+    match g.store.load_run(id) {
+        Ok(Some((run, _))) => {
+            ApiErr::conflict(format!("cannot {action} a {:?} run", run.state).to_lowercase())
+        }
+        Ok(None) => ApiErr::not_found(format!("run {id}")),
+        Err(e) => e.into(),
+    }
+}
+
 pub fn control_run(app: &App, id: &str, action: Action) -> ApiResult<Run> {
     let now = now_ms();
     let mut g = app.lock();
-    let rt = g
-        .runs
-        .get_mut(id)
-        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
+    if !g.runs.contains_key(id) {
+        return Err(absent_run(&g, id, &format!("{action:?}").to_lowercase()));
+    }
+    let rt = g.runs.get_mut(id).expect("checked");
     let state = rt.run.state;
     let next = match (action, state) {
         (Action::Pause, RunState::Queued | RunState::Running) => RunState::Paused,
@@ -984,7 +1198,7 @@ pub fn control_run(app: &App, id: &str, action: Action) -> ApiResult<Run> {
         rt.run.finished_at = Some(now);
     }
     abort_round(app, &mut g, id);
-    g.save_run(id);
+    g.save_run(&app.events, id);
     g.emit_run(&app.events, id);
     let run = g.runs[id].run.clone();
     drop(g);
@@ -1001,14 +1215,14 @@ pub fn change_members(app: &App, id: &str, change: MembershipChange) -> ApiResul
             _ => {}
         }
     }
-    let rt = g
-        .runs
-        .get_mut(id)
-        .ok_or_else(|| ApiErr::not_found(format!("run {id}")))?;
-    if matches!(
-        rt.run.state,
-        RunState::Completed | RunState::Failed | RunState::Stopped
-    ) {
+    if !g.runs.contains_key(id) {
+        return Err(match absent_run(&g, id, "change") {
+            e if e.code == "conflict" => ApiErr::conflict("the run is finished"),
+            e => e,
+        });
+    }
+    let rt = g.runs.get_mut(id).expect("checked");
+    if rt.run.state.finished() {
         return Err(ApiErr::conflict("the run is finished"));
     }
     let queued = rt.run.state == RunState::Queued;
@@ -1052,7 +1266,7 @@ pub fn change_members(app: &App, id: &str, change: MembershipChange) -> ApiResul
     for n in &dropped {
         drop_unit(&mut g, id, n);
     }
-    g.save_run(id);
+    g.save_run(&app.events, id);
     g.emit_run(&app.events, id);
     for n in &dropped {
         g.emit_node(&app.events, n);
@@ -1095,12 +1309,7 @@ pub fn revoke_node(app: &App, id: &str) -> ApiResult<()> {
     let runs: Vec<String> = g
         .runs
         .values()
-        .filter(|r| {
-            !matches!(
-                r.run.state,
-                RunState::Completed | RunState::Failed | RunState::Stopped
-            ) && r.member(id).is_some()
-        })
+        .filter(|r| !r.run.state.finished() && r.member(id).is_some())
         .map(|r| r.run.id.clone())
         .collect();
     drop(g);
@@ -1116,6 +1325,7 @@ pub fn revoke_node(app: &App, id: &str) -> ApiResult<()> {
     }
     let g = app.lock();
     g.emit_node(&app.events, id);
+    g.activity(&app.events, "node_revoked", None, Some(id), json!({}));
     tracing::info!(node = id, "node revoked");
     Ok(())
 }
@@ -1132,9 +1342,10 @@ pub fn restore(app: &Arc<App>) {
             for m in rec
                 .members
                 .iter()
-                .filter(|m| m.outcome == MemberOutcome::Done)
+                .filter(|m| m.outcome == MemberOutcome::Done && m.examples_per_sec > 0.0)
             {
-                rt.speeds.insert(m.node_id.clone(), m.examples_per_sec);
+                rt.speeds
+                    .insert((m.node_id.clone(), m.engine), m.examples_per_sec);
             }
         }
         if rt.run.state == RunState::Running {

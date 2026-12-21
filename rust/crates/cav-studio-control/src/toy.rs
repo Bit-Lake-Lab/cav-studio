@@ -9,13 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cav_studio_proto::{
     Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
-    DatasetStats, EvalReport, InferOp, InferResponse, Layer, LayerAnalysis, OuterOptimizer, Point2,
-    Recipe, Scored, Task, Template, VocabParams, defaults,
+    DatasetStats, EngineKind, EvalReport, InferOp, InferResponse, InputSpec, Layer, LayerAnalysis,
+    OuterOptimizer, Point2, Recipe, Scored, Task, Template, TemplateFamily, TextSplit,
+    TokenizerKind, TokenizerSpec, VocabParams, defaults,
 };
 use serde_json::{Value, json};
 
 use crate::engine::{
-    DatasetRef, Engine, EngineResult, Materialized, OuterStep, VocabInfo, VocabRef, err,
+    DatasetRef, Engine, EngineResult, Lang, Materialized, OuterStep, VocabInfo, VocabRef, err,
 };
 use crate::util::mix64;
 
@@ -121,6 +122,66 @@ fn materialize(records: Vec<(Value, bool)>, categories: BTreeMap<String, String>
     }
 }
 
+/// Records of a text by `split`.
+pub fn split_text(text: &str, split: TextSplit) -> Vec<String> {
+    match split {
+        TextSplit::Lines => text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect(),
+        TextSplit::Paragraphs => {
+            let mut out = Vec::new();
+            let mut cur: Vec<&str> = Vec::new();
+            for l in text.lines() {
+                if l.trim().is_empty() {
+                    if !cur.is_empty() {
+                        out.push(cur.join("\n"));
+                        cur.clear();
+                    }
+                } else {
+                    cur.push(l.trim());
+                }
+            }
+            if !cur.is_empty() {
+                out.push(cur.join("\n"));
+            }
+            out
+        }
+        TextSplit::Document => {
+            let t = text.trim();
+            if t.is_empty() {
+                vec![]
+            } else {
+                vec![t.to_string()]
+            }
+        }
+    }
+}
+
+fn jsonl_records(jsonl: &str) -> EngineResult<Vec<Value>> {
+    let mut out = Vec::new();
+    for l in jsonl.lines().filter(|l| !l.trim().is_empty()) {
+        out.push(
+            serde_json::from_str(l)
+                .map_err(|e| crate::engine::EngineError(format!("bad JSONL: {e}")))?,
+        );
+    }
+    Ok(out)
+}
+
+/// Engines a toy spec trains with: its name may restrict them
+/// (`native_only`, `pytorch_only`, `design_only`).
+fn toy_engines(spec: &ArchitectureSpec) -> Vec<EngineKind> {
+    match spec.name.as_str() {
+        "native_only" => vec![EngineKind::Native],
+        "pytorch_only" => vec![EngineKind::Pytorch],
+        "design_only" => vec![],
+        _ => vec![EngineKind::Native, EngineKind::Pytorch],
+    }
+}
+
 fn split(records: Vec<Value>, fraction: f64, seed: u64) -> Vec<(Value, bool)> {
     records
         .into_iter()
@@ -133,26 +194,48 @@ fn split(records: Vec<Value>, fraction: f64, seed: u64) -> Vec<(Value, bool)> {
 }
 
 impl Engine for ToyEngine {
-    fn templates(&self) -> Vec<Template> {
-        vec![Template {
-            id: "toy".into(),
-            title: "Toy".into(),
-            description: "Quadratic toy model for tests".into(),
-            spec: toy_spec(),
-            family: cav_studio_proto::TemplateFamily::Embedding,
-            tags: vec![],
-            params: TOY_DIM as u64,
-            reference_vocab: 0,
-            trainable_with: vec![cav_studio_proto::EngineKind::Native],
-            dataset_kind: Some(DatasetKind::Text),
-            presets: defaults::presets(Task::EmbeddingSgns),
-        }]
+    fn templates(&self, lang: Lang) -> Vec<Template> {
+        let (toy, toy_lm) = match lang {
+            Lang::En => ("Toy", "Toy language model"),
+            Lang::Es => ("Juguete", "Modelo de lenguaje de juguete"),
+        };
+        vec![
+            Template {
+                id: "toy".into(),
+                title: toy.into(),
+                description: "Quadratic toy model for tests".into(),
+                spec: toy_spec(),
+                family: TemplateFamily::Embedding,
+                tags: vec!["toy".into()],
+                params: TOY_DIM as u64,
+                reference_vocab: 0,
+                trainable_with: vec![EngineKind::Native, EngineKind::Pytorch],
+                dataset_kind: Some(DatasetKind::Text),
+                presets: defaults::presets(Task::EmbeddingSgns),
+            },
+            Template {
+                id: "toy_lm".into(),
+                title: toy_lm.into(),
+                description: "The toy model behind a causal LM spec".into(),
+                spec: toy_lm_spec(),
+                family: TemplateFamily::Llm,
+                tags: vec!["toy".into(), "lm".into()],
+                params: 2 * TOY_DIM as u64,
+                reference_vocab: 4096,
+                trainable_with: vec![EngineKind::Native, EngineKind::Pytorch],
+                dataset_kind: Some(DatasetKind::Text),
+                presets: defaults::presets(Task::CausalLm),
+            },
+        ]
     }
 
-    fn analyze(&self, req: &AnalyzeRequest) -> Analysis {
+    fn analyze(&self, req: &AnalyzeRequest, lang: Lang) -> Analysis {
         let mut errors = Vec::new();
         if !matches!(req.spec.layers.first(), Some(Layer::Embedding { .. })) {
-            errors.push("the first layer must be an embedding".to_string());
+            errors.push(match lang {
+                Lang::En => "the first layer must be an embedding".to_string(),
+                Lang::Es => "la primera capa debe ser un embedding".to_string(),
+            });
         }
         let valid = errors.is_empty();
         Analysis {
@@ -173,7 +256,11 @@ impl Engine for ToyEngine {
             active_params: if valid { TOY_DIM as u64 } else { 0 },
             kv_cache_bytes_per_token: None,
             suggested_tokens: None,
-            trainable_with: vec![cav_studio_proto::EngineKind::Native],
+            trainable_with: if valid {
+                toy_engines(&req.spec)
+            } else {
+                vec![]
+            },
         }
     }
 
@@ -185,23 +272,29 @@ impl Engine for ToyEngine {
         seed: u64,
     ) -> EngineResult<Materialized> {
         let (records, categories): (Vec<Value>, BTreeMap<String, String>) = match source {
-            DatasetSource::Text { text, .. } => (
-                text.lines()
-                    .filter(|l| !l.trim().is_empty())
-                    .map(|l| json!({"text": l.trim()}))
+            DatasetSource::Text { text, split } => (
+                split_text(text, *split)
+                    .into_iter()
+                    .map(|t| json!({"text": t}))
                     .collect(),
                 BTreeMap::new(),
             ),
-            DatasetSource::Jsonl { jsonl } => {
+            DatasetSource::Files { files, split } => {
                 let mut out = Vec::new();
-                for l in jsonl.lines().filter(|l| !l.trim().is_empty()) {
-                    out.push(
-                        serde_json::from_str(l)
-                            .map_err(|e| crate::engine::EngineError(format!("bad JSONL: {e}")))?,
-                    );
+                for f in files {
+                    if f.name.to_lowercase().ends_with(".jsonl") {
+                        out.extend(jsonl_records(&f.text)?);
+                    } else {
+                        out.extend(
+                            split_text(&f.text, *split)
+                                .into_iter()
+                                .map(|t| json!({"text": t})),
+                        );
+                    }
                 }
                 (out, BTreeMap::new())
             }
+            DatasetSource::Jsonl { jsonl } => (jsonl_records(jsonl)?, BTreeMap::new()),
             DatasetSource::Synthetic {
                 generator,
                 records,
@@ -229,7 +322,7 @@ impl Engine for ToyEngine {
             }
             _ => {
                 return crate::engine::err(
-                    "the toy engine reads text, jsonl and synthetic sources",
+                    "the toy engine reads text, files, jsonl and synthetic sources",
                 );
             }
         };
@@ -278,34 +371,58 @@ impl Engine for ToyEngine {
         Ok(materialize(records, base.categories.clone()))
     }
 
-    fn vocab_build(&self, data: &DatasetRef, params: &VocabParams) -> EngineResult<VocabInfo> {
+    fn vocab_build(
+        &self,
+        _task: Task,
+        data: &DatasetRef,
+        tokenizer: &TokenizerSpec,
+        params: &VocabParams,
+    ) -> EngineResult<VocabInfo> {
         let records = parse_jsonl(data.jsonl)?;
-        let mut words = BTreeSet::new();
-        let mut labels = BTreeSet::new();
-        for (r, h) in &records {
-            if !*h {
-                words.extend(text_of(r).split_whitespace().map(|w| w.to_lowercase()));
-                if let Some(l) = r.get("label").and_then(|l| l.as_str()) {
-                    labels.insert(l.to_string());
+        let train = records.iter().filter(|(_, h)| !*h).map(|(r, _)| r);
+        let json = match tokenizer.kind {
+            TokenizerKind::Word => {
+                let mut words = BTreeSet::new();
+                let mut labels = BTreeSet::new();
+                for r in train {
+                    words.extend(text_of(r).split_whitespace().map(|w| w.to_lowercase()));
+                    if let Some(l) = r.get("label").and_then(|l| l.as_str()) {
+                        labels.insert(l.to_string());
+                    }
                 }
+                let mut tokens = vec!["<unk>".to_string()];
+                tokens.extend(
+                    words
+                        .into_iter()
+                        .take(params.max_size.saturating_sub(1) as usize),
+                );
+                json!({"tokens": tokens, "labels": labels})
             }
-        }
-        let mut tokens = vec!["<unk>".to_string()];
-        tokens.extend(
-            words
-                .into_iter()
-                .take(params.max_size.saturating_sub(1) as usize),
-        );
-        let json = json!({"tokens": tokens, "labels": labels})
-            .to_string()
-            .into_bytes();
-        self.vocab_parse(&json)
+            TokenizerKind::Char => {
+                let chars: BTreeSet<char> = train
+                    .flat_map(|r| text_of(r).chars().collect::<Vec<_>>())
+                    .collect();
+                let mut tokens = vec!["<unk>".to_string()];
+                tokens.extend(chars.into_iter().map(String::from));
+                json!({"kind": "char", "tokens": tokens})
+            }
+            TokenizerKind::ByteBpe => {
+                // A stand-in: the size asked for, trained on nothing.
+                let corpus: usize = train.map(|r| text_of(r).len()).sum();
+                json!({"kind": "byte_bpe", "size": tokenizer.vocab_size, "corpus_bytes": corpus})
+            }
+        };
+        self.vocab_parse(json.to_string().as_bytes())
     }
 
     fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo> {
         let v: Value = serde_json::from_slice(json)
             .map_err(|e| crate::engine::EngineError(format!("vocab: {e}")))?;
-        let size = v["tokens"].as_array().map(|a| a.len()).unwrap_or(0) as u32;
+        let size = v["size"]
+            .as_u64()
+            .map(|s| s as usize)
+            .or_else(|| v["tokens"].as_array().map(|a| a.len()))
+            .unwrap_or(0) as u32;
         let labels = v["labels"]
             .as_array()
             .map(|a| {
@@ -390,7 +507,7 @@ impl Engine for ToyEngine {
 
     fn evaluate(
         &self,
-        _spec: &ArchitectureSpec,
+        spec: &ArchitectureSpec,
         _recipe: &Recipe,
         _vocab: &VocabRef,
         data: &DatasetRef,
@@ -398,12 +515,13 @@ impl Engine for ToyEngine {
         round: u32,
     ) -> EngineResult<EvalReport> {
         let l = loss(&decode(weights)?);
+        let lm = spec.task == Task::CausalLm;
         Ok(EvalReport {
             round,
             holdout_loss: l,
-            neighbor_accuracy: (!data.categories.is_empty()).then(|| 1.0 / (1.0 + l)),
+            neighbor_accuracy: (!lm && !data.categories.is_empty()).then(|| 1.0 / (1.0 + l)),
             accuracy: None,
-            perplexity: None,
+            perplexity: lm.then(|| l.exp()),
         })
     }
 
@@ -446,7 +564,23 @@ impl Engine for ToyEngine {
                 round,
                 labels: vec![],
             },
-            _ => return crate::engine::err("the toy engine has no language model"),
+            InferOp::Generate {
+                prompt, max_tokens, ..
+            } => {
+                let tokens = (*max_tokens).min(4);
+                let words: Vec<String> = (0..tokens).map(|i| format!("w{i}")).collect();
+                InferResponse::Generate {
+                    round,
+                    text: format!("{prompt} {}", words.join(" ")),
+                    tokens,
+                    tokens_per_sec: 1000.0,
+                }
+            }
+            InferOp::Perplexity { text } => InferResponse::Perplexity {
+                round,
+                value: loss(&w).exp(),
+                tokens: text.split_whitespace().count() as u32,
+            },
         })
     }
 
@@ -463,6 +597,26 @@ impl Engine for ToyEngine {
         let w = decode(weights)?;
         let row: Vec<String> = w.iter().map(|x| x.to_string()).collect();
         Ok(Some((format!("{}\n", row.join("\t")), "toy\n".into())))
+    }
+}
+
+/// A causal LM spec the toy engine accepts (it trains the same toy weights).
+pub fn toy_lm_spec() -> ArchitectureSpec {
+    ArchitectureSpec {
+        schema: 2,
+        name: "toy_lm".into(),
+        task: Task::CausalLm,
+        input: Some(InputSpec::Tokens { max_len: 512 }),
+        layers: vec![
+            Layer::Embedding {
+                dim: TOY_DIM as u32,
+                scale_by_sqrt_dim: false,
+            },
+            Layer::PositionalEmbedding { max_len: 512 },
+            Layer::LmHead {
+                tie_embeddings: true,
+            },
+        ],
     }
 }
 

@@ -6,11 +6,15 @@ pub mod coord;
 pub mod data;
 pub mod engine;
 pub mod engine_real;
+pub mod engines;
 pub mod error;
+pub mod lists;
 pub mod nodes;
+pub mod page;
 pub mod paths;
 pub mod plan;
 pub mod runs;
+pub mod series;
 pub mod state;
 pub mod store;
 pub mod toy;
@@ -28,7 +32,7 @@ pub use engine::{Engine, SharedEngine};
 pub use state::{App, Config, SharedApp};
 
 use crate::paths::Paths;
-use crate::state::{EventHub, Inner, NodeRt, Phase, RunRt};
+use crate::state::{Counts, EventHub, Inner, NodeRt, RunRt};
 use crate::store::Store;
 
 /// A running control plane.
@@ -133,11 +137,26 @@ pub async fn start(cfg: Config, engine: SharedEngine) -> anyhow::Result<Control>
         .try_into()
         .context("secret.key must hold 32 bytes")?;
     let store = Store::open(&paths.db()).context("opening control.db")?;
+    let reader = store::open_reader(&paths.db()).context("opening control.db for reading")?;
+    let counts = Counts::default();
+    counts
+        .runs
+        .store(store.count_runs()?, std::sync::atomic::Ordering::Relaxed);
+    counts.datasets.store(
+        store.count_datasets()?,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    counts.architectures.store(
+        store.count_architectures()?,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     let now = util::now_ms();
     let mut nodes = std::collections::BTreeMap::new();
     let mut tokens = HashMap::new();
-    for row in store.load_nodes()? {
+    for mut row in store.load_nodes()? {
+        let cpu = row.node.calibration.as_ref().map(|c| c.cpu_gflops);
+        row.node.engines = engines::normalized(std::mem::take(&mut row.node.engines), cpu);
         tokens.insert(row.token_hash.clone(), row.node.id.clone());
         nodes.insert(
             row.node.id.clone(),
@@ -153,17 +172,8 @@ pub async fn start(cfg: Config, engine: SharedEngine) -> anyhow::Result<Control>
         );
     }
     let mut runs = std::collections::BTreeMap::new();
-    for (run, extra) in store.load_runs()? {
-        runs.insert(
-            run.id.clone(),
-            RunRt {
-                run,
-                extra,
-                phase: Phase::Idle,
-                speeds: HashMap::new(),
-                last_failure: None,
-            },
-        );
+    for (run, extra) in store.load_active_runs()? {
+        runs.insert(run.id.clone(), RunRt::new(run, extra));
     }
 
     let listener = tokio::net::TcpListener::bind(cfg.listen)
@@ -195,6 +205,8 @@ pub async fn start(cfg: Config, engine: SharedEngine) -> anyhow::Result<Control>
             tokens,
             runs,
         }),
+        reader: Mutex::new(reader),
+        counts,
         events: EventHub::new(),
         wake: tokio::sync::Notify::new(),
         started_at: now,
@@ -203,6 +215,7 @@ pub async fn start(cfg: Config, engine: SharedEngine) -> anyhow::Result<Control>
         shutdown,
     });
     coord::restore(&app);
+    runs::backfill_params(&app);
 
     let router = api::router(app.clone());
     let mut stop = app.shutdown.subscribe();
