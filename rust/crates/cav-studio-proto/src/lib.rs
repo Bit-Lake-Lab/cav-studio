@@ -991,6 +991,84 @@ fn one() -> f64 {
     1.0
 }
 
+// ───────────────────────────── aggregation ─────────────────────────────
+
+/// What each member's result weighs in the average of a round.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Weighting {
+    /// By the examples the member trained on in the round (equal when
+    /// nobody counted any).
+    #[default]
+    Examples,
+    /// Every accepted member weighs the same.
+    Uniform,
+}
+
+/// How the accepted results become the one the outer optimizer steps toward.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CombineRule {
+    /// The weighted mean.
+    #[default]
+    Mean,
+    /// The median of each coordinate. Ignores the weights. Holds while fewer
+    /// than half the results are bad.
+    Median,
+    /// The mean of each coordinate without its `trim` largest and `trim`
+    /// smallest values. Ignores the weights. Needs more than `2·trim` results.
+    TrimmedMean { trim: u32 },
+}
+
+/// How a round's results are checked and joined before the outer step. The
+/// default is what a run did before this existed: every finite result of
+/// the right shape, weighted by its examples, averaged.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Aggregation {
+    #[serde(default)]
+    pub weighting: Weighting,
+    /// The most one member may weigh, in (0, 1]; what is over it is shared
+    /// among the others in proportion. A member reports its own count of
+    /// examples: this bounds what that word is worth. `None`: no bound.
+    #[serde(default)]
+    pub max_weight: Option<f64>,
+    #[serde(default)]
+    pub rule: CombineRule,
+    /// Accepted results a round needs to change the model. With fewer the
+    /// round publishes nothing and the model stays as it was.
+    #[serde(default = "one_u32")]
+    pub quorum: u32,
+    /// A result that moved from the round's start more than this many times
+    /// the median distance of the round's results is left out. 0 turns the
+    /// check off; it needs at least three results to say anything.
+    #[serde(default)]
+    pub max_distance_ratio: f64,
+}
+
+impl Default for Aggregation {
+    fn default() -> Self {
+        Aggregation {
+            weighting: Weighting::Examples,
+            max_weight: None,
+            rule: CombineRule::Mean,
+            quorum: 1,
+            max_distance_ratio: 0.0,
+        }
+    }
+}
+
+/// Why a member's result was left out of a round.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Rejection {
+    /// Not the model's tensors, or not their shapes.
+    Shape,
+    /// A value that is not finite.
+    NotFinite,
+    /// It moved too far from the round's start (`max_distance_ratio`).
+    TooFar,
+}
+
 // ───────────────────────────── runs ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

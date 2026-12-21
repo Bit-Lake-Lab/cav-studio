@@ -14,6 +14,7 @@
 //! The engine runs on the CPU with `candle`. It is deterministic: the same
 //! inputs give the same bits on the same machine and thread count.
 
+pub mod aggregate;
 pub mod analyze;
 pub mod calib;
 pub mod data;
