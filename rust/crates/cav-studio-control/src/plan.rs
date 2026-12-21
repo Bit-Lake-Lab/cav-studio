@@ -103,10 +103,21 @@ pub fn eval_score(e: &EvalReport) -> f64 {
         .unwrap_or(-e.holdout_loss)
 }
 
+/// Whether `candidate` beats `best`: a higher score, or the same score with a
+/// lower held-out loss. Accuracy saturates (the toy data reaches 100 % in the
+/// first round), and without the tie-break the best round stayed at the first
+/// one while the held-out loss kept improving.
 pub fn better(candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
+    let score = eval_score(candidate);
     match best {
-        None => eval_score(candidate).is_finite(),
-        Some(b) => eval_score(candidate) > eval_score(b),
+        None => score.is_finite(),
+        Some(b) => {
+            let other = eval_score(b);
+            score > other
+                || (score == other
+                    && candidate.holdout_loss.is_finite()
+                    && candidate.holdout_loss < b.holdout_loss)
+        }
     }
 }
 
@@ -222,5 +233,24 @@ mod tests {
         };
         assert!(better(&d, Some(&c)));
         assert!(better(&c, None));
+    }
+
+    #[test]
+    fn a_tie_in_accuracy_goes_to_the_lower_holdout_loss() {
+        let first = EvalReport {
+            round: 1,
+            holdout_loss: 2.6,
+            neighbor_accuracy: Some(1.0),
+            accuracy: None,
+        };
+        let later = EvalReport {
+            round: 6,
+            holdout_loss: 2.3,
+            neighbor_accuracy: Some(1.0),
+            accuracy: None,
+        };
+        assert!(better(&later, Some(&first)));
+        assert!(!better(&first, Some(&later)));
+        assert!(!better(&later, Some(&later)));
     }
 }
