@@ -168,3 +168,86 @@ window of `Recipe.lm.seq_len` tokens; `global_batch` counts windows. Metrics
 add `train/tokens_per_sec` per member and `eval/perplexity` per round; the
 best round is the one with the lowest held-out loss. `InferOp::generate`
 continues a prompt, `InferOp::perplexity` scores a text.
+
+## How the control serves this contract
+
+Details the contract leaves open, as the control implements them.
+
+**Pages.** `limit` above 500 is lowered to 500; a `limit` that is not a number
+is 400. A cursor encodes the last row's sort key and id and belongs to its
+`sort`: sent with another sort (or altered) it is 400. A filter or `q` that no
+index serves in the list's order is checked on the rows as they are read, at
+most 20 000 rows per request: such a page may hold fewer than `limit` items,
+even none, and still have a `next_cursor`. Read until `next_cursor` is
+`null`, not until a short page. `total`: exact for nodes, labels, templates,
+enrollment codes, checkpoints and a dataset's versions; for datasets,
+architectures and runs only without filters or `q`; for rounds without
+`node`/`outcome`; never for the activity feed.
+
+**Search (`q`).** Case-insensitive substring over: nodes (name, id, host
+name, labels, OS, architecture), datasets (name, id), architectures (name, id,
+source), runs (name, id, hypothesis, error), templates (id, title,
+description, tags), versions (label, id), activity (kind, run and node names
+and ids), enrollment codes (prefix, labels, nodes enrolled), labels.
+
+**Defaults.** `GET /v1/enroll-codes` without `state` lists the active codes
+and those created or used in the last 24 h; revoked codes are never listed.
+`/v1/templates` also takes `sort=catalog` (the default). Checkpoints default
+to `-round`; `sort=-score` puts the best first: lowest held-out loss for
+language models, else highest neighbor accuracy, else highest accuracy, else
+lowest held-out loss; checkpoints without an evaluation come last.
+
+**Dataset preview.** `limit` defaults to 20, at most 500. The cursor is a
+record position: a page costs one seek whatever its depth (each version has an
+offset index, `datasets/<vid>.idx`, written at creation and built on first use
+for versions made by older controls). A request reads at most 20 000 records
+or 64 MiB; with `q` it may answer a short page with a `next_cursor`. `total`
+is the size of the asked split without `q`, else `null`.
+
+**Series.** Without `node`, every series of the run (run-wide and per node),
+at most 200 per request. A range that fits in `max_points` is answered raw
+(`min` = `max` = `value`); a longer one is cut into buckets of equal step
+width (a multiple of 64 steps), each point carrying the bucket's mean, min and
+max at its last step. The control keeps 64-, 4 096- and 262 144-step rollups
+of every series as points arrive, so a request reads about `64 × max_points`
+rows whatever the run's length. `last_seq` is the newest `seq` in the series.
+
+**Activity.** `data` by kind: `node_enrolled` {code, engines}; `node_state`
+{state, from} (online, offline, draining); `node_revoked` {}; `run_created`
+{task, dataset_version, parent, params}; `run_state` {state, from, round,
+error}; `round_completed` {round, duration_ms, train_loss, holdout_loss,
+members, done}; `member_joined` / `member_left` {round}; `promoted` {round};
+`dataset_created` {dataset_id, dataset_name, kind, version_id, records};
+`version_created` {dataset_id, dataset_name, version_id, label, parent,
+records}. Each line is also sent as the event `activity`.
+
+**Engines.** A node whose agent lists no engine (older agents) has `native`
+on its CPU. While selected members cannot train a run (no PyTorch, or the
+spec needs an engine they lack), `Run.error` reads `waiting for members that
+can train this run: <reasons>` and is cleared once they can. With
+`balance: by_speed` the control keeps each member's examples/s per engine
+(averaged over rounds); a member not measured yet is estimated from its
+device's TFLOPS (else the calibration) scaled by the measured members'
+median speed per FLOP, so the first round already gives a GPU most of the
+batch. Every member keeps at least one example.
+
+**Language models.** A `causal_lm` recipe without `lm` gets
+`defaults::lm_recipe().lm`. Refused with 400: `lm.seq_len` below 2 or above
+the spec's `Tokens.max_len` or positional embedding length, a `byte_bpe`
+vocabulary outside 258–1 048 576, a negative `grad_clip`, data other than
+`text` or `pairs`. `train/tokens_per_sec` is the member's tokens over its
+time when the agent counts them, else examples/s × `seq_len`;
+`eval/perplexity` is the engine's, else `exp(holdout_loss)`.
+
+**Datasets.** Only `POST /v1/datasets` takes bodies up to 1 GiB; other admin
+bodies stop at 16 MiB (413, code `invalid`). A `path` source reads `.txt`, `.md` and `.jsonl` files
+(recursively for a directory, sorted by path, hidden entries skipped,
+symlinked directories not followed), UTF-8 only, at most
+`--max-path-bytes` in all (env `CAV_STUDIO_MAX_PATH_BYTES`, default 4 GiB).
+
+**Upgrades.** A data dir of the v1 control is migrated in place at start, in
+one transaction (`PRAGMA user_version` 2): new columns and tables are filled
+from the stored JSON (run members, round outcomes, checkpoint scores, metric
+series and rollups, dataset version counts, architecture parameter counts).
+Finished runs are read from the store, not kept in memory.
+
