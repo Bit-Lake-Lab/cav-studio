@@ -686,7 +686,7 @@ pub struct MetricPoint {
     pub run_id: RunId,
     pub node_id: Option<NodeId>,
     pub round: u32,
-    /// Global step: `round × inner_steps + local step`.
+    /// Global step: `(round − 1) × inner_steps + local step` (rounds start at 1).
     pub step: u64,
     pub name: String,
     pub value: f64,
