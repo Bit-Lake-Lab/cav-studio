@@ -4,9 +4,10 @@
 //! (spec, recipe, ids) and the trainer below runs the engine's inner steps
 //! on it. [`crate::toy::ToyTrainer`] implements the same trait for tests.
 
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use cav_studio_proto::{StepPoint, WorkUnit};
+use cav_studio_proto::{Device, DeviceKind, EngineInfo, EngineKind, StepPoint, WorkUnit};
 
 /// Inputs of one work unit, as bytes in their wire formats.
 pub struct InnerInput<'a> {
@@ -19,6 +20,9 @@ pub struct InnerInput<'a> {
     pub global: &'a [u8],
     /// This node's inner optimizer state for the run, from its previous round.
     pub state: Option<&'a [u8]>,
+    /// Set when the unit must stop (lease lost, aborted, agent stopping). A
+    /// trainer that runs a process watches it between steps too.
+    pub abort: Option<&'a AtomicBool>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,9 +61,64 @@ pub trait Trainer: Send + Sync + 'static {
         input: InnerInput<'_>,
         on_step: &mut dyn FnMut(StepPoint) -> bool,
     ) -> Result<InnerResult, TrainError>;
+    /// The engines this trainer can run, measured now (it may take seconds:
+    /// call it off the async runtime). `cpu_gflops` is the native engine's
+    /// calibration. Default: the native engine alone.
+    fn engines(&self, cpu_gflops: f64) -> Vec<EngineInfo> {
+        vec![native_engine(cpu_gflops, None, None)]
+    }
+    /// The device id a unit trains on (`WorkResultMeta.device`).
+    fn device_for(&self, unit: &WorkUnit) -> String {
+        let _ = unit;
+        "cpu".to_string()
+    }
 }
 
-/// The trainer the binary uses.
+/// The native engine as the agent reports it: candle on the CPU.
+pub fn native_engine(
+    cpu_gflops: f64,
+    cpu_name: Option<String>,
+    mem_bytes: Option<u64>,
+) -> EngineInfo {
+    EngineInfo {
+        kind: EngineKind::Native,
+        version: NATIVE_VERSION.to_string(),
+        devices: vec![Device {
+            kind: DeviceKind::Cpu,
+            id: "cpu".into(),
+            name: cpu_name.unwrap_or_else(|| "CPU".into()),
+            mem_bytes,
+            tflops: (cpu_gflops > 0.0).then_some(cpu_gflops / 1000.0),
+        }],
+    }
+}
+
+/// `EngineInfo.version` of the native engine.
+pub const NATIVE_VERSION: &str =
+    concat!("candle 0.11, cav-studio-engine ", env!("CARGO_PKG_VERSION"));
+
+/// Best accelerator throughput among the engines' non-CPU devices.
+pub fn accelerator_tflops(engines: &[EngineInfo]) -> Option<f64> {
+    engines
+        .iter()
+        .flat_map(|e| &e.devices)
+        .filter(|d| d.kind != DeviceKind::Cpu)
+        .filter_map(|d| d.tflops)
+        .fold(None, |best: Option<f64>, t| {
+            Some(best.map_or(t, |b| b.max(t)))
+        })
+}
+
+/// The native trainer alone (tests, and machines without PyTorch).
 pub fn default_trainer() -> std::sync::Arc<dyn Trainer> {
     std::sync::Arc::new(crate::trainer_real::RealTrainer::default())
+}
+
+/// The trainer the binary uses: native, plus PyTorch through its worker
+/// when a Python with PyTorch is found (see [`crate::torch`]).
+pub fn trainer_for(data_dir: &std::path::Path) -> std::sync::Arc<dyn Trainer> {
+    std::sync::Arc::new(crate::torch::EngineTrainer::new(
+        std::sync::Arc::new(crate::trainer_real::RealTrainer::default()),
+        crate::torch::TorchTrainer::new(data_dir),
+    ))
 }

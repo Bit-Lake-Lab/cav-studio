@@ -12,15 +12,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use cav_studio_proto::{
-    API_VERSION, AgentCommand, AgentState, Calibration, EnrollRequest, Heartbeat, StepPoint,
-    WorkMetrics, WorkResultMeta, WorkUnit,
+    API_VERSION, AgentCommand, AgentEngines, AgentState, Calibration, EngineInfo, EngineKind,
+    EnrollRequest, Heartbeat, StepPoint, WorkMetrics, WorkResultMeta, WorkUnit,
 };
 use tokio::sync::watch;
 
 use crate::client::{Backoff, CallError, CallResult, Client};
 use crate::creds::{self, Credentials};
 use crate::sys::SysProbe;
-use crate::trainer::{InnerInput, TrainError, Trainer};
+use crate::trainer::{InnerInput, TrainError, Trainer, accelerator_tflops};
 use crate::util::{now_ms, write_atomic};
 
 /// Bytes downloaded by the calibration's link test.
@@ -97,10 +97,7 @@ pub async fn join(
             API_VERSION
         );
     }
-    let gflops = {
-        let t = trainer.clone();
-        tokio::task::spawn_blocking(move || t.cpu_gflops(Duration::from_secs(1))).await?
-    };
+    let (gflops, engines) = measure(&trainer).await?;
     let probe = SysProbe::new();
     let hardware = probe.hardware();
     let name = opts
@@ -116,10 +113,10 @@ pub async fn join(
             download_mbps: None,
             latency_ms: latency.is_finite().then_some(latency),
             measured_at: now_ms(),
-            accelerator_tflops: None,
+            accelerator_tflops: accelerator_tflops(&engines),
         }),
         agent_version: env!("CARGO_PKG_VERSION").to_string(),
-        engines: vec![],
+        engines,
         labels: opts.labels,
     };
     let resp = client.enroll(&req).await.map_err(|e| match e {
@@ -161,24 +158,62 @@ async fn download_mbps(client: &Client) -> Option<f64> {
     }
 }
 
-async fn calibrate(client: &Client, trainer: &Arc<dyn Trainer>) -> Option<Calibration> {
+/// The native engine's throughput and every engine this trainer can run
+/// (probing PyTorch takes a few seconds), off the async runtime.
+pub async fn measure(trainer: &Arc<dyn Trainer>) -> anyhow::Result<(f64, Vec<EngineInfo>)> {
     let t = trainer.clone();
-    let gflops = tokio::task::spawn_blocking(move || t.cpu_gflops(Duration::from_secs(1)))
-        .await
-        .ok()?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let gflops = t.cpu_gflops(Duration::from_secs(1));
+        let engines = t.engines(gflops);
+        (gflops, engines)
+    })
+    .await?)
+}
+
+async fn calibrate(
+    client: &Client,
+    trainer: &Arc<dyn Trainer>,
+) -> Option<(Calibration, Vec<EngineInfo>)> {
+    let (gflops, engines) = measure(trainer).await.ok()?;
     let start = Instant::now();
     let latency = client
         .status()
         .await
         .ok()
         .map(|_| start.elapsed().as_secs_f64() * 1000.0);
-    Some(Calibration {
-        cpu_gflops: gflops,
-        download_mbps: download_mbps(client).await,
-        latency_ms: latency,
-        measured_at: now_ms(),
-        accelerator_tflops: None,
-    })
+    Some((
+        Calibration {
+            cpu_gflops: gflops,
+            download_mbps: download_mbps(client).await,
+            latency_ms: latency,
+            measured_at: now_ms(),
+            accelerator_tflops: accelerator_tflops(&engines),
+        },
+        engines,
+    ))
+}
+
+/// After `setup-torch`: when this agent has joined, tells its control the
+/// engines now (a running agent also reports them at its next start).
+pub async fn report_engines_now(data_dir: &Path, trainer: Arc<dyn Trainer>) {
+    let Ok(Some(c)) = creds::load(data_dir) else {
+        return;
+    };
+    let client = Client::new(&c.server, Some(c.token.clone()));
+    let Some((cal, engines)) = calibrate(&client, &trainer).await else {
+        return;
+    };
+    let body = AgentEngines {
+        calibration: Some(cal),
+        engines,
+    };
+    match client.engines(&body).await {
+        Ok(()) => println!("reported the engines to {}", c.server),
+        Err(e) => println!(
+            "could not report the engines to {} ({e}); the agent reports them when it starts",
+            c.server
+        ),
+    }
 }
 
 /// Prints what this agent holds and whether its control answers.
@@ -219,7 +254,7 @@ pub async fn leave(data_dir: &Path) -> anyhow::Result<String> {
         }
     };
     creds::delete(data_dir);
-    for dir in ["datasets", "vocab", "state"] {
+    for dir in ["datasets", "vocab", "state", crate::torch::WORK_DIR] {
         let _ = std::fs::remove_dir_all(data_dir.join(dir));
     }
     Ok(if told {
@@ -247,6 +282,8 @@ struct Inner {
     stop: watch::Sender<Option<Exit>>,
     current: Mutex<Option<Current>>,
     dataset_mem: Mutex<Option<(String, Arc<Vec<u8>>)>>,
+    /// The engines last reported to the control.
+    engines: Mutex<Option<Vec<EngineInfo>>>,
 }
 
 /// Sets the flag when dropped: a unit whose task is cancelled stops training.
@@ -286,6 +323,7 @@ impl Agent {
                 stop,
                 current: Mutex::new(None),
                 dataset_mem: Mutex::new(None),
+                engines: Mutex::new(None),
             }),
         }
     }
@@ -366,8 +404,17 @@ impl Agent {
     ) -> anyhow::Result<Exit> {
         tracing::info!(node = %self.inner.creds.node_id, server = %self.inner.creds.server, "agent running");
         prune_states(&self.inner.data_dir.join("state"));
+        let _ = std::fs::remove_dir_all(self.inner.data_dir.join(crate::torch::WORK_DIR));
         // Aborted on drop too, so a cancelled `run` stops heartbeating.
         let hb = AbortTaskOnDrop(tokio::spawn(self.clone().heartbeat_loop()));
+        // The engines may have changed since the agent joined (PyTorch
+        // installed, a GPU added): measure and report them once at start.
+        let me = self.clone();
+        let _engines = AbortTaskOnDrop(tokio::spawn(async move {
+            if let Ok((_, engines)) = measure(&me.inner.trainer).await {
+                me.report_engines(engines, None).await;
+            }
+        }));
         let work = self.clone().work_loop();
         let mut stop_rx = self.inner.stop.subscribe();
         tokio::select! {
@@ -468,14 +515,57 @@ impl Agent {
             AgentCommand::Recalibrate => {
                 let me = self.clone();
                 tokio::spawn(async move {
-                    if let Some(cal) = calibrate(&me.inner.client, &me.inner.trainer).await
-                        && let Err(e) = me.inner.client.calibration(&cal).await
+                    if let Some((cal, engines)) =
+                        calibrate(&me.inner.client, &me.inner.trainer).await
                     {
-                        tracing::warn!("sending calibration: {e}");
+                        if let Err(e) = me.inner.client.calibration(&cal).await {
+                            tracing::warn!("sending calibration: {e}");
+                        }
+                        me.report_engines(engines, Some(cal)).await;
                     }
                 });
             }
             AgentCommand::Revoked => self.revoked(),
+        }
+    }
+
+    /// Tells the control the engines when they differ from the last report.
+    async fn report_engines(&self, engines: Vec<EngineInfo>, calibration: Option<Calibration>) {
+        let same = self
+            .inner
+            .engines
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .is_some_and(|last| same_engines(last, &engines));
+        if same {
+            return;
+        }
+        let names: Vec<String> = engines
+            .iter()
+            .map(|e| {
+                let devices: Vec<&str> = e.devices.iter().map(|d| d.id.as_str()).collect();
+                format!("{} ({})", e.version, devices.join(", "))
+            })
+            .collect();
+        let body = AgentEngines {
+            engines: engines.clone(),
+            calibration,
+        };
+        match self.inner.client.engines(&body).await {
+            Ok(()) => {
+                tracing::info!("engines: {}", names.join("; "));
+                *self.inner.engines.lock().unwrap_or_else(|p| p.into_inner()) = Some(engines);
+            }
+            Err(CallError::Rejected(404 | 405, _)) => {
+                tracing::info!(
+                    "engines: {} (this control does not take engine reports)",
+                    names.join("; ")
+                );
+                *self.inner.engines.lock().unwrap_or_else(|p| p.into_inner()) = Some(engines);
+            }
+            Err(e) if self.fatal(&e) => {}
+            Err(e) => tracing::warn!("reporting engines: {e}"),
         }
     }
 
@@ -608,14 +698,26 @@ impl Agent {
         Ok(b)
     }
 
-    fn state_path(&self, run: &str) -> PathBuf {
-        self.inner.data_dir.join("state").join(format!("{run}.bin"))
+    /// `state/<run>.bin` for the native engine (as v1), `state/<run>.pytorch.bin`
+    /// for PyTorch: each engine keeps its own optimizer state.
+    fn state_path(&self, run: &str, engine: EngineKind) -> PathBuf {
+        let name = match engine {
+            EngineKind::Native => format!("{run}.bin"),
+            EngineKind::Pytorch => format!("{run}.pytorch.bin"),
+        };
+        self.inner.data_dir.join("state").join(name)
     }
 
-    /// The inner optimizer state kept for `run`, when it follows from the
-    /// previous round (a node that missed rounds starts fresh).
-    fn load_state(&self, run: &str, round: u32) -> Option<Vec<u8>> {
-        let b = std::fs::read(self.state_path(run)).ok()?;
+    /// The inner optimizer state kept for `run` on `engine`, when it follows
+    /// from the previous round (a node that missed rounds starts fresh). The
+    /// state of another engine is dropped: the engine changed.
+    fn load_state(&self, run: &str, round: u32, engine: EngineKind) -> Option<Vec<u8>> {
+        for other in [EngineKind::Native, EngineKind::Pytorch] {
+            if other != engine {
+                let _ = std::fs::remove_file(self.state_path(run, other));
+            }
+        }
+        let b = std::fs::read(self.state_path(run, engine)).ok()?;
         if b.len() < 4 {
             return None;
         }
@@ -623,10 +725,10 @@ impl Agent {
         (saved + 1 == round).then(|| b[4..].to_vec())
     }
 
-    fn save_state(&self, run: &str, round: u32, state: &[u8]) {
+    fn save_state(&self, run: &str, round: u32, engine: EngineKind, state: &[u8]) {
         let mut b = round.to_le_bytes().to_vec();
         b.extend_from_slice(state);
-        if let Err(e) = write_atomic(&self.state_path(run), &b) {
+        if let Err(e) = write_atomic(&self.state_path(run, engine), &b) {
             tracing::warn!("saving optimizer state: {e}");
         }
     }
@@ -641,7 +743,7 @@ impl Agent {
         tracing::info!(
             run = %unit.run_id, round = unit.round, work = %unit.id,
             shard = format!("{}/{}", unit.shard.index + 1, unit.shard.count),
-            batch = unit.batch, steps = unit.steps, "work unit"
+            batch = unit.batch, steps = unit.steps, engine = ?unit.engine, "work unit"
         );
         self.execute_inner(&unit, &abort).await;
         *self.inner.current.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -693,7 +795,8 @@ impl Agent {
             finish_reporter(reporter).await;
             return;
         }
-        let state = self.load_state(&unit.run_id, unit.round);
+        let state = self.load_state(&unit.run_id, unit.round, unit.engine);
+        let device = self.inner.trainer.device_for(unit);
         let trainer = self.inner.trainer.clone();
         let unit2 = unit.clone();
         let (pts, ab) = (points.clone(), abort.clone());
@@ -705,6 +808,7 @@ impl Agent {
                 vocab: &vocab,
                 global: &global,
                 state: state.as_deref(),
+                abort: Some(&ab),
             };
             trainer.run_inner(input, &mut |p| {
                 let mut buf = pts.lock().unwrap_or_else(|p| p.into_inner());
@@ -738,9 +842,9 @@ impl Agent {
                     steps: result.steps,
                     final_loss: result.final_loss,
                     duration_ms,
-                    engine: cav_studio_proto::EngineKind::Native,
-                    device: None,
-                    tokens: None,
+                    engine: unit.engine,
+                    device: Some(device),
+                    tokens: crate::torch::lm_tokens(unit, result.examples),
                 };
                 let body = result.weights;
                 let sent = self
@@ -752,7 +856,7 @@ impl Agent {
                     Ok(()) => {
                         tracing::info!(work = %unit.id, loss = meta.final_loss, examples = meta.examples, "result uploaded");
                         if let Some(s) = &result.state {
-                            self.save_state(&unit.run_id, unit.round, s);
+                            self.save_state(&unit.run_id, unit.round, unit.engine, s);
                         }
                     }
                     Err(CallError::Conflict(m)) => {
@@ -822,6 +926,22 @@ async fn report_loop(
             }
         }
     }
+}
+
+/// Same engines and devices (measured throughputs move between probes and do not count).
+fn same_engines(a: &[EngineInfo], b: &[EngineInfo]) -> bool {
+    let key = |e: &[EngineInfo]| -> Vec<(EngineKind, String, Vec<String>)> {
+        e.iter()
+            .map(|e| {
+                (
+                    e.kind,
+                    e.version.clone(),
+                    e.devices.iter().map(|d| d.id.clone()).collect(),
+                )
+            })
+            .collect()
+    };
+    key(a) == key(b)
 }
 
 /// Keeps the `keep` most recently modified files of `dir`.

@@ -1,6 +1,11 @@
-# Build context is rust/: send only what the agent build needs.
-target
-**/target
-rust-toolchain.toml
-**/*.md
-.DS_Store
+# Build context is the repository root: send only the Rust workspace and the
+# PyTorch worker package the agent embeds.
+*
+!rust
+!torch/cav_studio_torch
+rust/target
+rust/**/target
+rust/rust-toolchain.toml
+rust/**/*.md
+**/__pycache__
+**/.DS_Store

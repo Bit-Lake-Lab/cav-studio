@@ -435,6 +435,35 @@ The worker's inner state (`state_out`) is its own file (optimizer state); the
 agent keeps it per run like the native `InnerState` and drops it when the
 engine of the next unit differs.
 
+Besides those lines the worker may print `{"type":"start","device",
+"precision","torch"}` before the first step and `{"type":"warning",
+"message"}` (e.g. bf16 asked on a device without it: it trains in fp32 and
+says so); `done` also carries `device` and `precision`, and `probe` gives each
+device `tflops_fp32` and `tflops_bf16` next to `tflops` (fp32). Readers ignore
+line types and fields they do not know. The shard metadata may carry
+`unk_id` (default 0: the id SGNS drops from the corpus and never draws as a
+negative).
+
+Inside the worker: the model is built from the spec with the tensor names
+above and loaded from `weights_in` (a missing, extra, mis-shaped or non-f32
+tensor is exit 2, never initialized); AdamW (β 0.9/0.999, ε 1e-8, decoupled
+decay on tensors of rank ≥ 2 as native), global gradient-norm clipping at
+`recipe.grad_clip`, constant `lr`; precision `fp32`, or `bf16`/`fp16` as
+autocast over f32 master weights (fp16 with a gradient scaler, CUDA only;
+bf16 on MPS when the device supports it). Exit 130 when interrupted. Its
+tests (`torch/tests`, pytest) cover the names and shapes of every layer, the
+math of RoPE, RMSNorm, GQA, MoE routing and the Mamba scan against reference
+implementations, AdamW's decay groups, shard reading, the protocol and exit
+codes, and training on CPU and (when present) MPS. On the Rust side,
+`cav-studio-agent/tests/torch_worker.rs` drives fake workers (lines, exit
+codes, stopping, probing, shards), `torch_real.rs` runs units of every task
+through the agent on the real worker and on the native engine, and
+`torch_parity.rs` compares the worker's `loss` with `first_batch_loss` for
+every template both engines train, at the initial and at natively trained
+weights, on the CPU and the first accelerator, within 1e-4 relative. Both
+run when `CAV_STUDIO_PYTHON` names a Python with PyTorch and are skipped
+otherwise.
+
 ### Template catalog
 
 `templates::all(lang)` lists, in this order, families and at least these
@@ -579,20 +608,76 @@ for 1 s, a 4 MiB download, and the round trip of `GET /v1/status`. System
 samples with `sysinfo`. HTTP with `reqwest` (rustls). The agent never
 executes code from the control: a work unit is data (spec, recipe, ids).
 
-## Docker
+```text
+cav-studio-agent setup-torch [--cuda|--rocm|--cpu] [--index-url URL] [--python 3.12]
+cav-studio-agent engines                 # print what this machine can train with
+```
 
-`docker/agent-torch.Dockerfile` adds Python and PyTorch (CPU wheels) to the
-agent image, and `docker/agent-cuda.Dockerfile` builds on a CUDA runtime image
-for NVIDIA hosts (`docker compose --profile gpu`, needs the NVIDIA Container
-Toolkit). `cav-studio-agent setup-torch [--cuda|--cpu]` makes
-`<data-dir>/torch-venv` on a machine without the image.
+**Engines.** The agent always lists the native engine (`candle …`, device
+`cpu` with the CPU's name, memory and `cpu_gflops`/1000 TFLOPS) and, when
+`python -m cav_studio_torch probe` succeeds, the `pytorch` engine it reports.
+It probes at join (`EnrollRequest.engines`, `Calibration.accelerator_tflops`
+= the fastest non-CPU device), at every `run` start and on `recalibrate`, and
+sends `POST /v1/agent/engines` when the engines or their devices changed. The
+worker package is embedded in the binary (`include_str!` of
+`torch/cav_studio_torch/*.py`) and written to `<data-dir>/torch-worker/`,
+which goes on the worker's `PYTHONPATH`: the worker always matches the agent,
+and only Python and PyTorch come from the machine.
+
+**PyTorch units.** A unit with `engine: pytorch` runs in
+`<data-dir>/torch-work/<work id>/` (removed afterwards): the agent writes the
+shard (`shard.safetensors`, the engine's `shard::export`), the global weights,
+the optimizer state of the previous round and `job.json` (`device` = the
+unit's, else the first accelerator of the probe, else `cpu`; `threads` =
+`CAV_STUDIO_TORCH_THREADS`, else `RAYON_NUM_THREADS`), spawns the worker and
+turns its step lines into the same step points, metric batches and lease
+renewals as native units. When the control says stop or the lease is lost
+the process is killed. Exit code 2 fails the unit with the worker's message
+(meant for the user); any other failure says the worker failed, with its
+last error. The weights it writes must have the global weights' names and
+shapes and be finite before they are uploaded; `WorkResultMeta` carries
+`engine`, `device` and, for language models, `tokens` (= examples ×
+`seq_len`). Optimizer state is kept per run and engine
+(`state/<run>.bin`, `state/<run>.pytorch.bin`); a unit on the other engine
+deletes it.
+
+**`setup-torch`** makes `<data-dir>/torch-venv` with `uv` (which fetches
+Python 3.12 when needed) or `python3 -m venv` + `pip`, installs PyTorch from
+its index (`--cuda`: `download.pytorch.org/whl/cu132`; `--rocm`:
+`…/whl/rocm7.2`; `--cpu`: `…/whl/cpu`; no flag: MPS on macOS from PyPI,
+CUDA when `nvidia-smi` exists, ROCm with `/opt/rocm`, else CPU; `--index-url`
+for another, e.g. `cu126` for an older driver) plus `numpy` and
+`safetensors`, writes the worker, probes it and reports the engines to the
+control when the agent has joined.
+
+## Docker
 
 `docker/agent.Dockerfile` (multi-stage: rust → debian-slim, non-root user),
 `docker/compose.yml` with services `agent-1`, `agent-2` (each its own volume
 and code: `CAV_STUDIO_CODE_1`, `CAV_STUDIO_CODE_2`), reaching the control on
 the host at `http://host.docker.internal:7700`. `scripts/e2e-docker.sh` runs
 the whole flow headless: control on the host, two codes, two containers, a
-dataset, a run, a membership change mid-run, checks.
+dataset, a run, a membership change mid-run, checks. The build context of
+every agent image is the repository root (the agent embeds
+`torch/cav_studio_torch`); each Dockerfile has its own
+`<name>.Dockerfile.dockerignore` that sends only `rust/` and the worker.
+
+`docker/agent-torch.Dockerfile` is the same agent on `python:3.12-slim` with
+PyTorch's CPU wheels (`download.pytorch.org/whl/cpu`) in `/opt/torch-venv`
+and `CAV_STUDIO_PYTHON` pointing at it (about 1.4 GB). Compose profile
+`torch` adds the service `agent-torch` (code `CAV_STUDIO_CODE_3`).
+`docker/agent-cuda.Dockerfile` puts the CUDA wheels (`cu132`) on NVIDIA's
+`nvidia/cuda:13.2.1-base-ubuntu24.04` (the wheels carry their CUDA
+libraries; the host's driver comes through the NVIDIA Container Toolkit);
+build arguments `CUDA_BASE` and `TORCH_INDEX` select CUDA 12 for older
+drivers. Compose profile `gpu` adds `agent-gpu` (code `CAV_STUDIO_CODE_4`)
+with an NVIDIA device reservation. `agent-1` and `agent-2` are unchanged and
+start without a profile. `scripts/e2e-torch.sh` runs a native container, an
+`agent-torch` container and, with `CAV_STUDIO_PYTHON` set, an agent on the
+host (MPS on a Mac) on a small `causal_lm` run over
+`samples/llm/stories/en` with engine `auto`, then a short `pytorch` run on
+`agent-torch`, and checks the engines in the rounds, the loss and the
+perplexity.
 
 ## App
 
