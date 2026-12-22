@@ -6,7 +6,8 @@
     "duration_ms": 12000,
     "engine": "native",
     "device": null,
-    "tokens": null
+    "tokens": null,
+    "train_ms": null
   },
   {
     "examples": 640,
@@ -15,6 +16,7 @@
     "duration_ms": 12000,
     "engine": "pytorch",
     "device": "mps",
-    "tokens": 163840
+    "tokens": 163840,
+    "train_ms": 1500
   }
 ]

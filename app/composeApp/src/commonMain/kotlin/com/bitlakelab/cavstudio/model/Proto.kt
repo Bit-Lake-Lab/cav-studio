@@ -908,6 +908,8 @@ data class RoundMember(
     val drift: Double? = null,
     /** Why its result was left out of the average, when it was. */
     val rejected: Rejection? = null,
+    /** How long its steps took (ms), without the unit's start-up; the speeds divide by it when present. */
+    val trainMs: Long? = null,
 )
 
 @Serializable
@@ -1211,6 +1213,8 @@ data class WorkResultMeta(
     val device: String? = null,
     /** Language models: tokens trained on. */
     val tokens: Long? = null,
+    /** How long the steps took (ms), without what came before the first one. */
+    val trainMs: Long? = null,
 )
 
 @Serializable
