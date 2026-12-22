@@ -121,6 +121,7 @@ class ProtoRoundTripTest {
         assertEquals(variants(Layer.serializer().descriptor), tags("ArchitectureSpec", "type") { allLayers(it) })
         assertEquals(variants(InputSpec.serializer().descriptor), tags("InputSpec", "type", self))
         assertEquals(variants(Schedule.serializer().descriptor), tags("Recipe", "kind") { listOf(it.jsonObject["schedule"]!!) })
+        assertEquals(variants(CombineRule.serializer().descriptor), tags("Recipe", "kind") { listOf(it.jsonObject["aggregation"]!!.jsonObject["rule"]!!) })
         assertEquals(variants(ArchitectureRef.serializer().descriptor), tags("CreateRun", "type") { listOf(it.jsonObject["architecture"]!!) })
         assertEquals(variants(AgentCommand.serializer().descriptor), tags("HeartbeatResponse", "command") { (it.jsonObject["commands"] as JsonArray).toList() })
     }
@@ -152,6 +153,8 @@ class ProtoRoundTripTest {
         assertEquals(names(TokenizerKind.serializer().descriptor), values("Recipe") { listOf(it["tokenizer"]!!.jsonObject["kind"]!!) })
         assertEquals(names(EngineChoice.serializer().descriptor), values("Recipe") { listOf(it["engine"]!!) })
         assertEquals(names(Precision.serializer().descriptor), values("Recipe") { listOf(it["precision"]!!) })
+        assertEquals(names(Weighting.serializer().descriptor), values("Recipe") { listOf(it["aggregation"]!!.jsonObject["weighting"]!!) })
+        assertEquals(names(Rejection.serializer().descriptor), values("RoundRecord") { o -> (o["members"] as JsonArray).map { it.jsonObject["rejected"]!! } })
         assertEquals(names(TextSplit.serializer().descriptor), values("DatasetSource") { listOfNotNull(it["split"]) })
     }
 
@@ -186,6 +189,53 @@ class ProtoRoundTripTest {
         assertEquals("""{"round":3,"op":"neighbors","query":"cat","k":5}""", json)
         val back = StudioJson.decodeFromString(InferRequest.serializer(), """{"op":"similarity","a":"x","b":"y"}""")
         assertEquals(InferRequest(null, InferOp.Similarity("x", "y")), back)
+    }
+
+    /**
+     * A run branched from the app starts from its parent's recipe: a custom aggregation must come
+     * back from the app's JSON as it was sent, and a recipe without one (older controls) reads as
+     * the default, the same as serde's.
+     */
+    @Test
+    fun aggregationRoundTrips() {
+        val custom = Recipes.default(Task.EmbeddingSgns).copy(
+            aggregation = Aggregation(Weighting.Uniform, maxWeight = 0.4, rule = CombineRule.TrimmedMean(2), quorum = 5, maxDistanceRatio = 3.5),
+        )
+        val json = StudioJson.encodeToJsonElement(Recipe.serializer(), custom).jsonObject
+        val agg = json["aggregation"]!!.jsonObject
+        assertEquals(JsonPrimitive("uniform"), agg["weighting"])
+        assertEquals(JsonPrimitive(0.4), agg["max_weight"])
+        assertEquals(JsonObject(mapOf("kind" to JsonPrimitive("trimmed_mean"), "trim" to JsonPrimitive(2))), agg["rule"])
+        assertEquals(JsonPrimitive(5), agg["quorum"])
+        assertEquals(JsonPrimitive(3.5), agg["max_distance_ratio"])
+        assertEquals(custom, StudioJson.decodeFromJsonElement(Recipe.serializer(), json))
+        val median = custom.copy(aggregation = Aggregation(rule = CombineRule.Median))
+        assertEquals(median, StudioJson.decodeFromString(Recipe.serializer(), StudioJson.encodeToString(Recipe.serializer(), median)))
+
+        val older = JsonObject(json - "aggregation")
+        assertEquals(Aggregation(), StudioJson.decodeFromJsonElement(Recipe.serializer(), older).aggregation)
+        val partial = """{"rule":{"kind":"median"}}"""
+        assertEquals(Aggregation(rule = CombineRule.Median), StudioJson.decodeFromString(Aggregation.serializer(), partial))
+        assertTrue(Aggregation().isDefault)
+        // the default the Rust crate writes
+        val rust = StudioJson.decodeFromString(ListSerializer(Recipe.serializer()), fixture("Recipe"))
+        assertEquals(Aggregation(), rust.first().aggregation)
+        assertTrue(rust.any { it.aggregation.rule is CombineRule.TrimmedMean && it.aggregation.maxWeight != null })
+    }
+
+    @Test
+    fun roundMembersCarryTheirWeightDriftAndRejection() {
+        val round = StudioJson.decodeFromString(ListSerializer(RoundRecord.serializer()), fixture("RoundRecord")).first()
+        val kept = round.members.first { it.nodeId == "n_7f3a" }
+        assertEquals(0.75, kept.weight)
+        assertEquals(0.0625, kept.drift)
+        assertEquals(null, kept.rejected)
+        assertEquals(Rejection.TooFar, round.members.first { it.nodeId == "n_5" }.rejected)
+        // rounds recorded before the fields existed
+        val old = """{"node_id":"n","outcome":"done","examples":1,"steps":1,"batch":1,"duration_ms":1,"upload_bytes":0,"examples_per_sec":1.0}"""
+        val m = StudioJson.decodeFromString(RoundMember.serializer(), old)
+        assertEquals(null, m.weight)
+        assertEquals(null, m.rejected)
     }
 
     @Test

@@ -711,7 +711,69 @@ data class Recipe(
     val gradClip: Double = 1.0,
     /** Required for `causal_lm`. */
     val lm: LmParams? = null,
+    /** How a round's results are checked and joined before the outer step. */
+    val aggregation: Aggregation = Aggregation(),
 )
+
+// ───────────────────────────── aggregation ─────────────────────────────
+
+/** What each member's result weighs in the average of a round. */
+@Serializable
+enum class Weighting {
+    /** By the examples the member trained on in the round. */
+    @SerialName("examples") Examples,
+
+    /** Every accepted member weighs the same. */
+    @SerialName("uniform") Uniform,
+}
+
+/** How the accepted results become the one the outer optimizer steps toward. */
+@Serializable
+@JsonClassDiscriminator("kind")
+sealed interface CombineRule {
+    /** The weighted mean. */
+    @Serializable @SerialName("mean")
+    data object Mean : CombineRule
+
+    /** The median of each coordinate (ignores the weights). */
+    @Serializable @SerialName("median")
+    data object Median : CombineRule
+
+    /** The mean of each coordinate without its [trim] largest and [trim] smallest values. */
+    @Serializable @SerialName("trimmed_mean")
+    data class TrimmedMean(val trim: Int) : CombineRule
+}
+
+/**
+ * How a round's results are checked and joined. The default is what a run did before it existed:
+ * every finite result of the right shape, weighted by its examples, averaged.
+ */
+@Serializable
+data class Aggregation(
+    val weighting: Weighting = Weighting.Examples,
+    /** The most one member may weigh, in (0, 1]; `null`: no bound. */
+    val maxWeight: Double? = null,
+    val rule: CombineRule = CombineRule.Mean,
+    /** Accepted results a round needs to change the model. */
+    val quorum: Int = 1,
+    /** A result farther from the round's start than this many times the median distance is left out; 0 = off. */
+    val maxDistanceRatio: Double = 0.0,
+) {
+    val isDefault: Boolean get() = this == Aggregation()
+}
+
+/** Why a member's result was left out of a round. */
+@Serializable
+enum class Rejection {
+    /** Not the model's tensors, or not their shapes. */
+    @SerialName("shape") Shape,
+
+    /** A value that is not finite. */
+    @SerialName("not_finite") NotFinite,
+
+    /** It moved too far from the round's start (`max_distance_ratio`). */
+    @SerialName("too_far") TooFar,
+}
 
 // ───────────────────────────── runs ─────────────────────────────
 
@@ -840,6 +902,12 @@ data class RoundMember(
     val device: String? = null,
     /** Language models: tokens per second. */
     val tokensPerSec: Double? = null,
+    /** Its share of the round's average; 0 when its result was left out, `null` without a result. */
+    val weight: Double? = null,
+    /** `‖θₖ − θ̄‖ / ‖θ̄‖`: how far its result was from the weighted mean of the accepted ones. */
+    val drift: Double? = null,
+    /** Why its result was left out of the average, when it was. */
+    val rejected: Rejection? = null,
 )
 
 @Serializable
@@ -912,7 +980,7 @@ data class ActivityItem(
     val t: Long,
     /**
      * `node_enrolled`, `node_state`, `node_revoked`, `run_created`, `run_state`, `round_completed`,
-     * `member_joined`, `member_left`, `promoted`, `dataset_created`, `version_created`.
+     * `round_short`, `member_joined`, `member_left`, `promoted`, `dataset_created`, `version_created`.
      */
     val kind: String,
     val runId: RunId? = null,

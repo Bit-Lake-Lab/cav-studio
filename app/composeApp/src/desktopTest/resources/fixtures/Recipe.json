@@ -37,7 +37,16 @@
     "engine": "auto",
     "precision": "fp32",
     "grad_clip": 1.0,
-    "lm": null
+    "lm": null,
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
+    }
   },
   {
     "seed": 42,
@@ -74,7 +83,16 @@
     "engine": "auto",
     "precision": "fp32",
     "grad_clip": 1.0,
-    "lm": null
+    "lm": null,
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
+    }
   },
   {
     "seed": 42,
@@ -109,7 +127,16 @@
     "engine": "auto",
     "precision": "fp32",
     "grad_clip": 1.0,
-    "lm": null
+    "lm": null,
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
+    }
   },
   {
     "seed": 42,
@@ -147,6 +174,15 @@
     "grad_clip": 1.0,
     "lm": {
       "seq_len": 256
+    },
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
     }
   },
   {
@@ -185,6 +221,15 @@
     "grad_clip": 0.5,
     "lm": {
       "seq_len": 512
+    },
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
     }
   },
   {
@@ -223,6 +268,114 @@
     "grad_clip": 0.0,
     "lm": {
       "seq_len": 256
+    },
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "mean"
+      },
+      "quorum": 1,
+      "max_distance_ratio": 0.0
+    }
+  },
+  {
+    "seed": 42,
+    "rounds": 20,
+    "inner_steps": 50,
+    "global_batch": 256,
+    "inner_lr": 0.01,
+    "weight_decay": 0.0,
+    "schedule": {
+      "kind": "wsd",
+      "decay_fraction": 0.2
+    },
+    "warmup_rounds": 1,
+    "outer": {
+      "lr": 0.7,
+      "momentum": 0.9,
+      "nesterov": true
+    },
+    "sgns": {
+      "window": 5,
+      "negatives": 5,
+      "subsample_t": 0.0001
+    },
+    "contrastive": null,
+    "vocab": {
+      "min_count": 2,
+      "max_size": 20000
+    },
+    "eval_every_rounds": 1,
+    "round_timeout_secs": 120,
+    "min_nodes": 1,
+    "balance": "equal",
+    "tokenizer": {
+      "kind": "word",
+      "vocab_size": 4096
+    },
+    "engine": "auto",
+    "precision": "fp32",
+    "grad_clip": 1.0,
+    "lm": null,
+    "aggregation": {
+      "weighting": "uniform",
+      "max_weight": 0.5,
+      "rule": {
+        "kind": "trimmed_mean",
+        "trim": 1
+      },
+      "quorum": 3,
+      "max_distance_ratio": 2.5
+    }
+  },
+  {
+    "seed": 42,
+    "rounds": 20,
+    "inner_steps": 50,
+    "global_batch": 256,
+    "inner_lr": 0.01,
+    "weight_decay": 0.0,
+    "schedule": {
+      "kind": "wsd",
+      "decay_fraction": 0.2
+    },
+    "warmup_rounds": 1,
+    "outer": {
+      "lr": 0.7,
+      "momentum": 0.9,
+      "nesterov": true
+    },
+    "sgns": {
+      "window": 5,
+      "negatives": 5,
+      "subsample_t": 0.0001
+    },
+    "contrastive": null,
+    "vocab": {
+      "min_count": 2,
+      "max_size": 20000
+    },
+    "eval_every_rounds": 1,
+    "round_timeout_secs": 120,
+    "min_nodes": 1,
+    "balance": "equal",
+    "tokenizer": {
+      "kind": "word",
+      "vocab_size": 4096
+    },
+    "engine": "auto",
+    "precision": "fp32",
+    "grad_clip": 1.0,
+    "lm": null,
+    "aggregation": {
+      "weighting": "examples",
+      "max_weight": null,
+      "rule": {
+        "kind": "median"
+      },
+      "quorum": 2,
+      "max_distance_ratio": 0.0
     }
   }
 ]

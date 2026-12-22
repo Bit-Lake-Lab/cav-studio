@@ -7,8 +7,18 @@
     <string name="activity_node_revoked">Instancia revocada: %1$s</string>
     <string name="activity_promoted">Campeón de %1$s: ronda %2$s</string>
     <string name="activity_round_completed">Ronda %1$s de %2$s · %3$s</string>
+    <string name="activity_round_short_failed">«%1$s»: la ronda %2$s no llegó al mínimo (%3$s) %4$s veces seguidas; el entrenamiento se detiene</string>
+    <string name="activity_round_short_quorum">%1$s de %2$s resultados válidos</string>
+    <string name="activity_round_short_retry">«%1$s»: la ronda %2$s no llegó al mínimo (%3$s), intento %4$s de %5$s; se repite</string>
+    <string name="activity_round_short_trim">%1$s resultados válidos, pocos para la media recortada</string>
     <string name="activity_run_created">Nuevo entrenamiento: %1$s</string>
     <string name="activity_version_created">Nueva versión %1$s de %2$s</string>
+    <string name="aggregation_distance">distancia máx. %1$s× la mediana</string>
+    <string name="aggregation_max_weight">peso máx. %1$s</string>
+    <string name="aggregation_median">mediana</string>
+    <string name="aggregation_quorum">quórum %1$s</string>
+    <string name="aggregation_trimmed">media recortada (%1$s por extremo)</string>
+    <string name="aggregation_uniform">pesos iguales</string>
     <string name="arch_activation">Activación</string>
     <string name="arch_active_params">Activos por token</string>
     <string name="arch_attention_levels">Niveles con atención</string>
@@ -163,6 +173,9 @@
     <string name="list_new_one">1 nuevo — actualizar</string>
     <string name="list_range">%1$s–%2$s de %3$s</string>
     <string name="list_range_many">%1$s–%2$s de muchos</string>
+    <string name="member_drift">deriva %1$s</string>
+    <string name="member_rejected">descartado: %1$s</string>
+    <string name="member_weight">peso %1$s</string>
     <string name="members_more">%1$s más</string>
     <string name="members_search">Buscar instancias del entrenamiento…</string>
     <string name="metric_perplexity">Perplejidad</string>
@@ -176,7 +189,9 @@
     <string name="palette_sequence">Secuencias</string>
     <string name="palette_transformer">Transformer</string>
     <string name="palette_vision_audio">Visión y audio</string>
-    <string name="panel_capacity_top">GFLOPS de las %1$s más rápidas en línea</string>
+    <string name="panel_capacity_cpu">CPU GFLOPS</string>
+    <string name="panel_capacity_gpu">GPU TFLOPS</string>
+    <string name="panel_capacity_top">suma de las %1$s más rápidas en línea</string>
     <string name="panel_many">muchas</string>
     <string name="panel_see_all">Ver todo</string>
     <string name="picker_checkpoint">Checkpoints de «%1$s»</string>
@@ -210,6 +225,7 @@
     <string name="play_top_k">Top-k</string>
     <string name="pool_avg">Media</string>
     <string name="pool_max">Máximo</string>
+    <string name="recipe_aggregation">Agregación</string>
     <string name="recipe_engine">Motor</string>
     <string name="recipe_grad_clip">Recorte de gradiente</string>
     <string name="recipe_lm">Modelo de lenguaje</string>
@@ -218,6 +234,9 @@
     <string name="recipe_seq_len">Longitud de secuencia</string>
     <string name="recipe_tokenizer">Tokenizador</string>
     <string name="recipe_vocab_size">Tamaño del vocabulario</string>
+    <string name="rejection_not_finite">valores no finitos</string>
+    <string name="rejection_shape">forma distinta</string>
+    <string name="rejection_too_far">demasiado lejos</string>
     <string name="rounds_engine">Motor · dispositivo</string>
     <string name="run_engines_round">Motores en la ronda %1$s</string>
     <string name="run_members_one">1 instancia</string>

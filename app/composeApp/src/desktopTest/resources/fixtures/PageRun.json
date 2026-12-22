@@ -61,7 +61,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [
           {
@@ -177,7 +186,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [],
         "round": 0,
@@ -259,7 +277,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [],
         "round": 0,
@@ -341,7 +368,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [],
         "round": 0,
@@ -423,7 +459,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [],
         "round": 0,
@@ -505,7 +550,16 @@
           "engine": "auto",
           "precision": "fp32",
           "grad_clip": 1.0,
-          "lm": null
+          "lm": null,
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
+          }
         },
         "members": [],
         "round": 0,
@@ -639,6 +693,15 @@
           "grad_clip": 0.5,
           "lm": {
             "seq_len": 512
+          },
+          "aggregation": {
+            "weighting": "examples",
+            "max_weight": null,
+            "rule": {
+              "kind": "mean"
+            },
+            "quorum": 1,
+            "max_distance_ratio": 0.0
           }
         },
         "members": [

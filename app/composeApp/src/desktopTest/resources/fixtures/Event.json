@@ -168,7 +168,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "members": [
         {
@@ -242,7 +251,10 @@
           "examples_per_sec": 533.5,
           "engine": "pytorch",
           "device": "cuda:0",
-          "tokens_per_sec": 136576.0
+          "tokens_per_sec": 136576.0,
+          "weight": 0.75,
+          "drift": 0.0625,
+          "rejected": null
         },
         {
           "node_id": "n_2",
@@ -256,7 +268,10 @@
           "examples_per_sec": 0.0,
           "engine": "native",
           "device": null,
-          "tokens_per_sec": null
+          "tokens_per_sec": null,
+          "weight": null,
+          "drift": null,
+          "rejected": null
         },
         {
           "node_id": "n_3",
@@ -270,7 +285,10 @@
           "examples_per_sec": 10.0,
           "engine": "native",
           "device": null,
-          "tokens_per_sec": null
+          "tokens_per_sec": null,
+          "weight": null,
+          "drift": null,
+          "rejected": null
         },
         {
           "node_id": "n_4",
@@ -284,7 +302,61 @@
           "examples_per_sec": 128.0,
           "engine": "native",
           "device": null,
-          "tokens_per_sec": null
+          "tokens_per_sec": null,
+          "weight": null,
+          "drift": null,
+          "rejected": null
+        },
+        {
+          "node_id": "n_5",
+          "outcome": "done",
+          "examples": 3200,
+          "steps": 50,
+          "batch": 64,
+          "final_loss": 9.5,
+          "duration_ms": 11000,
+          "upload_bytes": 208000,
+          "examples_per_sec": 290.75,
+          "engine": "native",
+          "device": "cpu",
+          "tokens_per_sec": null,
+          "weight": 0.0,
+          "drift": 4.5,
+          "rejected": "too_far"
+        },
+        {
+          "node_id": "n_6",
+          "outcome": "done",
+          "examples": 3200,
+          "steps": 50,
+          "batch": 64,
+          "final_loss": null,
+          "duration_ms": 11500,
+          "upload_bytes": 208000,
+          "examples_per_sec": 278.25,
+          "engine": "native",
+          "device": "cpu",
+          "tokens_per_sec": null,
+          "weight": 0.0,
+          "drift": null,
+          "rejected": "not_finite"
+        },
+        {
+          "node_id": "n_8",
+          "outcome": "done",
+          "examples": 3200,
+          "steps": 50,
+          "batch": 64,
+          "final_loss": 2.5,
+          "duration_ms": 10500,
+          "upload_bytes": 1024,
+          "examples_per_sec": 304.75,
+          "engine": "native",
+          "device": "cpu",
+          "tokens_per_sec": null,
+          "weight": 0.0,
+          "drift": null,
+          "rejected": "shape"
         }
       ],
       "train_loss": 2.25,
