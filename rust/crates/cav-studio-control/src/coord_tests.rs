@@ -164,6 +164,7 @@ impl Fixture {
             engine: cav_studio_proto::EngineKind::Native,
             device: None,
             tokens: None,
+            train_ms: None,
         };
         self.upload_meta(node, work, weights, meta).await
     }
@@ -785,6 +786,7 @@ fn result(examples: u64, duration_ms: u64, engine: EngineKind, device: &str) -> 
         engine,
         device: Some(device.into()),
         tokens: None,
+        train_ms: None,
     }
 }
 
@@ -857,6 +859,55 @@ async fn members_train_with_their_engine_and_share_the_batch_by_speed() {
     assert_eq!(mb.device.as_deref(), Some("cuda:0"));
     assert!((mb.examples_per_sec - 78.0).abs() < 1e-9);
     assert_eq!(mb.tokens_per_sec, None, "not a language model");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn by_speed_follows_the_time_of_the_steps_not_of_the_unit() {
+    let f = Fixture::new().await;
+    let a = f.node_with("a", vec![], Some(calibration(100.0))).await;
+    let b = f.node_with("b", vec![], Some(calibration(100.0))).await;
+    let run = f
+        .run(&[&a, &b], |r| {
+            r.rounds = 2;
+            r.global_batch = 40;
+            r.balance = Balance::BySpeed;
+        })
+        .await;
+    let units = f
+        .wait("round 1", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 2)
+        })
+        .await;
+    let batch = |n: &str, u: &[(String, String, u32, u32)]| u.iter().find(|x| x.0 == n).unwrap().2;
+    assert_eq!((batch(&a, &units), batch(&b, &units)), (20, 20));
+    let ua = claim(f.app(), &a).unwrap();
+    let ub = claim(f.app(), &b).unwrap();
+    // a spent 3 s starting its engine and 1 s on its steps: 20 examples/s.
+    // b (an agent that does not say) took 2 s in all: 10 examples/s.
+    let mut ra = result(20, 4000, EngineKind::Native, "cpu");
+    ra.train_ms = Some(1000);
+    f.upload_meta(&a, &ua.id, &[1.0; 16], ra).await.unwrap();
+    f.upload_meta(
+        &b,
+        &ub.id,
+        &[1.0; 16],
+        result(20, 2000, EngineKind::Native, "cpu"),
+    )
+    .await
+    .unwrap();
+    let units2 = f
+        .wait("round 2", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 2 && u[0].1 != ua.id && u[1].1 != ua.id)
+        })
+        .await;
+    assert_eq!((batch(&a, &units2), batch(&b, &units2)), (27, 13));
+    let rounds = f.app().lock().store.list_rounds(&run.id).unwrap();
+    let ma = rounds[0].members.iter().find(|m| m.node_id == a).unwrap();
+    assert_eq!((ma.duration_ms, ma.train_ms), (4000, Some(1000)));
+    assert!((ma.examples_per_sec - 20.0).abs() < 1e-9);
+    let mb = rounds[0].members.iter().find(|m| m.node_id == b).unwrap();
+    assert_eq!((mb.duration_ms, mb.train_ms), (2000, None));
+    assert!((mb.examples_per_sec - 10.0).abs() < 1e-9);
 }
 
 #[tokio::test(flavor = "multi_thread")]

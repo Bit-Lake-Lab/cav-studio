@@ -8,18 +8,25 @@
 //! `<data-dir>/torch-venv/bin/python` (made by `setup-torch`), else
 //! `python3`. PyTorch counts as present when `probe` succeeds.
 //!
-//! A unit runs as `python -m cav_studio_torch train --job job.json` in a
-//! work directory of its own: the shard, the global weights and the
-//! optimizer state go in, the new weights and state come out. Step lines
-//! become step points; the process is killed when the unit must stop.
+//! The agent keeps one `python -m cav_studio_torch serve` process and sends
+//! it its units, one JSON line each, so importing PyTorch and starting the
+//! device are paid once, not per unit. It is started on the first PyTorch
+//! unit, started again when it has exited (a crash, an unexpected failure,
+//! idling for [`WORKER_IDLE_EXIT`]) and killed when the agent stops. A unit
+//! runs in a work directory of its own: the shard, the global weights and
+//! the optimizer state go in, the new weights and state come out. Step lines
+//! become step points. When the unit must stop the worker is asked to cancel
+//! it (it does between steps); one that does not answer in time is killed,
+//! and the next unit gets a fresh one.
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cav_studio_engine as eng;
@@ -62,6 +69,10 @@ pub const WORKER_FILES: &[(&str, &str)] = &[
         include_str!("../../../../torch/cav_studio_torch/probe.py"),
     ),
     (
+        "serve.py",
+        include_str!("../../../../torch/cav_studio_torch/serve.py"),
+    ),
+    (
         "shard.py",
         include_str!("../../../../torch/cav_studio_torch/shard.py"),
     ),
@@ -89,6 +100,15 @@ pub const WORK_DIR: &str = "torch-work";
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Exit code of the worker for input it cannot use (the message is for a user).
 pub const EXIT_INVALID: i32 = 2;
+/// The `code` of a cancelled unit (and the worker's exit code when interrupted).
+pub const EXIT_STOPPED: i32 = 130;
+/// A worker that had no unit for this long exits, which frees the device's
+/// memory; the next unit starts another.
+pub const WORKER_IDLE_EXIT: Duration = Duration::from_secs(300);
+/// How long a cancelled unit may take to end (the step it is in) before its
+/// worker is killed: twice its longest step, within these bounds.
+const CANCEL_GRACE_MIN: Duration = Duration::from_secs(3);
+const CANCEL_GRACE_MAX: Duration = Duration::from_secs(30);
 
 /// The Python of a virtual environment.
 pub fn venv_python(venv: &Path) -> PathBuf {
@@ -134,10 +154,13 @@ enum Stop {
     TimedOut,
 }
 
-/// What a worker process left behind.
+/// How a worker process, or one of its units, ended.
 #[derive(Debug)]
 struct Finished {
-    status: ExitStatus,
+    /// The exit code, or the `code` of the unit's `end` line.
+    code: Option<i32>,
+    /// How it ended, for a process killed by a signal.
+    status: String,
     /// The message of its last `error` line.
     error: Option<String>,
     /// The last lines it wrote to stderr.
@@ -153,10 +176,53 @@ impl Finished {
             .cloned()
             .unwrap_or_else(|| "no output".into())
     }
+
+    fn success(&self) -> bool {
+        self.code == Some(0)
+    }
 }
 
-/// Runs `cmd`, handing each JSON line of its stdout to `on_line` (returning
-/// `false` stops it). Kills it when `abort` is set or after `timeout`.
+type Tail = Arc<Mutex<VecDeque<String>>>;
+
+/// Reads a child's stdout into a channel of lines and keeps the last 40
+/// lines of its stderr (also logged at debug).
+fn read_output(child: &mut Child) -> (Receiver<String>, Tail, JoinHandle<()>, JoinHandle<()>) {
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+    let (tx, rx) = mpsc::channel::<String>();
+    let out = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let tail: Tail = Arc::default();
+    let tail2 = tail.clone();
+    let err = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            tracing::debug!(target: "cav_studio_agent::torch_worker", "{line}");
+            let mut t = tail2.lock().unwrap_or_else(|p| p.into_inner());
+            if t.len() == 40 {
+                t.pop_front();
+            }
+            t.push_back(line);
+        }
+    });
+    (rx, tail, out, err)
+}
+
+fn tail_lines(tail: &Tail) -> Vec<String> {
+    tail.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .cloned()
+        .collect()
+}
+
+/// Runs `cmd` to its end, handing each JSON line of its stdout to `on_line`
+/// (returning `false` stops it). Kills it when `abort` is set or after
+/// `timeout`. (`probe`; units go to the [`Worker`].)
 fn run_process(
     mut cmd: Command,
     abort: Option<&AtomicBool>,
@@ -170,28 +236,7 @@ fn run_process(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| Stop::Spawn(format!("cannot start {program}: {e}")))?;
-    let stdout = child.stdout.take().expect("piped stdout");
-    let stderr = child.stderr.take().expect("piped stderr");
-    let (tx, rx) = mpsc::channel::<String>();
-    let out = std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
-    let tail2 = tail.clone();
-    let err = std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            tracing::debug!(target: "cav_studio_agent::torch_worker", "{line}");
-            let mut t = tail2.lock().unwrap_or_else(|p| p.into_inner());
-            if t.len() == 40 {
-                t.pop_front();
-            }
-            t.push_back(line);
-        }
-    });
+    let (rx, tail, out, err) = read_output(&mut child);
     let start = Instant::now();
     let mut error = None;
     let stop = loop {
@@ -230,23 +275,19 @@ fn run_process(
         .map_err(|e| Stop::Spawn(format!("waiting for {program}: {e}")))?;
     let _ = out.join();
     let _ = err.join();
-    let stderr = tail
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .iter()
-        .cloned()
-        .collect();
     Ok(Finished {
-        status,
+        code: status.code(),
+        status: status.to_string(),
         error,
-        stderr,
+        stderr: tail_lines(&tail),
     })
 }
 
-/// The failure of a worker that did not exit with 0. Exit code 2 carries a
-/// message meant for the user; anything else is the worker's own failure.
+/// The failure of a worker, or of its unit, that did not end with 0. Code 2
+/// carries a message meant for the user; anything else is the worker's own
+/// failure.
 fn failure(f: &Finished) -> TrainError {
-    match f.status.code() {
+    match f.code {
         Some(EXIT_INVALID) => TrainError::Failed(
             f.error
                 .clone()
@@ -278,6 +319,104 @@ fn parse_step(v: &Value) -> Option<StepPoint> {
     })
 }
 
+/// A `serve` process the agent keeps between units. Killed when dropped.
+struct Worker {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+    stderr: Tail,
+    stderr_reader: Option<JoinHandle<()>>,
+    started: Instant,
+    /// Units sent to it so far.
+    units: u32,
+}
+
+impl Worker {
+    fn spawn(mut cmd: Command) -> Result<Worker, String> {
+        let program = cmd.get_program().to_string_lossy().into_owned();
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot start {program}: {e}"))?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        let (lines, stderr, _out, err) = read_output(&mut child);
+        Ok(Worker {
+            child,
+            stdin,
+            lines,
+            stderr,
+            stderr_reader: Some(err),
+            started: Instant::now(),
+            units: 0,
+        })
+    }
+
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn send(&mut self, msg: &Value) -> std::io::Result<()> {
+        let mut line = serde_json::to_vec(msg).expect("json");
+        line.push(b'\n');
+        self.stdin.write_all(&line)?;
+        self.stdin.flush()
+    }
+
+    /// What the process left once its stdout closed: waits a little for it
+    /// to exit (and for the last stderr lines), then kills it.
+    fn finish(&mut self, error: Option<String>) -> Finished {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            match self.child.try_wait() {
+                Ok(Some(s)) => break Some(s),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                _ => {
+                    let _ = self.child.kill();
+                    break self.child.wait().ok();
+                }
+            }
+        };
+        if let Some(r) = self.stderr_reader.take() {
+            let until = Instant::now() + Duration::from_secs(1);
+            while !r.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Finished {
+            code: status.and_then(|s| s.code()),
+            status: status.map_or_else(|| "unknown status".into(), |s| s.to_string()),
+            error,
+            stderr: tail_lines(&self.stderr),
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
+
+/// How a unit sent to a worker ended.
+enum Drive {
+    /// Its `end` line came: the worker can take another unit unless the code
+    /// says it is exiting (anything but 0, 2 and 130).
+    Ended(Finished),
+    /// It had to stop (aborted, or `on_step` said so). `kept`: the worker
+    /// ended it when asked and can take another unit.
+    Stopped { kept: bool },
+    /// The worker's stdout closed before the unit ended. `answered`: it
+    /// wrote a line for the unit first.
+    Died { finished: Finished, answered: bool },
+}
+
 /// Removes a directory when dropped (the unit's work dir).
 struct RemoveOnDrop(PathBuf);
 
@@ -304,6 +443,13 @@ pub struct TorchTrainer {
     probed: Mutex<Option<EngineInfo>>,
     /// The parsed dataset and tokenizer the shards are cut from.
     inputs: Inputs,
+    /// The last shard exported, by what it was cut from: the rounds of a run
+    /// that give this node the same shard reuse it.
+    shard: Mutex<Option<(String, Arc<Vec<u8>>)>>,
+    /// The `serve` process between units (taken out while a unit runs).
+    worker: Mutex<Option<Worker>>,
+    /// Set when the agent stops: units end at once, workers are killed.
+    stopping: AtomicBool,
 }
 
 impl TorchTrainer {
@@ -318,6 +464,9 @@ impl TorchTrainer {
             python,
             probed: Mutex::new(None),
             inputs: Inputs::default(),
+            shard: Mutex::new(None),
+            worker: Mutex::new(None),
+            stopping: AtomicBool::new(false),
         }
     }
 
@@ -367,7 +516,7 @@ impl TorchTrainer {
             Err(Stop::Aborted) => return Err("the PyTorch probe was stopped".into()),
         };
         match info {
-            Some(i) if finished.status.success() && i.kind == EngineKind::Pytorch => {
+            Some(i) if finished.success() && i.kind == EngineKind::Pytorch => {
                 *self.probed.lock().unwrap_or_else(|p| p.into_inner()) = Some(i.clone());
                 Ok(i)
             }
@@ -401,12 +550,234 @@ impl TorchTrainer {
             .unwrap_or_else(|| "cpu".into())
     }
 
+    /// The process id of the worker kept between units, if one is.
+    pub fn worker_pid(&self) -> Option<u32> {
+        let mut slot = self.worker.lock().unwrap_or_else(|p| p.into_inner());
+        let w = slot.as_mut()?;
+        w.alive().then(|| w.child.id())
+    }
+
+    /// Kills the worker and ends the running unit at once (the agent stops).
+    pub fn shutdown(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        drop(self.worker.lock().unwrap_or_else(|p| p.into_inner()).take());
+    }
+
+    /// The unit's shard file: exported from the dataset, or the last one when
+    /// it is cut from the same inputs (`shard::export` is a function of
+    /// them, and versions and vocabularies never change under their ids).
+    fn shard_for(&self, input: &InnerInput<'_>) -> Result<Arc<Vec<u8>>, TrainError> {
+        let unit = input.unit;
+        let key = format!(
+            "{}\n{}\n{:?}\n{}/{}\n{:?}\n{}",
+            unit.dataset_version,
+            unit.vocab_id,
+            unit.architecture.task,
+            unit.shard.index,
+            unit.shard.count,
+            unit.num_labels,
+            serde_json::to_string(&unit.recipe).expect("json"),
+        );
+        let mut slot = self.shard.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((k, bytes)) = slot.as_ref()
+            && *k == key
+        {
+            return Ok(bytes.clone());
+        }
+        let (data, tok) = self.inputs.load(input)?;
+        let bytes = Arc::new(
+            eng::shard::export(
+                unit.architecture.task,
+                &unit.recipe,
+                &tok,
+                &data,
+                unit.shard.clone(),
+                unit.num_labels,
+            )
+            .map_err(failed)?,
+        );
+        *slot = Some((key, bytes.clone()));
+        Ok(bytes)
+    }
+
+    /// The kept worker if it still runs, else a new one.
+    fn worker(&self, dir: &Path) -> Result<Worker, TrainError> {
+        let kept = self.worker.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(mut w) = kept {
+            if w.alive() {
+                return Ok(w);
+            }
+            tracing::info!("the PyTorch worker has exited: starting another");
+        }
+        let idle = WORKER_IDLE_EXIT.as_secs().to_string();
+        let w = Worker::spawn(self.command(dir, &["serve", "--idle-exit-secs", &idle]))
+            .map_err(|m| TrainError::Failed(format!("the PyTorch engine is not available: {m}")))?;
+        tracing::info!(pid = w.child.id(), python = %self.python.display(), "PyTorch worker started");
+        Ok(w)
+    }
+
+    /// Keeps `w` for the next unit, unless the agent is stopping (checked
+    /// under the lock [`Self::shutdown`] takes after setting the flag).
+    fn keep(&self, w: Worker) {
+        let mut slot = self.worker.lock().unwrap_or_else(|p| p.into_inner());
+        if !self.stopping.load(Ordering::SeqCst) {
+            *slot = Some(w);
+        }
+    }
+
+    /// Sends the unit to `w` and follows it to its end.
+    fn drive(
+        &self,
+        w: &mut Worker,
+        msg: &Value,
+        abort: Option<&AtomicBool>,
+        on_step: &mut dyn FnMut(StepPoint) -> bool,
+        done: &mut Option<Value>,
+    ) -> Drive {
+        let id = msg.get("id").cloned().unwrap_or(Value::Null);
+        if w.units > 0 {
+            // What a reused worker said about earlier units is not this one's.
+            w.stderr.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        }
+        if w.send(msg).is_err() {
+            return Drive::Died {
+                finished: w.finish(None),
+                answered: false,
+            };
+        }
+        w.units += 1;
+        let sent = Instant::now();
+        let mut answered = false;
+        let mut error: Option<String> = None;
+        let mut first_step: Option<Duration> = None;
+        let mut last = Instant::now();
+        let mut longest = Duration::ZERO;
+        loop {
+            if self.stopping.load(Ordering::SeqCst)
+                || abort.is_some_and(|a| a.load(Ordering::SeqCst))
+            {
+                return self.cancel(w, &id, longest);
+            }
+            let line = match w.lines.recv_timeout(Duration::from_millis(100)) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Drive::Died {
+                        finished: w.finish(error),
+                        answered,
+                    };
+                }
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                tracing::debug!("PyTorch worker: {line}");
+                continue;
+            };
+            let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("?").to_string();
+            match v.get("type").and_then(Value::as_str) {
+                Some("ready") => {
+                    tracing::info!(
+                        torch = s("torch"),
+                        "PyTorch worker ready after {:.1} s",
+                        w.started.elapsed().as_secs_f64()
+                    );
+                }
+                Some("end") if v.get("id") == Some(&id) => {
+                    let code = v.get("code").and_then(Value::as_i64).map(|c| c as i32);
+                    tracing::info!(
+                        status = s("status"),
+                        unit = w.units,
+                        first_step_ms = first_step.map(|d| d.as_millis() as u64),
+                        "PyTorch unit ended"
+                    );
+                    return Drive::Ended(Finished {
+                        code,
+                        status: s("status"),
+                        error,
+                        stderr: tail_lines(&w.stderr),
+                    });
+                }
+                Some("end") => tracing::debug!("PyTorch worker: an end for another unit: {line}"),
+                Some(kind) => {
+                    answered = true;
+                    match kind {
+                        "step" => {
+                            let now = Instant::now();
+                            if first_step.is_none() {
+                                first_step = Some(now - sent);
+                            } else {
+                                longest = longest.max(now - last);
+                            }
+                            last = now;
+                            if parse_step(&v).is_some_and(|p| !on_step(p)) {
+                                return self.cancel(w, &id, longest);
+                            }
+                        }
+                        "done" => *done = Some(v.clone()),
+                        "error" => {
+                            error = v.get("message").and_then(Value::as_str).map(String::from)
+                        }
+                        "start" => {
+                            last = Instant::now();
+                            tracing::info!(
+                                device = s("device"),
+                                precision = s("precision"),
+                                torch = s("torch"),
+                                "PyTorch unit started"
+                            );
+                        }
+                        "warning" => tracing::warn!("PyTorch worker: {}", s("message")),
+                        _ => {}
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// Asks `w` to cancel the unit and waits for its `end` (one step, within
+    /// the grace); a worker that does not answer, or an agent that stops,
+    /// gets it killed.
+    fn cancel(&self, w: &mut Worker, id: &Value, longest_step: Duration) -> Drive {
+        if self.stopping.load(Ordering::SeqCst)
+            || w.send(&json!({"type": "cancel", "id": id})).is_err()
+        {
+            return Drive::Stopped { kept: false };
+        }
+        let grace = (longest_step * 2).clamp(CANCEL_GRACE_MIN, CANCEL_GRACE_MAX);
+        let deadline = Instant::now() + grace;
+        while !self.stopping.load(Ordering::SeqCst) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match w.lines.recv_timeout(left.min(Duration::from_millis(100))) {
+                Ok(line) => {
+                    let v = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+                    if v.get("type").and_then(Value::as_str) == Some("end")
+                        && v.get("id") == Some(id)
+                    {
+                        let code = v.get("code").and_then(Value::as_i64).map(|c| c as i32);
+                        let kept = matches!(code, Some(0 | EXIT_INVALID | EXIT_STOPPED));
+                        return Drive::Stopped { kept };
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        tracing::info!("the PyTorch worker did not stop the unit in {grace:?}: killing it");
+        Drive::Stopped { kept: false }
+    }
+
     /// Trains one unit with the worker.
     pub fn run_unit(
         &self,
         input: InnerInput<'_>,
         on_step: &mut dyn FnMut(StepPoint) -> bool,
     ) -> Result<InnerResult, TrainError> {
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err(TrainError::Aborted);
+        }
         let unit = input.unit;
         let worker = install_worker(&self.data_dir)
             .map_err(|e| TrainError::Failed(format!("writing the PyTorch worker: {e}")))?;
@@ -419,17 +790,8 @@ impl TorchTrainer {
         let _cleanup = RemoveOnDrop(dir.clone());
         let io = |what: &str, e: std::io::Error| TrainError::Failed(format!("{what}: {e}"));
         std::fs::create_dir_all(&dir).map_err(|e| io("making the work directory", e))?;
-        let (data, tok) = self.inputs.load(&input)?;
-        let shard = eng::shard::export(
-            unit.architecture.task,
-            &unit.recipe,
-            &tok,
-            &data,
-            unit.shard.clone(),
-            unit.num_labels,
-        )
-        .map_err(failed)?;
-        std::fs::write(dir.join("shard.safetensors"), shard)
+        let shard = self.shard_for(&input)?;
+        std::fs::write(dir.join("shard.safetensors"), shard.as_slice())
             .map_err(|e| io("writing the shard", e))?;
         std::fs::write(dir.join("weights_in.safetensors"), input.global)
             .map_err(|e| io("writing the weights", e))?;
@@ -458,55 +820,50 @@ impl TorchTrainer {
             "state_out": dir.join("state_out.pt"),
             "threads": threads(),
         });
+        // The job is a file, as for `train --job`: a unit can be run again by hand.
         let job_path = dir.join("job.json");
         std::fs::write(&job_path, serde_json::to_vec_pretty(&job).expect("json"))
             .map_err(|e| io("writing the job", e))?;
+        let msg = json!({"type": "train", "id": unit.id, "job": job_path});
 
+        let stopped = || {
+            self.stopping.load(Ordering::SeqCst)
+                || input.abort.is_some_and(|a| a.load(Ordering::SeqCst))
+        };
         let mut done: Option<Value> = None;
-        let job_arg = job_path.to_string_lossy().into_owned();
-        let run = run_process(
-            self.command(&worker, &["train", "--job", &job_arg]),
-            input.abort,
-            None,
-            &mut |v| match v.get("type").and_then(Value::as_str) {
-                Some("step") => parse_step(v).is_none_or(&mut *on_step),
-                Some("done") => {
-                    done = Some(v.clone());
-                    true
+        // A kept worker may have exited between units (idle, killed): when it
+        // dies before answering, the unit goes to a fresh one, once.
+        let mut retry = true;
+        let ended = loop {
+            let mut w = self.worker(&worker)?;
+            let reused = w.units > 0;
+            match self.drive(&mut w, &msg, input.abort, on_step, &mut done) {
+                Drive::Ended(f) => {
+                    if matches!(f.code, Some(0 | EXIT_INVALID)) {
+                        self.keep(w);
+                    }
+                    break f;
                 }
-                Some("start") => {
-                    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("?");
-                    let (dev, prec, torch) = (s("device"), s("precision"), s("torch"));
+                Drive::Stopped { kept } => {
+                    if kept {
+                        self.keep(w);
+                    }
+                    return Err(TrainError::Aborted);
+                }
+                Drive::Died { .. } if stopped() => return Err(TrainError::Aborted),
+                Drive::Died {
+                    answered: false, ..
+                } if reused && retry => {
                     tracing::info!(
-                        device = dev,
-                        precision = prec,
-                        torch,
-                        "PyTorch worker started"
+                        "the PyTorch worker exited before taking the unit: starting another"
                     );
-                    true
+                    retry = false;
                 }
-                Some("warning") => {
-                    let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("");
-                    tracing::warn!("PyTorch worker: {msg}");
-                    true
-                }
-                _ => true,
-            },
-        );
-        let finished = match run {
-            Ok(f) => f,
-            Err(Stop::Aborted) => return Err(TrainError::Aborted),
-            Err(Stop::TimedOut) => {
-                return Err(TrainError::Failed("the PyTorch worker timed out".into()));
-            }
-            Err(Stop::Spawn(m)) => {
-                return Err(TrainError::Failed(format!(
-                    "the PyTorch engine is not available: {m}"
-                )));
+                Drive::Died { finished, .. } => return Err(failure(&finished)),
             }
         };
-        if !finished.status.success() {
-            return Err(failure(&finished));
+        if !ended.success() {
+            return Err(failure(&ended));
         }
         let done = done.ok_or_else(|| {
             TrainError::Failed("the PyTorch worker ended without a result".into())
@@ -593,6 +950,11 @@ impl Trainer for EngineTrainer {
             EngineKind::Native => self.native.device_for(unit),
             EngineKind::Pytorch => self.torch.device_for(unit),
         }
+    }
+
+    fn shutdown(&self) {
+        self.native.shutdown();
+        self.torch.shutdown();
     }
 }
 

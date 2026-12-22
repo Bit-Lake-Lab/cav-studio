@@ -184,6 +184,20 @@ different engines average into one model. `RoundMember.engine`/`device` say
 what each member used. Evaluation and inference run on the control with the
 native engine.
 
+An agent trains its PyTorch units in one long-lived worker process
+(`python -m cav_studio_torch serve`), started on its first PyTorch unit and
+reused for the next, so PyTorch's start-up is paid once, not per unit
+([ARCHITECTURE.md](ARCHITECTURE.md) § PyTorch worker).
+
+A member's speed is over the time of its steps. `WorkResultMeta.train_ms`
+(optional, from agents that measure it) is how long the unit's steps took
+without what came before them (inputs, starting the engine, the first step's
+device warm-up): the pace from the second step on × the steps.
+`duration_ms` is still the whole unit. `RoundMember.examples_per_sec` and
+`tokens_per_sec`, and the speeds `balance: by_speed` splits the batch by,
+divide by `train_ms` when it is there and by `duration_ms` otherwise;
+`RoundMember.train_ms` repeats what the agent sent.
+
 ## Language models
 
 `causal_lm` runs build a tokenizer at run start from `Recipe.tokenizer`

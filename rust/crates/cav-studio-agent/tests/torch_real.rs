@@ -7,7 +7,8 @@
 //! through [`EngineTrainer`] as the agent does: the shard comes from the
 //! engine's `shard::export`, the worker must accept the native weights, learn
 //! (loss falls), hand back weights of the same names and shapes, keep its
-//! optimizer state across rounds, and agree with the CPU on MPS. SGNS starts
+//! optimizer state across rounds, and agree with the CPU on MPS; all those
+//! units go to one `serve` process, as an agent's would. SGNS starts
 //! from zero context vectors, so both engines' first loss is exactly
 //! (1 + k)·ln 2. Exact first-batch parity of every template is
 //! `torch_parity.rs`.
@@ -167,6 +168,7 @@ fn templates_train_on_the_real_worker_like_on_the_native_engine() {
     let trainer = EngineTrainer::new(Arc::new(RealTrainer::default()), torch);
 
     let catalog = templates::all(Lang::En);
+    let mut worker: Option<u32> = None;
     for &(id, kind) in CASES {
         let t = catalog
             .iter()
@@ -218,6 +220,9 @@ fn templates_train_on_the_real_worker_like_on_the_native_engine() {
         next.round = 2;
         let (again, _) = run(&trainer, &c, &next, Some(&state));
         assert!(again.final_loss.is_finite());
+        // Every unit, of every template and device, went to one worker.
+        let pid = trainer.torch().worker_pid().expect("the worker is kept");
+        assert_eq!(*worker.get_or_insert(pid), pid, "{}", c.name);
 
         if mps && t.spec.task != Task::EmbeddingSgns {
             let mut on_mps = c.unit.clone();

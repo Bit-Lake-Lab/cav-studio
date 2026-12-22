@@ -10,11 +10,17 @@ engines average into one model every round.
 python -m cav_studio_torch probe                 # one JSON line: EngineInfo with measured devices
 python -m cav_studio_torch train --job job.json  # JSON lines: start, [warning], step…, done | error
 python -m cav_studio_torch loss  --job job.json  # {"type":"loss","value"}: first-batch loss (parity)
+python -m cav_studio_torch serve                 # units from stdin, one JSON line each, in one process
 ```
 
 Exit codes: 0 done, 2 input the worker cannot use (the `error` message is for
-a user), 1 anything else. The protocol, the job file and the shard file are
-specified in docs/ARCHITECTURE.md § "PyTorch worker" and § "Shard file".
+a user), 1 anything else. The agent keeps one `serve` process and sends it
+every unit (`{"type":"train","id","job"}`, `{"type":"cancel","id"}`); each
+unit ends with an `end` line carrying the code `train` would have exited
+with. `train` runs the same unit in a fresh process, for tests and debugging:
+the agent's `job.json` (kept with `CAV_STUDIO_KEEP_TORCH_WORK=1`) can be run
+again with it. The protocol, the job file and the shard file are specified
+in docs/ARCHITECTURE.md § "PyTorch worker" and § "Shard file".
 
 ## Where it runs
 

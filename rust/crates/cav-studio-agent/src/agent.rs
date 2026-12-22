@@ -20,7 +20,7 @@ use tokio::sync::watch;
 use crate::client::{Backoff, CallError, CallResult, Client};
 use crate::creds::{self, Credentials};
 use crate::sys::SysProbe;
-use crate::trainer::{InnerInput, TrainError, Trainer, accelerator_tflops};
+use crate::trainer::{InnerInput, StepClock, TrainError, Trainer, accelerator_tflops};
 use crate::util::{now_ms, write_atomic};
 
 /// Bytes downloaded by the calibration's link test.
@@ -361,6 +361,7 @@ impl Agent {
         {
             c.abort.store(true, Ordering::SeqCst);
         }
+        self.inner.trainer.shutdown();
     }
 
     fn revoked(&self) {
@@ -801,7 +802,7 @@ impl Agent {
         let unit2 = unit.clone();
         let (pts, ab) = (points.clone(), abort.clone());
         let started = Instant::now();
-        let outcome = tokio::task::spawn_blocking(move || {
+        let (outcome, train_ms) = tokio::task::spawn_blocking(move || {
             let input = InnerInput {
                 unit: &unit2,
                 dataset: &dataset,
@@ -810,16 +811,25 @@ impl Agent {
                 state: state.as_deref(),
                 abort: Some(&ab),
             };
-            trainer.run_inner(input, &mut |p| {
+            let mut clock = StepClock::default();
+            let outcome = trainer.run_inner(input, &mut |p| {
+                clock.tick(&p, unit2.batch);
                 let mut buf = pts.lock().unwrap_or_else(|p| p.into_inner());
                 if buf.len() < MAX_BUFFERED_POINTS {
                     buf.push(p);
                 }
                 !ab.load(Ordering::SeqCst)
-            })
+            });
+            let train_ms = outcome.as_ref().ok().and_then(|r| clock.train_ms(r.steps));
+            (outcome, train_ms)
         })
         .await
-        .unwrap_or_else(|e| Err(TrainError::Failed(format!("the trainer panicked: {e}"))));
+        .unwrap_or_else(|e| {
+            (
+                Err(TrainError::Failed(format!("the trainer panicked: {e}"))),
+                None,
+            )
+        });
         let duration_ms = started.elapsed().as_millis() as u64;
         finish_reporter(reporter).await;
 
@@ -845,6 +855,7 @@ impl Agent {
                     engine: unit.engine,
                     device: Some(device),
                     tokens: crate::torch::lm_tokens(unit, result.examples),
+                    train_ms,
                 };
                 let body = result.weights;
                 let sent = self
@@ -854,7 +865,10 @@ impl Agent {
                     .await;
                 match sent {
                     Ok(()) => {
-                        tracing::info!(work = %unit.id, loss = meta.final_loss, examples = meta.examples, "result uploaded");
+                        tracing::info!(
+                            work = %unit.id, loss = meta.final_loss, examples = meta.examples,
+                            duration_ms, train_ms = ?meta.train_ms, "result uploaded"
+                        );
                         if let Some(s) = &result.state {
                             self.save_state(&unit.run_id, unit.round, unit.engine, s);
                         }

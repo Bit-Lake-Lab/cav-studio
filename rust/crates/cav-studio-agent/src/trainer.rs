@@ -5,7 +5,7 @@
 //! on it. [`crate::toy::ToyTrainer`] implements the same trait for tests.
 
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cav_studio_proto::{Device, DeviceKind, EngineInfo, EngineKind, StepPoint, WorkUnit};
 
@@ -72,6 +72,52 @@ pub trait Trainer: Send + Sync + 'static {
         let _ = unit;
         "cpu".to_string()
     }
+    /// The agent is stopping: end what runs now without waiting on it
+    /// (a worker process is killed rather than asked to stop).
+    fn shutdown(&self) {}
+}
+
+/// Times a unit's steps as they arrive, for the speed the agent reports
+/// (`WorkResultMeta.train_ms`). Each step's point comes when the step ends,
+/// so the time from the first point to the last covers every step but the
+/// first, the one that carries the start-up (a fresh worker's device
+/// warm-up, kernels for new shapes); the unit's pace is that time over the
+/// steps it covers.
+#[derive(Debug, Default)]
+pub struct StepClock {
+    first: Option<Instant>,
+    last: Option<Instant>,
+    points: u32,
+    /// The first step's own seconds (`batch / examples_per_sec`).
+    first_secs: Option<f64>,
+}
+
+impl StepClock {
+    pub fn tick(&mut self, point: &StepPoint, batch: u32) {
+        self.tick_at(Instant::now(), point, batch);
+    }
+
+    pub fn tick_at(&mut self, at: Instant, point: &StepPoint, batch: u32) {
+        if self.first.is_none() {
+            self.first = Some(at);
+            let eps = point.examples_per_sec;
+            self.first_secs = (eps.is_finite() && eps > 0.0).then(|| f64::from(batch) / eps);
+        }
+        self.last = Some(at);
+        self.points += 1;
+    }
+
+    /// Milliseconds `steps` steps take at the measured pace; with a single
+    /// point, that step's own time. `None` when nothing was measured.
+    pub fn train_ms(&self, steps: u32) -> Option<u64> {
+        let secs = match (self.first, self.last) {
+            (Some(a), Some(b)) if self.points >= 2 => {
+                b.duration_since(a).as_secs_f64() / f64::from(self.points - 1) * f64::from(steps)
+            }
+            _ => self.first_secs? * f64::from(steps.max(1)),
+        };
+        (secs.is_finite() && steps > 0).then(|| ((secs * 1000.0).round() as u64).max(1))
+    }
 }
 
 /// The native engine as the agent reports it: candle on the CPU.
@@ -121,4 +167,44 @@ pub fn trainer_for(data_dir: &std::path::Path) -> std::sync::Arc<dyn Trainer> {
         std::sync::Arc::new(crate::trainer_real::RealTrainer::default()),
         crate::torch::TorchTrainer::new(data_dir),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(step: u32, examples_per_sec: f64) -> StepPoint {
+        StepPoint {
+            step,
+            loss: 1.0,
+            lr: 0.01,
+            examples_per_sec,
+            t: 0,
+        }
+    }
+
+    #[test]
+    fn the_clock_leaves_out_what_came_before_the_second_step() {
+        let t0 = Instant::now();
+        let mut c = StepClock::default();
+        // Step 1 ends 5 s in (a worker starting, the device warming up);
+        // then a step every 100 ms.
+        for s in 1..=40u32 {
+            let at = t0 + Duration::from_secs(5) + Duration::from_millis(100 * u64::from(s - 1));
+            c.tick_at(at, &point(s, if s == 1 { 0.5 } else { 40.0 }), 4);
+        }
+        assert_eq!(c.train_ms(40), Some(4000));
+    }
+
+    #[test]
+    fn one_step_counts_its_own_time() {
+        let mut c = StepClock::default();
+        c.tick(&point(1, 8.0), 4);
+        assert_eq!(c.train_ms(1), Some(500));
+        let mut c = StepClock::default();
+        c.tick(&point(1, 0.0), 4);
+        assert_eq!(c.train_ms(1), None);
+        assert_eq!(StepClock::default().train_ms(10), None);
+        assert_eq!(StepClock::default().train_ms(0), None);
+    }
 }
