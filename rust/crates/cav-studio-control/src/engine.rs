@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use cav_studio_proto::{
-    Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
-    DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template,
-    TokenizerSpec, VersionId, VocabParams,
+    Aggregation, Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
+    DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Rejection, Task,
+    Template, TokenizerSpec, VersionId, VocabParams,
 };
 
 /// Language of the texts the engine writes for people: template titles and
@@ -118,6 +118,31 @@ pub struct OuterStep {
     pub update_norm: f64,
 }
 
+/// One member's result of a round, as it was uploaded.
+pub struct MemberResult<'a> {
+    pub node_id: &'a str,
+    pub weights: &'a [u8],
+    pub examples: u64,
+}
+
+/// What the engine decided about one member's result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemberVerdict {
+    pub node_id: String,
+    /// Its share of the average; 0 when it was left out.
+    pub weight: f64,
+    pub drift: Option<f64>,
+    pub rejected: Option<Rejection>,
+}
+
+pub struct JoinedStep {
+    /// `None` when fewer results than the quorum could be used: the round
+    /// changes nothing.
+    pub step: Option<OuterStep>,
+    /// One per result.
+    pub verdicts: Vec<MemberVerdict>,
+}
+
 pub trait Engine: Send + Sync + 'static {
     /// The template catalog, in catalog order.
     fn templates(&self, lang: Lang) -> Vec<Template>;
@@ -171,6 +196,18 @@ pub trait Engine: Send + Sync + 'static {
         opt: &OuterOptimizer,
         state: Option<&[u8]>,
     ) -> EngineResult<OuterStep>;
+
+    /// Checks and joins a round's results as `agg` says (which count, for
+    /// how much, how far each drifted), then takes the outer step with what
+    /// was accepted.
+    fn join_step(
+        &self,
+        global: &[u8],
+        results: &[MemberResult],
+        agg: &Aggregation,
+        opt: &OuterOptimizer,
+        state: Option<&[u8]>,
+    ) -> EngineResult<JoinedStep>;
 
     fn evaluate(
         &self,

@@ -135,9 +135,31 @@ authenticated agent call counts as a sign of life. `EnrollRequest.labels`
 Rounds are numbered from 1 (`Run.round` = rounds completed); checkpoint 0
 is the initial weights (for a fork, the parent's checkpoint). A work unit's
 `global_step_base` is `(round − 1) × inner_steps`. Besides the series listed
-in `MetricPoint`, the control records `round/outer_update_norm` per round.
+in `MetricPoint`, the control records `round/outer_update_norm` and
+`round/max_drift` per round.
 A run fails after 3 retried rounds in a row in which every member failed;
 `Run.error` then holds the last member's error.
+
+`Recipe.aggregation` says how a round's results are checked and joined
+([ARCHITECTURE.md](ARCHITECTURE.md) § Training). Every field has a default,
+and a recipe without the block trains as before:
+
+| Field | Default | |
+|---|---|---|
+| `weighting` | `examples` | or `uniform` |
+| `max_weight` | none | the most one member may weigh, in (0, 1] |
+| `rule` | `{"kind":"mean"}` | or `{"kind":"median"}`, `{"kind":"trimmed_mean","trim":1}` |
+| `quorum` | 1 | accepted results a round needs to change the model |
+| `max_distance_ratio` | 0 (off) | leave out a result further from the round's start than this many times the median distance |
+
+`RoundMember.weight`, `drift` and `rejected` (`shape`, `not_finite`,
+`too_far`) say what the round did with each result; a rejected member keeps
+`outcome = done`. A round starts with at least as many members as its
+aggregation can publish from: `min_nodes`, the `quorum`, and for a trimmed
+mean `2·trim + 1`; with fewer free the run waits. A round whose accepted
+results fall short all the same is not recorded as a round: it is a
+`round_short` line of the activity feed, it is run again, and after 3 in a
+row the run fails with the count in `Run.error`.
 
 ## Engines
 
@@ -216,7 +238,8 @@ rows whatever the run's length. `last_seq` is the newest `seq` in the series.
 {state, from} (online, offline, draining); `node_revoked` {}; `run_created`
 {task, dataset_version, parent, params}; `run_state` {state, from, round,
 error}; `round_completed` {round, duration_ms, train_loss, holdout_loss,
-members, done}; `member_joined` / `member_left` {round}; `promoted` {round};
+members, done}; `round_short` {round, usable, quorum, attempt, retrying,
+reason}; `member_joined` / `member_left` {round}; `promoted` {round};
 `dataset_created` {dataset_id, dataset_name, kind, version_id, records};
 `version_created` {dataset_id, dataset_name, version_id, label, parent,
 records}. Each line is also sent as the event `activity`.

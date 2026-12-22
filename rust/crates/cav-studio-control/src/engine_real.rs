@@ -9,13 +9,14 @@ use cav_studio_engine::data::DatasetContent;
 use cav_studio_engine::model::Weights;
 use cav_studio_engine::outer::OuterState;
 use cav_studio_proto::{
-    Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource, EvalReport,
-    InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, TokenizerSpec, VocabParams,
+    Aggregation, Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
+    EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Task, Template, TokenizerSpec,
+    VocabParams,
 };
 
 use crate::engine::{
-    DatasetRef, Engine, EngineError, EngineResult, Lang, Materialized, OuterStep, VocabInfo,
-    VocabRef,
+    DatasetRef, Engine, EngineError, EngineResult, JoinedStep, Lang, Materialized, MemberResult,
+    MemberVerdict, OuterStep, VocabInfo, VocabRef,
 };
 
 /// Parsed datasets and vocabularies kept between calls (evaluation every
@@ -200,6 +201,57 @@ impl Engine for RealEngine {
             weights: next.to_safetensors(),
             state: st.to_bytes(),
             update_norm: norm,
+        })
+    }
+
+    fn join_step(
+        &self,
+        global: &[u8],
+        results: &[MemberResult],
+        agg: &Aggregation,
+        opt: &OuterOptimizer,
+        state: Option<&[u8]>,
+    ) -> EngineResult<JoinedStep> {
+        let g = weights(global)?;
+        // A result that does not parse is left out like one of another
+        // shape: an empty set of tensors is never the model's.
+        let members = results
+            .iter()
+            .map(|r| eng::aggregate::Member {
+                id: r.node_id.to_string(),
+                weights: weights(r.weights).unwrap_or_default(),
+                examples: r.examples,
+            })
+            .collect();
+        let joined = eng::aggregate::join(&g, members, agg).map_err(e)?;
+        let verdicts = joined
+            .verdicts
+            .iter()
+            .map(|v| MemberVerdict {
+                node_id: v.id.clone(),
+                weight: v.weight,
+                drift: v.drift,
+                rejected: v.rejected,
+            })
+            .collect();
+        if !joined.published() {
+            return Ok(JoinedStep {
+                step: None,
+                verdicts,
+            });
+        }
+        let mut st = match state {
+            Some(b) => OuterState::from_bytes(b).map_err(e)?,
+            None => OuterState::new(),
+        };
+        let (next, norm) = eng::outer::step(&g, &joined.results, opt, &mut st).map_err(e)?;
+        Ok(JoinedStep {
+            step: Some(OuterStep {
+                weights: next.to_safetensors(),
+                state: st.to_bytes(),
+                update_norm: norm,
+            }),
+            verdicts,
         })
     }
 

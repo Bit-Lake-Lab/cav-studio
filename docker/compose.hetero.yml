@@ -1,0 +1,75 @@
+# Four CavStudio agents of unequal size for a control running on the host:
+# 4, 2, 1 and half a CPU. For runs that ask what a round does with members
+# that are not alike (weights, drift, balance by speed).
+#
+#   CAV_STUDIO_SERVER=http://host.docker.internal:7830 \
+#   CAV_STUDIO_CODE_1=… CAV_STUDIO_CODE_2=… CAV_STUDIO_CODE_3=… CAV_STUDIO_CODE_4=… \
+#     docker compose -p cavfedv2-studio -f docker/compose.hetero.yml up -d --build
+
+x-agent: &agent
+  image: ${CAV_STUDIO_AGENT_IMAGE:-cav-studio-agent:hetero}
+  build:
+    context: ../rust
+    dockerfile: ../docker/agent.Dockerfile
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  restart: "no"
+
+services:
+  agent-1:
+    <<: *agent
+    cpus: 4
+    mem_limit: 2g
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_1:-}
+      CAV_STUDIO_NAME: agent-1
+      CAV_STUDIO_LABELS: docker,cpu4
+      RAYON_NUM_THREADS: 4
+    volumes:
+      - agent-1-data:/var/lib/cav-studio-agent
+
+  agent-2:
+    <<: *agent
+    cpus: 2
+    mem_limit: 1500m
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_2:-}
+      CAV_STUDIO_NAME: agent-2
+      CAV_STUDIO_LABELS: docker,cpu2
+      RAYON_NUM_THREADS: 2
+    volumes:
+      - agent-2-data:/var/lib/cav-studio-agent
+
+  agent-3:
+    <<: *agent
+    cpus: 1
+    mem_limit: 1g
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_3:-}
+      CAV_STUDIO_NAME: agent-3
+      CAV_STUDIO_LABELS: docker,cpu1
+      RAYON_NUM_THREADS: 1
+    volumes:
+      - agent-3-data:/var/lib/cav-studio-agent
+
+  agent-4:
+    <<: *agent
+    cpus: 0.5
+    mem_limit: 768m
+    environment:
+      CAV_STUDIO_SERVER: ${CAV_STUDIO_SERVER:-http://host.docker.internal:7700}
+      CAV_STUDIO_CODE: ${CAV_STUDIO_CODE_4:-}
+      CAV_STUDIO_NAME: agent-4
+      CAV_STUDIO_LABELS: docker,cpu05
+      RAYON_NUM_THREADS: 1
+    volumes:
+      - agent-4-data:/var/lib/cav-studio-agent
+
+volumes:
+  agent-1-data:
+  agent-2-data:
+  agent-3-data:
+  agent-4-data:

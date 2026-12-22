@@ -7,8 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use cav_studio_engine::aggregate::Member;
+use cav_studio_engine::model::Weights;
 use cav_studio_proto::{
-    Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
+    Aggregation, Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
     DatasetStats, EngineKind, EvalReport, InferOp, InferResponse, InputSpec, Layer, LayerAnalysis,
     OuterOptimizer, Point2, Recipe, Scored, Task, Template, TemplateFamily, TextSplit,
     TokenizerKind, TokenizerSpec, VocabParams, defaults,
@@ -16,7 +18,8 @@ use cav_studio_proto::{
 use serde_json::{Value, json};
 
 use crate::engine::{
-    DatasetRef, Engine, EngineResult, Lang, Materialized, OuterStep, VocabInfo, VocabRef, err,
+    DatasetRef, Engine, EngineError, EngineResult, JoinedStep, Lang, Materialized, MemberResult,
+    MemberVerdict, OuterStep, VocabInfo, VocabRef, err,
 };
 use crate::util::mix64;
 
@@ -502,6 +505,60 @@ impl Engine for ToyEngine {
             weights: encode(&theta),
             state: encode(&m),
             update_norm: norm,
+        })
+    }
+
+    fn join_step(
+        &self,
+        global: &[u8],
+        results: &[MemberResult],
+        agg: &Aggregation,
+        opt: &OuterOptimizer,
+        state: Option<&[u8]>,
+    ) -> EngineResult<JoinedStep> {
+        // The real rules over the toy's one vector.
+        let as_weights = |b: &[u8]| {
+            let mut w = Weights::new();
+            if let Ok(v) = decode(b) {
+                w.insert("toy", vec![TOY_DIM], v).expect("TOY_DIM values");
+            }
+            w
+        };
+        let members = results
+            .iter()
+            .map(|r| Member {
+                id: r.node_id.to_string(),
+                weights: as_weights(r.weights),
+                examples: r.examples,
+            })
+            .collect();
+        let joined = cav_studio_engine::aggregate::join(&as_weights(global), members, agg)
+            .map_err(|e| EngineError(e.to_string()))?;
+        let verdicts = joined
+            .verdicts
+            .iter()
+            .map(|v| MemberVerdict {
+                node_id: v.id.clone(),
+                weight: v.weight,
+                drift: v.drift,
+                rejected: v.rejected,
+            })
+            .collect();
+        if !joined.published() {
+            return Ok(JoinedStep {
+                step: None,
+                verdicts,
+            });
+        }
+        let blobs: Vec<(Vec<u8>, f64)> = joined
+            .results
+            .iter()
+            .map(|(w, p)| (encode(w.get("toy").expect("the toy's tensor").1), *p))
+            .collect();
+        let pairs: Vec<(&[u8], f64)> = blobs.iter().map(|(b, p)| (b.as_slice(), *p)).collect();
+        Ok(JoinedStep {
+            step: Some(self.outer_step(global, &pairs, opt, state)?),
+            verdicts,
         })
     }
 
