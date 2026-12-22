@@ -90,6 +90,9 @@ The defaults are what a run did before the block existed. The rules were
 checked against a second implementation (`tests/aggregate_oracle.rs`).
 
 With one member and `outer.lr = 1, momentum = 0` this is plain training.
+The default outer step is DiLoCo's (lr 0.7, momentum 0.9, Nesterov); language
+model recipes use lr 1.0, momentum 0.5, which measured better on this product's
+heterogeneous CPU fleets (`defaults.rs` says where).
 Membership changes never change `global_batch`, so a run's tokens per round
 stay constant whatever the fleet does; what changes is how it is split.
 

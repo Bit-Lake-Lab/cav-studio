@@ -39,8 +39,11 @@ object Recipes {
         lm = if (task == Task.CausalLm) LmParams(seqLen = 256) else null,
     )
 
+    /** `defaults::LM_OUTER`: the gentler outer step of language-model recipes. */
+    val lmOuter = OuterOptimizer(lr = 1.0, momentum = 0.5, nesterov = true)
+
     /** `defaults::lm_recipe`: language models train on fewer, longer examples. */
-    fun lm(): Recipe = base(Task.CausalLm).copy(rounds = 30, innerSteps = 100, globalBatch = 32, warmupRounds = 2)
+    fun lm(): Recipe = base(Task.CausalLm).copy(rounds = 30, innerSteps = 100, globalBatch = 32, warmupRounds = 2, outer = lmOuter)
 
     /** The balanced preset. */
     fun default(task: Task): Recipe = if (task == Task.CausalLm) lm() else base(task)

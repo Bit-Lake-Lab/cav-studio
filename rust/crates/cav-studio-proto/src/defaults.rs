@@ -1,11 +1,18 @@
 //! Default recipes and presets.
 //!
 //! Sources for the values: DiLoCo's outer optimizer (Nesterov, lr 0.7,
-//! momentum 0.9 — Douillard et al. 2023, to be re-checked by measurement in
-//! this product), word2vec's window 5 / 5 negatives / t = 1e-4 (Mikolov et
-//! al. 2013), InfoNCE temperature 0.05 (SimCSE, Gao et al. 2021). The
-//! presets are starting points measured on the `semantic_toy` data; the app
-//! shows them as "quick", "balanced" and "quality".
+//! momentum 0.9 — Douillard et al. 2023), word2vec's window 5 / 5 negatives /
+//! t = 1e-4 (Mikolov et al. 2013), InfoNCE temperature 0.05 (SimCSE, Gao et
+//! al. 2021). The presets are starting points measured on the `semantic_toy`
+//! data; the app shows them as "quick", "balanced" and "quality".
+//!
+//! Language models step with Nesterov lr 1.0, momentum 0.5 instead: on four
+//! CPU agents of unequal size, DiLoCo's 0.7 / 0.9 gave the worst held-out loss
+//! in every comparison (char-lm on Tiny Shakespeare; llama-tiny on the sample
+//! stories, 12 × 40 and 30 × 100 rounds). Of 0.7 / 0.9, 1.0 / 0.5 and a plain
+//! mean (1.0 / 0), 1.0 / 0.5 was the best on Shakespeare and at most 1.1 %
+//! above the best (the plain mean) on the stories; the plain mean was 0.9 %
+//! behind it on Shakespeare.
 
 use std::collections::BTreeMap;
 
@@ -66,16 +73,25 @@ pub fn recipe(task: Task) -> Recipe {
     }
 }
 
-/// Language models train on fewer, longer examples (windows of `seq_len` tokens).
+/// Language models train on fewer, longer examples (windows of `seq_len` tokens),
+/// with a gentler outer step (see the module).
 pub fn lm_recipe() -> Recipe {
     Recipe {
         rounds: 30,
         inner_steps: 100,
         global_batch: 32,
         warmup_rounds: 2,
+        outer: LM_OUTER,
         ..recipe(Task::CausalLm)
     }
 }
+
+/// The outer step of language-model recipes.
+pub const LM_OUTER: OuterOptimizer = OuterOptimizer {
+    lr: 1.0,
+    momentum: 0.5,
+    nesterov: true,
+};
 
 pub fn presets(task: Task) -> BTreeMap<String, Recipe> {
     let base = if task == Task::CausalLm {

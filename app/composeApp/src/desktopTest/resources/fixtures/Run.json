@@ -668,8 +668,8 @@
       },
       "warmup_rounds": 2,
       "outer": {
-        "lr": 0.7,
-        "momentum": 0.9,
+        "lr": 1.0,
+        "momentum": 0.5,
         "nesterov": true
       },
       "sgns": null,
