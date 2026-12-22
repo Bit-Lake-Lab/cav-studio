@@ -6,16 +6,12 @@
 //! (so the forward pass is compared away from near-uniform outputs). Runs on
 //! the CPU and, when the probe lists it, on the first accelerator.
 //!
-//! Opt-in twice: it needs the engine's contract-v2 API (template catalog,
-//! tokenizers, `shard::export`, `first_batch_loss`), so it only compiles
-//! with `--features parity` until that lands on main, and it needs
-//! `CAV_STUDIO_PYTHON` naming a Python with PyTorch:
+//! Opt-in: it runs when `CAV_STUDIO_PYTHON` names a Python with PyTorch
+//! (`cav-studio-agent setup-torch` makes one) and is skipped otherwise:
 //!
 //! ```text
-//! CAV_STUDIO_PYTHON=… cargo test -p cav-studio-agent --features parity --test torch_parity -- --nocapture
+//! CAV_STUDIO_PYTHON=… cargo test --release -p cav-studio-agent --test torch_parity -- --nocapture
 //! ```
-
-#![cfg(feature = "parity")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -105,7 +101,10 @@ fn worker_loss(
 #[test]
 fn the_worker_computes_the_engines_first_batch_loss_for_every_template() {
     let Some(py) = python() else {
-        eprintln!("skipped: set CAV_STUDIO_PYTHON to a Python with PyTorch");
+        eprintln!(
+            "torch_parity skipped: CAV_STUDIO_PYTHON is not set (point it at a Python with \
+             PyTorch, e.g. the venv `cav-studio-agent setup-torch` makes)"
+        );
         return;
     };
     let tmp = tempfile::tempdir().unwrap();

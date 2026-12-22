@@ -12,12 +12,13 @@ use std::time::{Duration, Instant};
 use cav_studio_agent::torch::{EngineTrainer, TorchTrainer, WORK_DIR, WORKER_DIR};
 use cav_studio_agent::trainer::{InnerInput, TrainError, Trainer};
 use cav_studio_agent::trainer_real::RealTrainer;
+use cav_studio_engine::Tokenizer;
 use cav_studio_engine::data::{self, synth};
 use cav_studio_engine::model::Weights;
 use cav_studio_engine::vocab::Vocab;
 use cav_studio_proto::{
-    ArchitectureSpec, DatasetKind, EngineKind, Layer, Shard, StepPoint, Task, VocabParams,
-    WorkUnit, defaults,
+    ArchitectureSpec, DatasetKind, EngineKind, Layer, Shard, StepPoint, Task, TokenizerKind,
+    TokenizerSpec, VocabParams, WorkUnit, defaults,
 };
 
 struct Fixture {
@@ -440,12 +441,30 @@ fn without_pytorch_only_native_is_listed() {
 }
 
 #[test]
-fn language_model_units_wait_for_the_engines_shard_export() {
+fn language_model_units_get_the_engines_shard() {
     let mut f = fixture();
-    f.unit.architecture.task = Task::CausalLm;
-    let t = f.trainer(OK);
-    let TrainError::Failed(m) = t.run_unit(f.input(None), &mut |_| true).unwrap_err() else {
-        panic!("not a failure")
+    let content = synth::semantic_toy(DatasetKind::Text, 200, 1);
+    let spec = TokenizerSpec {
+        kind: TokenizerKind::Char,
+        vocab_size: 0,
     };
-    assert!(m.contains("causal_lm"), "{m}");
+    let params = VocabParams {
+        min_count: 1,
+        max_size: 1000,
+    };
+    let tok = Tokenizer::build(&content, &spec, &params, Task::CausalLm).unwrap();
+    f.unit.architecture.task = Task::CausalLm;
+    f.unit.recipe = defaults::recipe(Task::CausalLm);
+    f.unit.vocab_id = tok.id();
+    f.vocab = tok.to_json();
+    let t = f.trainer(OK);
+    t.run_unit(f.input(None), &mut |_| true).unwrap();
+    let shard = std::fs::read(f.path().join("shard.safetensors")).unwrap();
+    let (_, meta) = safetensors::SafeTensors::read_metadata(&shard).unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_str(&meta.metadata().as_ref().unwrap()["cav-studio/shard"]).unwrap();
+    assert_eq!(meta["task"], "causal_lm");
+    assert_eq!(meta["seq_len"], 256);
+    assert_eq!(meta["vocab_size"], tok.len());
+    assert_eq!(meta["eos_id"], tok.eos_id());
 }

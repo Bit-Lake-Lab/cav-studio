@@ -6,8 +6,8 @@
 #   3. starts agent-1 (native) and agent-torch (PyTorch on CPU) in Docker and,
 #      when CAV_STUDIO_PYTHON names a Python with PyTorch, an agent on the host
 #      (on a Mac: PyTorch on the GPU through MPS),
-#   4. creates a text dataset from samples/llm/stories/en (one story per
-#      paragraph) and a small causal_lm run (llama-tiny, quick preset) with
+#   4. creates a text dataset from samples/llm/stories/en (a path source the
+#      control reads, one record per paragraph) and a small causal_lm run (llama-tiny, quick preset) with
 #      engine auto on every node: nodes with an accelerator train with
 #      PyTorch, the others natively, and their weights average into one model,
 #   5. runs a second, short run with engine pytorch on agent-torch alone
@@ -15,12 +15,11 @@
 #   6. checks: both runs completed, every node contributed, the engines in
 #      the rounds (native and pytorch in the first run when the host agent is
 #      there, pytorch on cpu in the second), the loss fell, the perplexity was
-#      reported,
+#      reported; prints engine@device and tokens/s per node and the
+#      held-out perplexity after each round,
 #   7. tears everything down, also on failure.
 #
-# Needs: Docker, cargo, curl, jq, python3, and the contract-v2 control and
-# engine (template catalog with llama-tiny, native causal_lm, PyTorch in
-# Analysis.trainable_with). Env: CAV_STUDIO_E2E_PORT (7793),
+# Needs: Docker, cargo, curl, jq, python3. Env: CAV_STUDIO_E2E_PORT (7793),
 # CAV_STUDIO_E2E_ROUNDS (6), CAV_STUDIO_E2E_TEMPLATE (llama-tiny),
 # CAV_STUDIO_E2E_DATA (samples/llm/stories/en), CAV_STUDIO_PYTHON (the host
 # agent's Python; unset = no host agent), CAV_STUDIO_E2E_KEEP=1 to keep the
@@ -137,13 +136,9 @@ export NH; NH="$(jq -r '.[] | select(.name == "host") | .id' <<<"$NODES")"
 [ -n "$N1" ] && [ -n "$NT" ] || fail "nodes not found by name"
 ALL="$(jq -c '[.[].id]' <<<"$NODES")"
 
-log "creating a text dataset from $DATA (one record per paragraph)"
-# Uploaded as text (the body is a file: a few MB do not fit in an argument).
-cat "$DATA"/*.txt >"$WORK/text.txt"
-jq -n --rawfile text "$WORK/text.txt" \
-    '{name: "stories", kind: "text", source: {type: "text", text: $text, split: "paragraphs"}}' >"$WORK/dataset.json"
-DS="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-    --data-binary "@$WORK/dataset.json" "$BASE/v1/datasets")"
+log "creating a text dataset from $DATA (a path the control reads, one record per paragraph)"
+DS="$(api POST /v1/datasets "$(jq -n --arg path "$DATA" \
+    '{name: "stories", kind: "text", source: {type: "path", path: $path, split: "paragraphs"}}')")"
 VID="$(jq -r '.first.id' <<<"$DS")"
 jq -r '.first | "  version \(.id): \(.stats.records) records, \(.stats.holdout_records) held out, \(.stats.tokens) tokens"' <<<"$DS"
 
@@ -179,6 +174,22 @@ show_rounds() { # show_rounds ROUNDS_JSON
         "  loss=\(.train_loss // 0 | . * 1000 | round / 1000)  ppl=\(.eval.perplexity // 0 | . * 100 | round / 100)  \(.ended_at - .started_at)ms"' <<<"$1"
 }
 
+# Per node over a run: engine@device and the median tokens/s of its rounds.
+show_members() { # show_members ROUNDS_JSON
+    jq -r --argjson nodes "$NODES" '
+        ($nodes | map({(.id): .name}) | add) as $names |
+        [.[].members[] | select(.outcome == "done")] | group_by(.node_id)[] |
+        (map(.tokens_per_sec // 0) | sort) as $t |
+        "  \($names[.[0].node_id] // .[0].node_id): \(map("\(.engine)@\(.device)") | unique | join(", ")), " +
+        "\(length) rounds, median \($t[(($t | length) / 2 | floor)] | floor) tok/s"' <<<"$1"
+}
+
+# Held-out perplexity after each round.
+show_perplexity() { # show_perplexity ROUNDS_JSON
+    jq -r '[sort_by(.round)[] | select(.eval.perplexity) | "\(.round): \(.eval.perplexity * 100 | round / 100)"]
+        | "  held-out perplexity by round: " + join(", ")' <<<"$1"
+}
+
 check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILED=1; fi; }
 FAILED=0
 
@@ -188,6 +199,8 @@ wait_run "$RID" 1800
 RUN="$(api GET "/v1/runs/$RID")"
 R1="$(api GET "/v1/runs/$RID/rounds?sort=round&limit=500" | jq .items)"
 show_rounds "$R1"
+show_members "$R1"
+show_perplexity "$R1"
 STATE="$(jq -r .state <<<"$RUN")"
 ENGINES="$(jq -c '[.[].members[] | select(.outcome == "done") | .engine] | unique' <<<"$R1")"
 FIRST="$(jq -r 'sort_by(.round) | .[0].train_loss // empty' <<<"$R1")"
@@ -212,6 +225,8 @@ RID2="$(create_run "e2e torch cpu" pytorch 3 "[\"$NT\"]" | jq -r .id)"
 wait_run "$RID2" 1200
 R2="$(api GET "/v1/runs/$RID2/rounds?sort=round&limit=500" | jq .items)"
 show_rounds "$R2"
+show_members "$R2"
+show_perplexity "$R2"
 STATE2="$(api GET "/v1/runs/$RID2" | jq -r .state)"
 check "run 2 completed (state: $STATE2)" '[ "$STATE2" = completed ]'
 check "agent-torch trained run 2 with PyTorch on cpu" \

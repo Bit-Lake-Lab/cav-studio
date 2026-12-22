@@ -456,12 +456,13 @@ math of RoPE, RMSNorm, GQA, MoE routing and the Mamba scan against reference
 implementations, AdamW's decay groups, shard reading, the protocol and exit
 codes, and training on CPU and (when present) MPS. On the Rust side,
 `cav-studio-agent/tests/torch_worker.rs` drives fake workers (lines, exit
-codes, stopping, probing), `torch_real.rs` trains the templates on the real
-worker and on the native engine (opt-in: `CAV_STUDIO_PYTHON`), and
+codes, stopping, probing, shards), `torch_real.rs` runs units of every task
+through the agent on the real worker and on the native engine, and
 `torch_parity.rs` compares the worker's `loss` with `first_batch_loss` for
 every template both engines train, at the initial and at natively trained
-weights, within 1e-4 relative (opt-in: `CAV_STUDIO_PYTHON` and
-`--features parity`).
+weights, on the CPU and the first accelerator, within 1e-4 relative. Both
+run when `CAV_STUDIO_PYTHON` names a Python with PyTorch and are skipped
+otherwise.
 
 ### Template catalog
 

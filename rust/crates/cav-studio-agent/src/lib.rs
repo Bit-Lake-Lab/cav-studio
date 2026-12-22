@@ -6,7 +6,6 @@ pub mod agent;
 pub mod client;
 pub mod creds;
 pub mod setup;
-pub mod shard_export;
 pub mod sys;
 pub mod torch;
 pub mod toy;

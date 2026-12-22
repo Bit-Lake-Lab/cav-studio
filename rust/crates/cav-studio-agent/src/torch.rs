@@ -22,11 +22,13 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cav_studio_engine as eng;
 use cav_studio_engine::model::Weights;
 use cav_studio_proto::{DeviceKind, EngineInfo, EngineKind, StepPoint, Task, WorkUnit};
 use serde_json::{Value, json};
 
 use crate::trainer::{InnerInput, InnerResult, TrainError, Trainer, native_engine};
+use crate::trainer_real::{Inputs, failed};
 use crate::util::write_atomic;
 
 /// The worker package, embedded so the worker always matches this agent.
@@ -300,6 +302,8 @@ pub struct TorchTrainer {
     python: PathBuf,
     /// The last successful probe; `None` until one succeeded.
     probed: Mutex<Option<EngineInfo>>,
+    /// The parsed dataset and tokenizer the shards are cut from.
+    inputs: Inputs,
 }
 
 impl TorchTrainer {
@@ -313,6 +317,7 @@ impl TorchTrainer {
             data_dir: data_dir.to_path_buf(),
             python,
             probed: Mutex::new(None),
+            inputs: Inputs::default(),
         }
     }
 
@@ -414,7 +419,16 @@ impl TorchTrainer {
         let _cleanup = RemoveOnDrop(dir.clone());
         let io = |what: &str, e: std::io::Error| TrainError::Failed(format!("{what}: {e}"));
         std::fs::create_dir_all(&dir).map_err(|e| io("making the work directory", e))?;
-        let shard = crate::shard_export::export(unit, input.dataset, input.vocab)?;
+        let (data, tok) = self.inputs.load(&input)?;
+        let shard = eng::shard::export(
+            unit.architecture.task,
+            &unit.recipe,
+            &tok,
+            &data,
+            unit.shard.clone(),
+            unit.num_labels,
+        )
+        .map_err(failed)?;
         std::fs::write(dir.join("shard.safetensors"), shard)
             .map_err(|e| io("writing the shard", e))?;
         std::fs::write(dir.join("weights_in.safetensors"), input.global)

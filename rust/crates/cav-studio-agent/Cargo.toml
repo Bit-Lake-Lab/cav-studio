@@ -33,9 +33,3 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 tempfile = "3"
-
-[features]
-# tests/torch_parity.rs: the PyTorch worker against the engine's contract-v2
-# API (first_batch_loss, shard::export, template catalog). Enable it once
-# that API is on main; the test also needs CAV_STUDIO_PYTHON.
-parity = []
