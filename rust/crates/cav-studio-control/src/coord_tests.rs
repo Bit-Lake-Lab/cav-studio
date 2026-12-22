@@ -312,6 +312,219 @@ async fn the_outer_step_weights_results_by_examples() {
             .all(|m| m.outcome == MemberOutcome::Done)
     );
     assert_eq!(rounds[0].train_loss, Some(0.5));
+    // The record says what each result weighed and how far it was from the mean.
+    let member = |n: &str| rounds[0].members.iter().find(|m| m.node_id == n).unwrap();
+    assert_eq!(member(&a).weight, Some(0.75));
+    assert_eq!(member(&b).weight, Some(0.25));
+    let norm = (16.0f64 * 1.5 * 1.5).sqrt();
+    assert!((member(&a).drift.unwrap() - (16.0f64 * 0.25).sqrt() / norm).abs() < 1e-9);
+    assert!((member(&b).drift.unwrap() - (16.0f64 * 2.25).sqrt() / norm).abs() < 1e-9);
+    assert!(rounds[0].members.iter().all(|m| m.rejected.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_that_moved_too_far_is_left_out_of_the_round() {
+    let f = Fixture::new().await;
+    let mut nodes = Vec::new();
+    for n in ["a", "b", "c", "d"] {
+        nodes.push(f.node(n).await);
+    }
+    let refs: Vec<&str> = nodes.iter().map(String::as_str).collect();
+    let run = f
+        .run(&refs, |r| {
+            r.rounds = 1;
+            r.aggregation.max_distance_ratio = 3.0;
+            r.aggregation.max_weight = Some(0.5);
+        })
+        .await;
+    let units = f
+        .wait("round 1", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 4)
+        })
+        .await;
+    let global = decode(&std::fs::read(f.app().paths.checkpoint(&run.id, 0)).unwrap()).unwrap();
+    let bad = units[3].0.clone();
+    for (i, (node, work, ..)) in units.iter().enumerate() {
+        claim(f.app(), node).unwrap();
+        // Three results a short way from the start, one a hundred times
+        // further that says it saw a thousand times more.
+        let (step, examples) = if node == &bad {
+            (-10.0f32, 10_000)
+        } else {
+            (0.1 * (i as f32 + 1.0), 10)
+        };
+        let w: Vec<f32> = global.iter().map(|g| g + step).collect();
+        f.upload(node, work, &w, examples).await.unwrap();
+    }
+    let done = f
+        .wait("round 1 closed", || {
+            Some(f.get(&run.id)).filter(|r| r.round == 1)
+        })
+        .await;
+    assert_eq!(done.state, RunState::Completed);
+    let theta = decode(&std::fs::read(f.app().paths.checkpoint(&run.id, 1)).unwrap()).unwrap();
+    for (t, g) in theta.iter().zip(&global) {
+        assert!((t - (g + 0.2)).abs() < 1e-5, "the mean of the three: {t}");
+    }
+    let rounds = f.app().lock().store.list_rounds(&run.id).unwrap();
+    for m in &rounds[0].members {
+        if m.node_id == bad {
+            assert_eq!(m.rejected, Some(Rejection::TooFar));
+            assert_eq!((m.weight, m.drift), (Some(0.0), None));
+            assert_eq!(m.outcome, MemberOutcome::Done);
+        } else {
+            assert_eq!(m.rejected, None);
+            assert!((m.weight.unwrap() - 1.0 / 3.0).abs() < 1e-12);
+            assert!(m.drift.unwrap() > 0.0);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_round_under_the_quorum_is_run_again_and_then_the_run_stops() {
+    let f = Fixture::new().await;
+    let a = f.node("a").await;
+    let b = f.node("b").await;
+    let run = f
+        .run(&[&a, &b], |r| {
+            r.rounds = 2;
+            r.round_timeout_secs = 1;
+            r.aggregation.quorum = 2;
+        })
+        .await;
+    let start = std::fs::read(f.app().paths.checkpoint(&run.id, 0)).unwrap();
+    // Round 1, three times over: only a reports, b lets the round time out.
+    let mut seen = Vec::new();
+    for attempt in 1..=MAX_FAILED_ATTEMPTS {
+        let units = f
+            .wait("a new attempt of round 1", || {
+                Some(f.units(&run.id))
+                    .filter(|u| u.len() == 2 && u.iter().all(|x| !seen.contains(&x.1)))
+            })
+            .await;
+        seen.extend(units.iter().map(|u| u.1.clone()));
+        let (_, wa, ..) = units.iter().find(|u| u.0 == a).unwrap().clone();
+        claim(f.app(), &a).unwrap();
+        f.upload(&a, &wa, &[1.0; 16], 10).await.unwrap();
+        if attempt < MAX_FAILED_ATTEMPTS {
+            assert_eq!(f.get(&run.id).state, RunState::Running);
+        }
+    }
+    let failed = f
+        .wait("the run stops", || {
+            Some(f.get(&run.id)).filter(|r| r.state == RunState::Failed)
+        })
+        .await;
+    assert_eq!(failed.round, 0, "no round was published");
+    let error = failed.error.unwrap();
+    assert!(
+        error.contains("1 usable results") && error.contains("quorum is 2"),
+        "{error}"
+    );
+    assert!(
+        f.app()
+            .lock()
+            .store
+            .list_rounds(&run.id)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!f.app().paths.checkpoint(&run.id, 1).exists());
+    assert_eq!(
+        std::fs::read(f.app().paths.checkpoint(&run.id, 0)).unwrap(),
+        start
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_round_that_meets_the_quorum_after_a_short_one_goes_on() {
+    let f = Fixture::new().await;
+    let a = f.node("a").await;
+    let b = f.node("b").await;
+    let run = f
+        .run(&[&a, &b], |r| {
+            r.rounds = 1;
+            r.round_timeout_secs = 1;
+            r.aggregation.quorum = 2;
+        })
+        .await;
+    let first = f
+        .wait("round 1", || {
+            Some(f.units(&run.id)).filter(|u| u.len() == 2)
+        })
+        .await;
+    let (_, wa, ..) = first.iter().find(|u| u.0 == a).unwrap().clone();
+    claim(f.app(), &a).unwrap();
+    f.upload(&a, &wa, &[1.0; 16], 10).await.unwrap();
+    let again = f
+        .wait("round 1 again", || {
+            Some(f.units(&run.id))
+                .filter(|u| u.len() == 2 && u.iter().all(|x| first.iter().all(|y| y.1 != x.1)))
+        })
+        .await;
+    for (node, work, ..) in &again {
+        claim(f.app(), node).unwrap();
+        f.upload(node, work, &[2.0; 16], 10).await.unwrap();
+    }
+    let done = f
+        .wait("round 1 closed", || {
+            Some(f.get(&run.id)).filter(|r| r.round == 1)
+        })
+        .await;
+    assert_eq!(done.state, RunState::Completed);
+    let theta = decode(&std::fs::read(f.app().paths.checkpoint(&run.id, 1)).unwrap()).unwrap();
+    assert!(theta.iter().all(|t| (t - 2.0).abs() < 1e-6), "{theta:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_aggregation_settings_are_refused_when_the_run_is_created() {
+    let f = Fixture::new().await;
+    let a = f.node("a").await;
+    for (bad, what) in [
+        (
+            Aggregation {
+                max_weight: Some(1.5),
+                ..Aggregation::default()
+            },
+            "max_weight",
+        ),
+        (
+            Aggregation {
+                max_distance_ratio: -1.0,
+                ..Aggregation::default()
+            },
+            "max_distance_ratio",
+        ),
+        (
+            Aggregation {
+                rule: CombineRule::TrimmedMean { trim: 0 },
+                ..Aggregation::default()
+            },
+            "trim",
+        ),
+    ] {
+        let mut recipe = defaults::recipe(Task::EmbeddingSgns);
+        recipe.aggregation = bad;
+        let e = crate::runs::create(
+            f.app(),
+            CreateRun {
+                name: "r".into(),
+                dataset_version: f.dataset.first.as_ref().unwrap().id.clone(),
+                architecture: ArchitectureRef::Template { id: "toy".into() },
+                recipe,
+                nodes: NodeSelection {
+                    ids: vec![a.clone()],
+                    auto: false,
+                    max: None,
+                },
+                parent: None,
+                hypothesis: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(e.message.contains(what), "{}", e.message);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

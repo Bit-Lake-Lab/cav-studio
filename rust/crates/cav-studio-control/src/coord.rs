@@ -18,6 +18,7 @@ use cav_studio_proto::{
 };
 use serde_json::json;
 
+use crate::engine::{MemberResult, MemberVerdict};
 use crate::engines;
 use crate::error::{ApiErr, ApiResult};
 use crate::plan;
@@ -528,6 +529,17 @@ struct Closed {
     update_norm: f64,
     checkpoint_bytes: u64,
     eval: Option<EvalReport>,
+    verdicts: Vec<MemberVerdict>,
+}
+
+/// How a round's close ended when it did not fail.
+enum CloseOutcome {
+    Published(Closed),
+    /// Fewer usable results than the recipe's quorum: nothing changed.
+    NoQuorum {
+        accepted: usize,
+        quorum: u32,
+    },
 }
 
 async fn close_round(app: SharedApp, job: CloseJob) {
@@ -538,14 +550,16 @@ async fn close_round(app: SharedApp, job: CloseJob) {
             .map(|rt| (rt.run.clone(), rt.extra.clone()))
     };
     let Some((run, extra)) = inputs else { return };
-    let results: Vec<(std::path::PathBuf, u64)> = job
+    let results: Vec<(String, std::path::PathBuf, u64)> = job
         .round
         .units
         .iter()
         .filter_map(|u| match &u.status {
-            UnitStatus::Uploaded { meta, .. } => {
-                Some((app.paths.work_result(&run.id, &u.id), meta.examples))
-            }
+            UnitStatus::Uploaded { meta, .. } => Some((
+                u.node_id.clone(),
+                app.paths.work_result(&run.id, &u.id),
+                meta.examples,
+            )),
             _ => None,
         })
         .collect();
@@ -565,23 +579,46 @@ fn compute_close(
     run: &Run,
     extra: &crate::store::RunExtra,
     round: u32,
-    results: &[(std::path::PathBuf, u64)],
+    results: &[(String, std::path::PathBuf, u64)],
     eval: bool,
-) -> Result<Closed, String> {
+) -> Result<CloseOutcome, String> {
     let read = |p: &std::path::Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     let global = read(&app.paths.checkpoint(&run.id, round - 1))?;
     let blobs: Vec<Vec<u8>> = results
         .iter()
-        .map(|(p, _)| read(p))
+        .map(|(_, p, _)| read(p))
         .collect::<Result<_, _>>()?;
-    let weights = plan::outer_weights(&results.iter().map(|(_, e)| *e).collect::<Vec<_>>());
-    let pairs: Vec<(&[u8], f64)> = blobs.iter().map(|b| b.as_slice()).zip(weights).collect();
+    let members: Vec<MemberResult> = results
+        .iter()
+        .zip(&blobs)
+        .map(|((node, _, examples), b)| MemberResult {
+            node_id: node,
+            weights: b,
+            examples: *examples,
+        })
+        .collect();
     let outer_path = app.paths.outer(&run.id);
     let state = std::fs::read(&outer_path).ok();
-    let step = app
+    let joined = app
         .engine
-        .outer_step(&global, &pairs, &run.recipe.outer, state.as_deref())
+        .join_step(
+            &global,
+            &members,
+            &run.recipe.aggregation,
+            &run.recipe.outer,
+            state.as_deref(),
+        )
         .map_err(|e| format!("outer step: {e}"))?;
+    let Some(step) = joined.step else {
+        return Ok(CloseOutcome::NoQuorum {
+            accepted: joined
+                .verdicts
+                .iter()
+                .filter(|v| v.rejected.is_none())
+                .count(),
+            quorum: run.recipe.aggregation.quorum,
+        });
+    };
     if !step.update_norm.is_finite() {
         return Err("the outer update is not finite (diverged)".into());
     }
@@ -599,11 +636,12 @@ fn compute_close(
     } else {
         None
     };
-    Ok(Closed {
+    Ok(CloseOutcome::Published(Closed {
         update_norm: step.update_norm,
         checkpoint_bytes: step.weights.len() as u64,
         eval,
-    })
+        verdicts: joined.verdicts,
+    }))
 }
 
 pub fn evaluate(
@@ -631,7 +669,7 @@ pub fn evaluate(
         .map_err(|e| e.0)
 }
 
-fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>) {
+fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, String>) {
     let now = now_ms();
     let mut g = app.lock();
     let id = job.run_id.as_str();
@@ -644,7 +682,30 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
         let _ = std::fs::remove_file(app.paths.work_result(id, &u.id));
     }
     let closed = match computed {
-        Ok(c) => c,
+        Ok(CloseOutcome::Published(c)) => c,
+        Ok(CloseOutcome::NoQuorum { accepted, quorum }) => {
+            // The round is run again from the same model; a run whose
+            // rounds keep falling short stops instead of spinning.
+            rt.phase = Phase::Idle;
+            rt.extra.failed_attempts += 1;
+            let why =
+                format!("round {r}: {accepted} usable results, the recipe's quorum is {quorum}");
+            tracing::warn!(run = id, round = r, "{why}; retrying");
+            if rt.extra.failed_attempts >= MAX_FAILED_ATTEMPTS {
+                rt.run.state = RunState::Failed;
+                rt.run.finished_at = Some(now);
+                rt.run.error = Some(format!(
+                    "{why}, {} times in a row",
+                    rt.extra.failed_attempts
+                ));
+            }
+            g.save_run(&app.events, id);
+            g.emit_run(&app.events, id);
+            for n in &members {
+                g.emit_node(&app.events, n);
+            }
+            return;
+        }
         Err(e) => {
             tracing::error!(run = id, round = r, "round close failed: {e}");
             rt.phase = Phase::Idle;
@@ -672,6 +733,7 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
         eval.clone(),
         task,
         seq_len,
+        &closed.verdicts,
     );
     for m in record
         .members
@@ -719,6 +781,14 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<Closed, String>
     ];
     if let Some(l) = record.train_loss {
         points.push(point(id, r, step, "round/train_loss", l, now));
+    }
+    if let Some(d) = record
+        .members
+        .iter()
+        .filter_map(|m| m.drift)
+        .max_by(f64::total_cmp)
+    {
+        points.push(point(id, r, step, "round/max_drift", d, now));
     }
     if let Some(e) = &record.eval {
         points.push(point(id, r, step, "eval/holdout_loss", e.holdout_loss, now));
@@ -825,7 +895,9 @@ pub fn round_record(
     eval: Option<EvalReport>,
     task: Task,
     seq_len: Option<u32>,
+    verdicts: &[MemberVerdict],
 ) -> RoundRecord {
+    let verdict = |node: &str| verdicts.iter().find(|v| v.node_id == node);
     let members: Vec<RoundMember> = round
         .units
         .iter()
@@ -862,12 +934,16 @@ pub fn round_record(
                     engines::tokens_per_sec(task, seq_len, m.tokens, examples_per_sec, duration_ms)
                 }),
                 examples_per_sec,
+                weight: verdict(&u.node_id).map(|v| v.weight),
+                drift: verdict(&u.node_id).and_then(|v| v.drift),
+                rejected: verdict(&u.node_id).and_then(|v| v.rejected),
             }
         })
         .collect();
+    // The round's loss is of the results that made the model.
     let done: Vec<&RoundMember> = members
         .iter()
-        .filter(|m| m.outcome == MemberOutcome::Done)
+        .filter(|m| m.outcome == MemberOutcome::Done && m.rejected.is_none())
         .collect();
     let ex: u64 = done.iter().map(|m| m.examples).sum();
     let train_loss = (!done.is_empty()).then(|| {

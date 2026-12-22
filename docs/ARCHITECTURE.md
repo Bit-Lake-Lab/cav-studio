@@ -53,9 +53,38 @@ optimizer state.
    `m = μ·m + Δ; θ ← θ − lr_out · (Δ + μ·m)` (or `m` without Nesterov). A
    member that failed, timed out, or was removed mid-round is recorded with
    its outcome and its result is not used. A round with no result is retried.
+   Which results count, and for how much, is `Recipe.aggregation` (below).
 4. **Evaluation** every `eval_every_rounds` by the control on the held-out
    split, then a checkpoint `rounds/<r>.safetensors` (θ after round r) plus
    the outer state, so a control restart resumes the run at the last round.
+
+**Joining a round's results** (`Recipe.aggregation`, engine `aggregate::join`).
+Before the outer step each result is checked on its own, and one that cannot
+be used is left out without failing the round:
+
+- `shape`: not the model's tensors; `not_finite`: a NaN or an infinity (the
+  control also refuses both at upload);
+- `too_far`, when `max_distance_ratio > 0`: it moved from θ more than that many
+  times the median distance of the round's results (needs three results).
+
+The accepted results are weighted by `weighting` (`examples`, the default, or
+`uniform`), with `max_weight` as an optional cap on what one member may weigh
+— a member counts its own examples, and the cap bounds what that word is
+worth; what is over it is shared among the others in proportion. `rule` joins
+them: `mean` (the weighted mean, the default), `median` or `trimmed_mean`
+(per coordinate, unweighted). Whatever the rule, what comes out is what the
+outer optimizer steps toward, so momentum works the same. Members are taken in
+the order of their node ids and sums are f64, so a round's result does not
+depend on the order its uploads arrived in.
+
+With fewer accepted results than `quorum` (default 1) the round publishes
+nothing: θ and the outer state stay as they were and the round is run again;
+three such rounds in a row fail the run. Each member's `weight`, `drift`
+(`‖θᵢ − θ̄‖ / ‖θ̄‖` against the weighted mean of the accepted results) and
+`rejected` are in the round record, and `round/max_drift` is a series.
+
+The defaults are what a run did before the block existed. The rules were
+checked against a second implementation (`tests/aggregate_oracle.rs`).
 
 With one member and `outer.lr = 1, momentum = 0` this is plain training.
 Membership changes never change `global_batch`, so a run's tokens per round

@@ -62,6 +62,7 @@ pub fn recipe(task: Task) -> Recipe {
         precision: Precision::Fp32,
         grad_clip: 1.0,
         lm: (task == Task::CausalLm).then_some(LmParams { seq_len: 256 }),
+        aggregation: crate::Aggregation::default(),
     }
 }
 

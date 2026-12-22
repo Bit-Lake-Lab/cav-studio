@@ -97,6 +97,23 @@ pub fn validate_recipe(spec: &ArchitectureSpec, mut r: Recipe) -> Result<Recipe,
     if !(r.grad_clip.is_finite() && r.grad_clip >= 0.0) {
         return Err("grad_clip must be zero or positive".into());
     }
+    let a = &mut r.aggregation;
+    if a.quorum == 0 {
+        a.quorum = 1;
+    }
+    if let Some(w) = a.max_weight
+        && !(w > 0.0 && w <= 1.0)
+    {
+        return Err("aggregation.max_weight must be in (0, 1]".into());
+    }
+    if !(a.max_distance_ratio.is_finite() && a.max_distance_ratio >= 0.0) {
+        return Err("aggregation.max_distance_ratio must be zero or positive".into());
+    }
+    if let cav_studio_proto::CombineRule::TrimmedMean { trim } = a.rule
+        && trim == 0
+    {
+        return Err("aggregation.rule.trim must be at least 1 (use mean otherwise)".into());
+    }
     if r.tokenizer.kind == TokenizerKind::ByteBpe
         && !(258..=MAX_BPE_VOCAB).contains(&r.tokenizer.vocab_size)
     {

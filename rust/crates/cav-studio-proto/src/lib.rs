@@ -985,6 +985,9 @@ pub struct Recipe {
     /// Required for `causal_lm`.
     #[serde(default)]
     pub lm: Option<LmParams>,
+    /// How a round's results are checked and joined before the outer step.
+    #[serde(default)]
+    pub aggregation: Aggregation,
 }
 
 fn one() -> f64 {
@@ -1212,6 +1215,18 @@ pub struct RoundMember {
     /// Language models: tokens per second.
     #[serde(default)]
     pub tokens_per_sec: Option<f64>,
+    /// Its share of the round's average; 0 when its result was left out.
+    /// `None` for a member without a result, and in rounds recorded before
+    /// this existed.
+    #[serde(default)]
+    pub weight: Option<f64>,
+    /// `‖θₖ − θ̄‖ / ‖θ̄‖`: how far its result was from the weighted mean of
+    /// the accepted ones.
+    #[serde(default)]
+    pub drift: Option<f64>,
+    /// Why its result was left out of the average, when it was.
+    #[serde(default)]
+    pub rejected: Option<Rejection>,
 }
 
 fn native() -> EngineKind {
