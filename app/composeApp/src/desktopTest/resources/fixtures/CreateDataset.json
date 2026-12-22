@@ -22,7 +22,8 @@
     "kind": "labeled",
     "source": {
       "type": "text",
-      "text": "x"
+      "text": "x",
+      "split": "lines"
     }
   }
 ]

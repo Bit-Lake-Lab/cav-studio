@@ -104,8 +104,13 @@ object Fmt {
 
     /**
      * The control's best round with the score it was picked by: neighbor accuracy or accuracy
-     * when the model has one (higher is better), else the held-out loss (lower is better).
+     * when the model has one (higher is better), the perplexity of a language model, else the
+     * held-out loss (lower is better).
      */
     fun bestEval(e: com.bitlakelab.cavstudio.model.EvalReport): String =
-        round(e.round) + " · " + ((e.neighborAccuracy ?: e.accuracy)?.let { pct(it, 1) } ?: fixed(e.holdoutLoss, 4))
+        round(e.round) + " · " + (
+            (e.neighborAccuracy ?: e.accuracy)?.let { pct(it, 1) }
+                ?: e.perplexity?.let { "ppl " + num(it) }
+                ?: fixed(e.holdoutLoss, 4)
+            )
 }

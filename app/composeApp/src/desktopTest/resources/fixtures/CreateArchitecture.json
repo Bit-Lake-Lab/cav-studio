@@ -5,10 +5,12 @@
       "schema": 1,
       "name": "encoder",
       "task": "embedding_contrastive",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 128
+          "dim": 128,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -29,6 +31,14 @@
         {
           "type": "activation",
           "function": "tanh"
+        },
+        {
+          "type": "activation",
+          "function": "silu"
+        },
+        {
+          "type": "activation",
+          "function": "sigmoid"
         },
         {
           "type": "layer_norm"
@@ -55,10 +65,12 @@
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"

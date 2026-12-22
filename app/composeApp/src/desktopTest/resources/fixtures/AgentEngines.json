@@ -1,0 +1,64 @@
+[
+  {
+    "engines": [
+      {
+        "kind": "native",
+        "version": "candle 0.11.1",
+        "devices": [
+          {
+            "kind": "cpu",
+            "id": "cpu",
+            "name": "8 cores",
+            "mem_bytes": null,
+            "tflops": null
+          }
+        ]
+      },
+      {
+        "kind": "pytorch",
+        "version": "torch 2.15.0+cu128",
+        "devices": [
+          {
+            "kind": "cuda",
+            "id": "cuda:0",
+            "name": "RTX 3060",
+            "mem_bytes": 12884901888,
+            "tflops": 12.75
+          },
+          {
+            "kind": "rocm",
+            "id": "cuda:1",
+            "name": "RX 7600",
+            "mem_bytes": 8589934592,
+            "tflops": 21.5
+          },
+          {
+            "kind": "mps",
+            "id": "mps",
+            "name": "Apple M3",
+            "mem_bytes": null,
+            "tflops": 3.5
+          },
+          {
+            "kind": "xpu",
+            "id": "xpu:0",
+            "name": "Arc A770",
+            "mem_bytes": 17179869184,
+            "tflops": null
+          }
+        ]
+      }
+    ],
+    "calibration": {
+      "cpu_gflops": 42.5,
+      "accelerator_tflops": 12.75,
+      "download_mbps": 940.25,
+      "latency_ms": 0.75,
+      "measured_at": 1766300000000
+    }
+  },
+  {
+    "engines": [],
+    "calibration": null
+  }
+]

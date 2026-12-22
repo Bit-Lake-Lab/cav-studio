@@ -38,7 +38,7 @@ class AppControllerTest {
         runCurrent()
         val ready = assertIs<ConnectionState.Ready>(c.state.value)
         assertEquals("http://127.0.0.1:7700", ready.connection.url)
-        assertTrue(ready.studio.fleet.nodes.value.isNotEmpty())
+        assertEquals(Samples.status, ready.studio.status.value)
         c.shutdown()
     }
 
@@ -54,11 +54,11 @@ class AppControllerTest {
 
     @Test
     fun refusesAnotherApiMajor() = runTest {
-        val api = FakeStudioApi(status = Samples.status.copy(apiVersion = "2"))
+        val api = FakeStudioApi(status = Samples.status.copy(apiVersion = "3.0"))
         val c = AppController(MemorySettingsStore(), FakeConnector(), { api }, backgroundScope) { 0 }
         c.start()
         runCurrent()
-        assertTrue(assertIs<ConnectionState.Failed>(c.state.value).message.contains("API 2"))
+        assertTrue(assertIs<ConnectionState.Failed>(c.state.value).message.contains("API 3.0"))
     }
 
     @Test

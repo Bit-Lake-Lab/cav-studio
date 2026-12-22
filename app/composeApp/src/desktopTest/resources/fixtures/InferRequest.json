@@ -30,5 +30,19 @@
     "round": null,
     "op": "classify",
     "text": "I feel great"
+  },
+  {
+    "round": 5,
+    "op": "generate",
+    "prompt": "Once upon",
+    "max_tokens": 64,
+    "temperature": 0.8,
+    "top_k": 40,
+    "seed": 7
+  },
+  {
+    "round": null,
+    "op": "perplexity",
+    "text": "The end."
   }
 ]

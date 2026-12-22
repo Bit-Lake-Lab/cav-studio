@@ -9,7 +9,8 @@ import kotlin.test.assertEquals
 /** The Kotlin port of `defaults.rs` must give what the Rust crate gives. */
 class RecipesTest {
     private val rustPresets = StudioJson.decodeFromString(ListSerializer(MapSerializer(String.serializer(), Recipe.serializer())), fixture("Presets"))
-    private val tasks = listOf(Task.EmbeddingSgns, Task.EmbeddingContrastive, Task.Classifier)
+    /** In the order of the Presets fixture. */
+    private val tasks = listOf(Task.EmbeddingSgns, Task.EmbeddingContrastive, Task.Classifier, Task.CausalLm, Task.ImageClassifier, Task.ImageDiffusion, Task.SpeechToText)
 
     @Test
     fun presetsMatchRust() {
@@ -18,8 +19,9 @@ class RecipesTest {
 
     @Test
     fun defaultIsTheBalancedPreset() {
-        val rustDefault = StudioJson.decodeFromString(ListSerializer(Recipe.serializer()), fixture("Recipe")).first()
-        assertEquals(rustDefault, Recipes.default(Task.EmbeddingSgns))
+        val rust = StudioJson.decodeFromString(ListSerializer(Recipe.serializer()), fixture("Recipe"))
+        assertEquals(rust.first(), Recipes.default(Task.EmbeddingSgns))
+        assertEquals(rust[3], Recipes.default(Task.CausalLm), "lm_recipe")
         tasks.forEach { assertEquals(Recipes.presets(it).getValue(Recipes.BALANCED), Recipes.default(it), "$it") }
     }
 
@@ -35,6 +37,13 @@ class RecipesTest {
         assertEquals(33, fitted.rounds)
         assertEquals(null, fitted.sgns)
         assertEquals(Recipes.default(Task.EmbeddingContrastive).contrastive, fitted.contrastive)
+        val lm = Recipes.fitTask(sgns, Task.CausalLm)
+        assertEquals(LmParams(256), lm.lm)
+        assertEquals(TokenizerKind.ByteBpe, lm.tokenizer.kind)
+        assertEquals(null, lm.sgns)
+        val back = Recipes.fitTask(lm, Task.Classifier)
+        assertEquals(null, back.lm)
+        assertEquals(TokenizerKind.Word, back.tokenizer.kind)
     }
 
     @Test
@@ -42,5 +51,7 @@ class RecipesTest {
         assertEquals(DatasetKind.Text, Recipes.datasetKind(Task.EmbeddingSgns))
         assertEquals(DatasetKind.Pairs, Recipes.datasetKind(Task.EmbeddingContrastive))
         assertEquals(DatasetKind.Labeled, Recipes.datasetKind(Task.Classifier))
+        assertEquals(DatasetKind.Text, Recipes.datasetKind(Task.CausalLm))
+        assertEquals(null, Recipes.datasetKind(Task.ImageDiffusion))
     }
 }

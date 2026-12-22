@@ -220,7 +220,11 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     }
 }
 
-/** A text field in the app's style. */
+/**
+ * A text field in the app's style. Every form control (this, [NumberField], [Select],
+ * [PickerField]) is built on it, so they share one geometry: the label slot above the box, the
+ * box height and the supporting-text slot below. Controls side by side in a [FormRow] line up.
+ */
 @Composable
 fun Field(
     value: String,
@@ -234,6 +238,8 @@ fun Field(
     supporting: String? = null,
     placeholder: String? = null,
     enabled: Boolean = true,
+    readOnly: Boolean = false,
+    leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     OutlinedTextField(
@@ -242,6 +248,8 @@ fun Field(
         singleLine = singleLine,
         minLines = minLines,
         enabled = enabled,
+        readOnly = readOnly,
+        leadingIcon = leading,
         isError = isError,
         placeholder = placeholder?.let { { Text(it, color = Brand.TextFaint) } },
         supportingText = supporting?.let { { Text(it) } },
@@ -254,6 +262,8 @@ fun Field(
             unfocusedContainerColor = Brand.Panel,
             focusedContainerColor = Brand.Panel,
             disabledContainerColor = Brand.Panel,
+            disabledBorderColor = Brand.Border,
+            disabledTextColor = Brand.TextFaint,
         ),
     )
 }
@@ -297,52 +307,6 @@ fun parseInt(min: Int = Int.MIN_VALUE, max: Int = Int.MAX_VALUE): (String) -> In
 fun parseLong(min: Long = Long.MIN_VALUE, max: Long = Long.MAX_VALUE): (String) -> Long? = { s -> s.toLongOrNull()?.takeIf { it in min..max } }
 fun parseDouble(min: Double = -Double.MAX_VALUE, max: Double = Double.MAX_VALUE): (String) -> Double? =
     { s -> s.replace(',', '.').toDoubleOrNull()?.takeIf { it in min..max && !it.isNaN() } }
-
-/** A select box: the current choice, a menu of [options] on click. */
-@Composable
-fun <T> Select(
-    label: String,
-    options: List<T>,
-    selected: T?,
-    onSelect: (T) -> Unit,
-    display: @Composable (T) -> String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    tag: String? = null,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Brand.Panel)
-                .border(1.dp, Brand.Border, RoundedCornerShape(9.dp))
-                .clickable(enabled = enabled) { open = true }
-                .let { if (tag != null) it.testTag(tag) else it }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Brand.TextFaint)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    selected?.let { display(it) } ?: "—", Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium, color = if (enabled) Brand.Text else Brand.TextFaint,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = Brand.TextDim)
-            }
-        }
-        DropdownMenu(open, { open = false }, Modifier.background(Brand.SurfaceHigh).widthIn(min = 200.dp)) {
-            options.forEachIndexed { index, option ->
-                DropdownMenuItem(
-                    text = { Text(display(option), style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        open = false
-                        onSelect(option)
-                    },
-                    modifier = if (tag != null) Modifier.testTag("$tag-$index") else Modifier,
-                )
-            }
-        }
-    }
-}
 
 /** Segmented choice between a few options. */
 @Composable

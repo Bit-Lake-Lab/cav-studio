@@ -10,15 +10,16 @@ object Recipes {
     const val QUALITY = "quality"
     val presetOrder = listOf(QUICK, BALANCED, QUALITY)
 
-    fun default(task: Task): Recipe = Recipe(
+    /** `defaults::recipe`: the base every preset starts from. */
+    fun base(task: Task): Recipe = Recipe(
         seed = 42,
         rounds = 20,
         innerSteps = 50,
         globalBatch = 256,
         innerLr = when (task) {
             Task.EmbeddingSgns -> 0.01
-            Task.EmbeddingContrastive -> 0.003
-            Task.Classifier -> 0.003
+            Task.CausalLm -> 0.001
+            else -> 0.003
         },
         weightDecay = 0.0,
         schedule = Schedule.Wsd(decayFraction = 0.2),
@@ -31,7 +32,18 @@ object Recipes {
         roundTimeoutSecs = 120,
         minNodes = 1,
         balance = Balance.Equal,
+        tokenizer = if (task == Task.CausalLm) TokenizerSpec(TokenizerKind.ByteBpe, 4096) else TokenizerSpec(),
+        engine = EngineChoice.Auto,
+        precision = Precision.Fp32,
+        gradClip = 1.0,
+        lm = if (task == Task.CausalLm) LmParams(seqLen = 256) else null,
     )
+
+    /** `defaults::lm_recipe`: language models train on fewer, longer examples. */
+    fun lm(): Recipe = base(Task.CausalLm).copy(rounds = 30, innerSteps = 100, globalBatch = 32, warmupRounds = 2)
+
+    /** The balanced preset. */
+    fun default(task: Task): Recipe = if (task == Task.CausalLm) lm() else base(task)
 
     fun presets(task: Task): Map<String, Recipe> {
         val base = default(task)
@@ -42,19 +54,28 @@ object Recipes {
         )
     }
 
-    /** The dataset kind a task trains on. */
-    fun datasetKind(task: Task): DatasetKind = when (task) {
+    /** The dataset kind a task trains on; `null` for design-only tasks. */
+    fun datasetKind(task: Task): DatasetKind? = when (task) {
         Task.EmbeddingSgns -> DatasetKind.Text
         Task.EmbeddingContrastive -> DatasetKind.Pairs
         Task.Classifier -> DatasetKind.Labeled
+        Task.CausalLm -> DatasetKind.Text
+        Task.ImageClassifier, Task.ImageDiffusion, Task.SpeechToText -> null
     }
 
     /** A recipe made to fit [task]: the loss parameters it needs, none it does not. */
     fun fitTask(recipe: Recipe, task: Task): Recipe {
         val d = default(task)
+        val lm = task == Task.CausalLm
         return recipe.copy(
             sgns = if (task == Task.EmbeddingSgns) recipe.sgns ?: d.sgns else null,
             contrastive = if (task == Task.EmbeddingContrastive) recipe.contrastive ?: d.contrastive else null,
+            lm = if (lm) recipe.lm ?: d.lm else null,
+            tokenizer = when {
+                lm && recipe.tokenizer.kind == TokenizerKind.Word -> d.tokenizer
+                !lm && recipe.tokenizer.kind == TokenizerKind.ByteBpe -> d.tokenizer
+                else -> recipe.tokenizer
+            },
         )
     }
 }

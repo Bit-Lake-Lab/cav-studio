@@ -24,7 +24,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * same tag names as serde. Rust u32 → Int, u64 / i64 → Long, f32 → Float, f64 → Double.
  */
 
-const val API_MAJOR = "1"
+const val API_MAJOR = "2"
 const val DEFAULT_PORT = 7700
 
 typealias NodeId = String
@@ -49,6 +49,20 @@ data class Status(
 @Serializable
 data class ApiError(val code: String, val message: String)
 
+/**
+ * One page of a list. Every list endpoint answers a page and takes `limit` (default 50, at most
+ * 500), `cursor` (the previous page's [nextCursor], opaque) and `q`, plus its own filters. Lists
+ * are never returned whole: they may hold billions of rows.
+ */
+@Serializable
+data class Page<T>(
+    val items: List<T> = emptyList(),
+    /** `null` on the last page. */
+    val nextCursor: String? = null,
+    /** Matching rows when the control can count them cheaply, else `null`. */
+    val total: Long? = null,
+)
+
 // ───────────────────────────── nodes ─────────────────────────────
 
 @Serializable
@@ -65,9 +79,49 @@ data class Hardware(
     val container: Boolean = false,
 )
 
+/** A training engine an agent can run. */
+@Serializable
+enum class EngineKind {
+    /** The Rust engine (candle, CPU). Every agent has it. */
+    @SerialName("native") Native,
+
+    /** PyTorch in a worker process the agent drives (CUDA, ROCm, MPS or CPU). */
+    @SerialName("pytorch") Pytorch,
+}
+
+@Serializable
+enum class DeviceKind {
+    @SerialName("cpu") Cpu,
+    @SerialName("cuda") Cuda,
+    @SerialName("rocm") Rocm,
+    @SerialName("mps") Mps,
+    @SerialName("xpu") Xpu,
+}
+
+@Serializable
+data class Device(
+    val kind: DeviceKind,
+    /** `cuda:0`, `mps`, `cpu`…: what the engine is told to use. */
+    val id: String,
+    val name: String,
+    val memBytes: Long? = null,
+    /** Measured dense matmul throughput in the engine's training precision. */
+    val tflops: Double? = null,
+)
+
+@Serializable
+data class EngineInfo(
+    val kind: EngineKind,
+    /** e.g. `candle 0.11.1`, `torch 2.15.0+cu128`. */
+    val version: String,
+    val devices: List<Device> = emptyList(),
+)
+
 @Serializable
 data class Calibration(
     val cpuGflops: Double,
+    /** Best accelerator throughput (TFLOPS) among the engines' devices, if any. */
+    val acceleratorTflops: Double? = null,
     val downloadMbps: Double? = null,
     val latencyMs: Double? = null,
     val measuredAt: Long,
@@ -107,6 +161,8 @@ data class Node(
     val lastSeen: Long,
     val system: SystemSample? = null,
     val work: NodeWork? = null,
+    /** Engines the agent can run. `native` is always there. */
+    val engines: List<EngineInfo> = emptyList(),
 )
 
 @Serializable
@@ -154,21 +210,80 @@ enum class Task {
     @SerialName("embedding_sgns") EmbeddingSgns,
     @SerialName("embedding_contrastive") EmbeddingContrastive,
     @SerialName("classifier") Classifier,
+
+    /** Next-token prediction: a language model. Data: text (or pairs to fine-tune). */
+    @SerialName("causal_lm") CausalLm,
+
+    /** Design and analysis only for now (no image data yet). */
+    @SerialName("image_classifier") ImageClassifier,
+    @SerialName("image_diffusion") ImageDiffusion,
+    @SerialName("speech_to_text") SpeechToText;
+
+    /** Tasks the engines can train today; the others are design and analysis only. */
+    val trainable: Boolean get() = this == EmbeddingSgns || this == EmbeddingContrastive || this == Classifier || this == CausalLm
+
+    companion object {
+        val trainableTasks: List<Task> get() = entries.filter { it.trainable }
+    }
 }
 
+/** Activation of an `activation` block. */
 @Serializable
 enum class ActivationFunction {
     @SerialName("relu") Relu,
     @SerialName("gelu") Gelu,
     @SerialName("tanh") Tanh,
+    @SerialName("silu") Silu,
+    @SerialName("sigmoid") Sigmoid,
 }
 
-/** One block of the visual editor. */
+/** Activation of an `mlp` / `moe` feed-forward; `swiglu` and `geglu` are gated. */
+@Serializable
+enum class MlpActivation {
+    @SerialName("gelu") Gelu,
+    @SerialName("relu") Relu,
+    @SerialName("silu") Silu,
+    @SerialName("swiglu") Swiglu,
+    @SerialName("geglu") Geglu,
+}
+
+@Serializable
+enum class NormKind {
+    @SerialName("layer") Layer,
+    @SerialName("rms") Rms,
+}
+
+/** Rotary positions. */
+@Serializable
+data class Rope(val theta: Float)
+
+@Serializable
+enum class RnnCell {
+    @SerialName("lstm") Lstm,
+    @SerialName("gru") Gru,
+}
+
+@Serializable
+enum class PoolKind {
+    @SerialName("max") Max,
+    @SerialName("avg") Avg,
+}
+
+@Serializable
+enum class Norm2dKind {
+    @SerialName("batch") Batch,
+    @SerialName("group") Group,
+}
+
+/** One block of the visual editor. [Residual] and [Repeat] hold blocks of their own. */
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface Layer {
     @Serializable @SerialName("embedding")
-    data class Embedding(val dim: Int) : Layer
+    data class Embedding(val dim: Int, val scaleBySqrtDim: Boolean = false) : Layer
+
+    @Serializable @SerialName("positional_embedding")
+    data class PositionalEmbedding(val maxLen: Int) : Layer
 
     @Serializable @SerialName("mean_pool")
     data object MeanPool : Layer
@@ -183,18 +298,110 @@ sealed interface Layer {
     @Serializable @SerialName("layer_norm")
     data object LayerNorm : Layer
 
+    @Serializable @SerialName("norm")
+    data class Norm(val kind: NormKind, val eps: Float = 1e-5f) : Layer
+
     @Serializable @SerialName("dropout")
     data class Dropout(val p: Float) : Layer
 
     @Serializable @SerialName("l2_normalize")
     data object L2Normalize : Layer
+
+    @Serializable @SerialName("attention")
+    data class Attention(
+        val heads: Int,
+        val kvHeads: Int,
+        val headDim: Int? = null,
+        val causal: Boolean = true,
+        val rope: Rope? = null,
+        val qkNorm: Boolean = false,
+        val bias: Boolean = false,
+        val window: Int? = null,
+    ) : Layer
+
+    @Serializable @SerialName("mlp")
+    data class Mlp(val hidden: Int, val activation: MlpActivation, val bias: Boolean = false) : Layer
+
+    @Serializable @SerialName("moe")
+    data class Moe(val experts: Int, val topK: Int, val hidden: Int, val activation: MlpActivation, val sharedExperts: Int = 0) : Layer
+
+    @Serializable @SerialName("recurrent")
+    data class Recurrent(val cell: RnnCell, val hidden: Int) : Layer
+
+    @Serializable @SerialName("ssm")
+    data class Ssm(val state: Int, val conv: Int, val expand: Int) : Layer
+
+    /** `x + f(x)`, `f` being [layers] in order. */
+    @Serializable @SerialName("residual")
+    data class Residual(val layers: List<Layer>) : Layer
+
+    /** [layers], [count] times, each repetition with its own weights. */
+    @Serializable @SerialName("repeat")
+    data class Repeat(val count: Int, val layers: List<Layer>) : Layer
+
+    @Serializable @SerialName("lm_head")
+    data class LmHead(val tieEmbeddings: Boolean = false) : Layer
+
+    @Serializable @SerialName("patch_embed")
+    data class PatchEmbed(val patch: Int, val dim: Int) : Layer
+
+    @Serializable @SerialName("conv2d")
+    data class Conv2d(val out: Int, val kernel: Int, val stride: Int = 1, val padding: Int? = null, val bias: Boolean = true) : Layer
+
+    @Serializable @SerialName("conv1d")
+    data class Conv1d(val out: Int, val kernel: Int, val stride: Int = 1, val padding: Int? = null, val bias: Boolean = true) : Layer
+
+    @Serializable @SerialName("norm2d")
+    data class Norm2d(val kind: Norm2dKind, val groups: Int? = null) : Layer
+
+    @Serializable @SerialName("pool2d")
+    data class Pool2d(val kind: PoolKind, val kernel: Int, val stride: Int? = null) : Layer
+
+    @Serializable @SerialName("global_pool")
+    data object GlobalPool : Layer
+
+    @Serializable @SerialName("flatten")
+    data object Flatten : Layer
+
+    @Serializable @SerialName("upsample")
+    data class Upsample(val factor: Int) : Layer
+
+    @Serializable @SerialName("u_net")
+    data class UNet(val channels: Int, val levels: Int, val blocksPerLevel: Int, val attentionLevels: List<Int> = emptyList()) : Layer
+}
+
+/** The blocks a group holds; empty for plain blocks. */
+val Layer.children: List<Layer>
+    get() = when (this) {
+        is Layer.Residual -> layers
+        is Layer.Repeat -> layers
+        else -> emptyList()
+    }
+
+val Layer.isGroup: Boolean get() = this is Layer.Residual || this is Layer.Repeat
+
+/** What goes into the first layer. */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface InputSpec {
+    @Serializable @SerialName("tokens")
+    data class Tokens(val maxLen: Int) : InputSpec
+
+    @Serializable @SerialName("image")
+    data class Image(val channels: Int, val height: Int, val width: Int) : InputSpec
+
+    /** Log-mel spectrogram. */
+    @Serializable @SerialName("audio")
+    data class Audio(val mels: Int, val frames: Int) : InputSpec
 }
 
 @Serializable
 data class ArchitectureSpec(
+    /** 1 (flat blocks) or 2 (nested blocks, inputs, transformer layers). */
     val schema: Int = 1,
     val name: String,
     val task: Task,
+    val input: InputSpec? = null,
     val layers: List<Layer>,
 )
 
@@ -206,18 +413,44 @@ data class Architecture(
     val createdAt: Long,
     /** `template:<id>`, `user`, `import`, or `fork:<architecture id>`. */
     val source: String,
+    /** Total parameters at the vocabulary of the analysis. */
+    val params: Long? = null,
 )
 
 @Serializable
 data class CreateArchitecture(val name: String, val spec: ArchitectureSpec, val source: String? = null)
 
+/** Families of the template catalog. */
+@Serializable
+enum class TemplateFamily {
+    @SerialName("embedding") Embedding,
+    @SerialName("classifier") Classifier,
+    @SerialName("llm") Llm,
+    @SerialName("moe") Moe,
+    @SerialName("ssm") Ssm,
+    @SerialName("encoder") Encoder,
+    @SerialName("vision") Vision,
+    @SerialName("audio") Audio,
+    @SerialName("diffusion") Diffusion,
+}
+
+/** A ready-made architecture with its recipes, in the language of the request. */
 @Serializable
 data class Template(
     val id: String,
     val title: String,
     val description: String,
+    val family: TemplateFamily,
+    /** Short facts for chips and search: `rope`, `gqa`, `swiglu`, `tied`, `≈15M`… */
+    val tags: List<String> = emptyList(),
+    /** Parameters at [referenceVocab]. */
+    val params: Long,
+    val referenceVocab: Int,
+    /** Engines that can train it today; empty = design and analysis only. */
+    val trainableWith: List<EngineKind> = emptyList(),
     val spec: ArchitectureSpec,
-    val datasetKind: DatasetKind,
+    /** The data it trains on; `null` for design-only templates. */
+    val datasetKind: DatasetKind? = null,
     val presets: Map<String, Recipe> = emptyMap(),
 )
 
@@ -230,16 +463,33 @@ data class AnalyzeRequest(
 )
 
 @Serializable
-data class LayerAnalysis(val index: Int, val kind: String, val params: Long, val outputShape: String)
+data class LayerAnalysis(
+    val index: Int,
+    /** Position in the tree, e.g. `2`, `2.r0.1` (layer 2, repetition 0, inner layer 1). */
+    val path: String = "",
+    /** Nesting depth (0 = top level). */
+    val depth: Int = 0,
+    val kind: String,
+    val params: Long,
+    val outputShape: String,
+)
 
 @Serializable
 data class Analysis(
     val valid: Boolean,
     val errors: List<String> = emptyList(),
     val params: Long,
+    /** Parameters a token actually uses (differs from [params] with experts). */
+    val activeParams: Long = 0,
     val layers: List<LayerAnalysis> = emptyList(),
     val flopsPerExample: Long,
     val trainMemoryBytes: Long,
+    /** `causal_lm`: KV cache per token at inference, f16. */
+    val kvCacheBytesPerToken: Long? = null,
+    /** `causal_lm`: compute-optimal training tokens (≈ 20 × params). */
+    val suggestedTokens: Long? = null,
+    /** Engines that can train this spec; empty = design and analysis only. */
+    val trainableWith: List<EngineKind> = emptyList(),
     val warnings: List<String> = emptyList(),
 )
 
@@ -252,11 +502,35 @@ enum class DatasetKind {
     @SerialName("labeled") Labeled,
 }
 
+/** How plain text becomes records. */
+@Serializable
+enum class TextSplit {
+    /** One record per non-empty line. */
+    @SerialName("lines") Lines,
+
+    /** One record per block separated by blank lines (prose, LLM pretraining). */
+    @SerialName("paragraphs") Paragraphs,
+
+    /** One record per file. */
+    @SerialName("document") Document,
+}
+
+@Serializable
+data class SourceFile(val name: String, val text: String)
+
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface DatasetSource {
     @Serializable @SerialName("text")
-    data class Text(val text: String) : DatasetSource
+    data class Text(val text: String, val split: TextSplit = TextSplit.Lines) : DatasetSource
+
+    /** Several files (`.txt`, `.md` split by [split]; `.jsonl` read as records). */
+    @Serializable @SerialName("files")
+    data class Files(val files: List<SourceFile>, val split: TextSplit = TextSplit.Lines) : DatasetSource
+
+    /** A file or directory on the control's machine (a local control: no upload, any size). */
+    @Serializable @SerialName("path")
+    data class Path(val path: String, val split: TextSplit = TextSplit.Lines) : DatasetSource
 
     @Serializable @SerialName("jsonl")
     data class Jsonl(val jsonl: String) : DatasetSource
@@ -320,7 +594,10 @@ data class Dataset(
     val name: String,
     val kind: DatasetKind,
     val createdAt: Long,
-    val versions: List<DatasetVersion> = emptyList(),
+    /** Versions are listed by `GET /v1/datasets/{id}/versions` (paged). */
+    val versionCount: Int = 0,
+    val latest: DatasetVersion? = null,
+    val first: DatasetVersion? = null,
 )
 
 @Serializable
@@ -332,12 +609,15 @@ data class CreateVersion(val from: VersionId, val ops: List<DatasetOp>, val labe
 @Serializable
 data class DatasetPreview(
     val version: VersionId,
+    /** One page of records, each with its split and its index in the version. */
     val records: List<PreviewRecord> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Long? = null,
     val categories: Map<String, String> = emptyMap(),
 )
 
 @Serializable
-data class PreviewRecord(val record: JsonElement, val holdout: Boolean)
+data class PreviewRecord(val index: Long = 0, val record: JsonElement, val holdout: Boolean)
 
 // ───────────────────────────── recipes ─────────────────────────────
 
@@ -369,6 +649,38 @@ data class ContrastiveParams(val temperature: Double)
 data class VocabParams(val minCount: Int, val maxSize: Int)
 
 @Serializable
+enum class TokenizerKind {
+    /** Lowercased words. Embeddings and classifiers. */
+    @SerialName("word") Word,
+    @SerialName("char") Char,
+
+    /** Byte-level BPE trained on the training split up to `vocab_size`. Language models. */
+    @SerialName("byte_bpe") ByteBpe,
+}
+
+@Serializable
+data class TokenizerSpec(val kind: TokenizerKind = TokenizerKind.Word, val vocabSize: Int = 4096)
+
+/** Which engine trains: `auto` picks PyTorch per member when it has a GPU, else native. */
+@Serializable
+enum class EngineChoice {
+    @SerialName("auto") Auto,
+    @SerialName("native") Native,
+    @SerialName("pytorch") Pytorch,
+}
+
+/** Training precision of the PyTorch engine (native always computes f32). */
+@Serializable
+enum class Precision {
+    @SerialName("fp32") Fp32,
+    @SerialName("bf16") Bf16,
+    @SerialName("fp16") Fp16,
+}
+
+@Serializable
+data class LmParams(val seqLen: Int)
+
+@Serializable
 enum class Balance {
     @SerialName("equal") Equal,
     @SerialName("by_speed") BySpeed,
@@ -392,6 +704,13 @@ data class Recipe(
     val roundTimeoutSecs: Int,
     val minNodes: Int,
     val balance: Balance,
+    val tokenizer: TokenizerSpec = TokenizerSpec(),
+    val engine: EngineChoice = EngineChoice.Auto,
+    val precision: Precision = Precision.Fp32,
+    /** Global gradient-norm clip of the inner optimizer; 0 disables it. */
+    val gradClip: Double = 1.0,
+    /** Required for `causal_lm`. */
+    val lm: LmParams? = null,
 )
 
 // ───────────────────────────── runs ─────────────────────────────
@@ -462,6 +781,8 @@ data class EvalReport(
     val holdoutLoss: Double,
     val neighborAccuracy: Double? = null,
     val accuracy: Double? = null,
+    /** Language models: exp(held-out loss per token). */
+    val perplexity: Double? = null,
 )
 
 @Serializable
@@ -514,6 +835,11 @@ data class RoundMember(
     val durationMs: Long,
     val uploadBytes: Long,
     val examplesPerSec: Double,
+    val engine: EngineKind = EngineKind.Native,
+    /** The device id the engine used (`cpu`, `cuda:0`, `mps`). */
+    val device: String? = null,
+    /** Language models: tokens per second. */
+    val tokensPerSec: Double? = null,
 )
 
 @Serializable
@@ -546,7 +872,7 @@ data class MetricPoint(
     val runId: RunId,
     val nodeId: NodeId? = null,
     val round: Int,
-    /** Global step: `round × inner_steps + local step`. */
+    /** Global step: `(round − 1) × inner_steps + local step` (rounds start at 1). */
     val step: Long,
     val name: String,
     val value: Double,
@@ -555,6 +881,47 @@ data class MetricPoint(
 
 @Serializable
 data class MetricsPage(val points: List<MetricPoint> = emptyList(), val nextSeq: Long)
+
+/**
+ * One point of a series as charts draw it. Downsampled, a point stands for a bucket of steps:
+ * [value] is its mean, [min]/[max] its extremes, [step] its last step.
+ */
+@Serializable
+data class SeriesPoint(val step: Long, val value: Double, val min: Double, val max: Double)
+
+/** `GET /v1/runs/{id}/series`: at most `max_points` per series, whatever the run's length. */
+@Serializable
+data class Series(
+    val name: String,
+    val nodeId: NodeId? = null,
+    val points: List<SeriesPoint> = emptyList(),
+    /** Raw points in the range. */
+    val totalPoints: Long = 0,
+    val downsampled: Boolean = false,
+    /** Highest metric `seq` included: append SSE points newer than it. */
+    val lastSeq: Long = 0,
+)
+
+@Serializable
+data class SeriesSet(val series: List<Series> = emptyList())
+
+/** A line of the activity feed (`GET /v1/activity`, newest first); the app writes the sentence. */
+@Serializable
+data class ActivityItem(
+    val seq: Long,
+    val t: Long,
+    /**
+     * `node_enrolled`, `node_state`, `node_revoked`, `run_created`, `run_state`, `round_completed`,
+     * `member_joined`, `member_left`, `promoted`, `dataset_created`, `version_created`.
+     */
+    val kind: String,
+    val runId: RunId? = null,
+    val nodeId: NodeId? = null,
+    val runName: String? = null,
+    val nodeName: String? = null,
+    /** Kind-specific values (`round`, `state`, `duration_ms`, `holdout_loss`…). */
+    val data: JsonElement = JsonNull,
+)
 
 object MetricNames {
     const val TRAIN_LOSS = "train/loss"
@@ -566,6 +933,8 @@ object MetricNames {
     const val EVAL_HOLDOUT_LOSS = "eval/holdout_loss"
     const val EVAL_NEIGHBOR_ACCURACY = "eval/neighbor_accuracy"
     const val EVAL_ACCURACY = "eval/accuracy"
+    const val EVAL_PERPLEXITY = "eval/perplexity"
+    const val TRAIN_TOKENS_PER_SEC = "train/tokens_per_sec"
     const val SYS_CPU_PCT = "sys/cpu_pct"
     const val SYS_MEM_USED_BYTES = "sys/mem_used_bytes"
 }
@@ -586,6 +955,14 @@ sealed interface InferOp {
 
     @Serializable @SerialName("classify")
     data class Classify(val text: String) : InferOp
+
+    /** Language model: continue [prompt]; temperature 0 = greedy. */
+    @Serializable @SerialName("generate")
+    data class Generate(val prompt: String, val maxTokens: Int, val temperature: Double, val topK: Int, val seed: Long = 0) : InferOp
+
+    /** Language model: perplexity of a text. */
+    @Serializable @SerialName("perplexity")
+    data class Perplexity(val text: String) : InferOp
 }
 
 /** `{"round": …, "op": …, <op fields>}`: the op is flattened into the request (serde `flatten`). */
@@ -633,6 +1010,12 @@ sealed interface InferResponse {
 
     @Serializable @SerialName("classify")
     data class Classify(override val round: Int, val labels: List<Scored>) : InferResponse
+
+    @Serializable @SerialName("generate")
+    data class Generate(override val round: Int, val text: String, val tokens: Int, val tokensPerSec: Double) : InferResponse
+
+    @Serializable @SerialName("perplexity")
+    data class Perplexity(override val round: Int, val value: Double, val tokens: Int) : InferResponse
 }
 
 // ───────────────────────────── events ─────────────────────────────
@@ -658,6 +1041,10 @@ sealed interface Event {
 
     @Serializable @SerialName("enroll_code_used")
     data class EnrollCodeUsed(val code: String, val nodeId: NodeId) : Event
+
+    /** A new line of the activity feed. */
+    @Serializable @SerialName("activity")
+    data class Activity(val item: ActivityItem) : Event
 }
 
 // ─────────────────────────── agent protocol ───────────────────────────
@@ -672,7 +1059,12 @@ data class EnrollRequest(
     /** Labels given at join (`--labels`), added to the code's labels. */
     val labels: List<String> = emptyList(),
     val agentVersion: String,
+    val engines: List<EngineInfo> = emptyList(),
 )
+
+/** `POST /v1/agent/engines`: the engines changed. */
+@Serializable
+data class AgentEngines(val engines: List<EngineInfo> = emptyList(), val calibration: Calibration? = null)
 
 @Serializable
 data class EnrollResponse(val nodeId: NodeId, val token: String, val heartbeatSecs: Int)
@@ -728,6 +1120,8 @@ data class WorkUnit(
     val seed: Long,
     val globalStepBase: Long,
     val numLabels: Int? = null,
+    val engine: EngineKind = EngineKind.Native,
+    val device: String? = null,
 )
 
 @Serializable
@@ -740,7 +1134,16 @@ data class WorkMetrics(val points: List<StepPoint> = emptyList(), val system: Sy
 data class WorkLeaseResponse(val keepGoing: Boolean)
 
 @Serializable
-data class WorkResultMeta(val examples: Long, val steps: Int, val finalLoss: Double, val durationMs: Long)
+data class WorkResultMeta(
+    val examples: Long,
+    val steps: Int,
+    val finalLoss: Double,
+    val durationMs: Long,
+    val engine: EngineKind = EngineKind.Native,
+    val device: String? = null,
+    /** Language models: tokens trained on. */
+    val tokens: Long? = null,
+)
 
 @Serializable
 data class WorkFailure(val error: String)

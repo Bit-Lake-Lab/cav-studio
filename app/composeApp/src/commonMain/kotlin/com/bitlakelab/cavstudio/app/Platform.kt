@@ -13,6 +13,15 @@ interface Platform {
     /** Asks for a text file with one of [extensions] (without dots); null when cancelled. */
     suspend fun pickTextFile(title: String, extensions: List<String>): PickedFile?
 
+    /** Asks for one or more text files; empty when cancelled. */
+    suspend fun pickTextFiles(title: String, extensions: List<String>): List<PickedFile> = listOfNotNull(pickTextFile(title, extensions))
+
+    /**
+     * Asks for a file ([folder] false) or a folder on this computer and answers its absolute path,
+     * without reading it (a local control reads it itself); null when cancelled.
+     */
+    suspend fun pickPath(title: String, folder: Boolean): String? = null
+
     /** Asks where to save [bytes]; returns the path written, null when cancelled. */
     suspend fun saveFile(title: String, suggestedName: String, bytes: ByteArray): String?
 

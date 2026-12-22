@@ -10,83 +10,63 @@ import com.bitlakelab.cavstudio.model.CreateDataset
 import com.bitlakelab.cavstudio.model.CreateVersion
 import com.bitlakelab.cavstudio.model.Dataset
 import com.bitlakelab.cavstudio.model.DatasetOp
-import com.bitlakelab.cavstudio.model.DatasetPreview
 import com.bitlakelab.cavstudio.model.DatasetVersion
 import com.bitlakelab.cavstudio.model.Template
 import com.bitlakelab.cavstudio.model.VersionId
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
-/** Datasets with their versions, saved architectures and templates (no events: read on demand). */
+/**
+ * Datasets, versions, architectures and templates: listed page by page by the screens; this
+ * keeps the ones seen lately by id (to name a run's data or architecture) and does the actions.
+ */
 class CatalogRepository(private val api: StudioApi) {
-    private val _datasets = MutableStateFlow<List<Dataset>>(emptyList())
-    val datasets: StateFlow<List<Dataset>> = _datasets.asStateFlow()
+    val datasets = Directory<Dataset>(capacity = 500, key = { it.id }, fetch = { api.dataset(it) })
 
-    private val _architectures = MutableStateFlow<List<Architecture>>(emptyList())
-    val architectures: StateFlow<List<Architecture>> = _architectures.asStateFlow()
+    /** Versions by id, with the dataset they belong to (filled as screens load them). */
+    val versions = Directory<DatasetVersion>(capacity = 2_000, key = { it.id }, fetch = { error("versions are read through their dataset") })
 
-    private val _templates = MutableStateFlow<List<Template>>(emptyList())
-    val templates: StateFlow<List<Template>> = _templates.asStateFlow()
+    val templates = Directory<Template>(capacity = 200, key = { it.id }, fetch = { api.template(it) })
 
-    private val previews = mutableMapOf<VersionId, DatasetPreview>()
-
-    suspend fun refresh() {
-        runCatching { _templates.value = api.templates() }
-        runCatching { refreshDatasets() }
-        runCatching { refreshArchitectures() }
-    }
-
-    suspend fun refreshDatasets() {
-        _datasets.value = api.datasets().sortedByDescending { it.createdAt }
-    }
-
-    suspend fun refreshArchitectures() {
-        _architectures.value = api.architectures().sortedByDescending { it.createdAt }
-    }
-
-    /** The version [id] and its dataset. */
+    /** The version [id] and its dataset, when seen. */
     fun version(id: VersionId): Pair<Dataset, DatasetVersion>? {
-        for (d in _datasets.value) d.versions.firstOrNull { it.id == id }?.let { return d to it }
-        return null
+        val v = versions[id] ?: return null
+        val d = datasets[v.datasetId] ?: return null
+        return d to v
     }
 
-    suspend fun createDataset(request: CreateDataset): Dataset {
-        val dataset = api.createDataset(request)
-        _datasets.update { list -> listOf(dataset) + list.filterNot { it.id == dataset.id } }
-        return dataset
+    fun seenDatasets(list: List<Dataset>) {
+        datasets.putAll(list)
+        versions.putAll(list.flatMap { listOfNotNull(it.first, it.latest) })
     }
+
+    fun seenVersions(list: List<DatasetVersion>) = versions.putAll(list)
+
+    /** Reads a version a run names when it is not known yet (its dataset is not, either). */
+    suspend fun ensureVersion(datasetId: String?, versionId: VersionId) {
+        if (versions[versionId] != null || datasetId == null) return
+        runCatching { api.version(datasetId, versionId) }.onSuccess { versions.put(it) }
+        datasets.ensure(listOf(datasetId))
+    }
+
+    suspend fun createDataset(request: CreateDataset): Dataset =
+        api.createDataset(request).also { seenDatasets(listOf(it)) }
 
     suspend fun deleteDataset(id: String) {
         api.deleteDataset(id)
-        _datasets.update { list -> list.filterNot { it.id == id } }
+        datasets.remove(id)
     }
 
     suspend fun createVersion(datasetId: String, from: VersionId, ops: List<DatasetOp>, label: String?): DatasetVersion {
         val version = api.createVersion(datasetId, CreateVersion(from, ops, label?.takeIf { it.isNotBlank() }))
-        _datasets.update { list ->
-            list.map { d ->
-                if (d.id != datasetId) d
-                else d.copy(versions = d.versions.filterNot { it.id == version.id } + version)
-            }
-        }
+        versions.put(version)
+        val d = datasets[datasetId]
+        if (d != null) datasets.put(d.copy(versionCount = d.versionCount + 1, latest = version)) else datasets.ensure(listOf(datasetId))
         return version
     }
 
-    suspend fun preview(datasetId: String, versionId: VersionId, limit: Int = 20): DatasetPreview =
-        previews[versionId]?.takeIf { it.records.size >= limit } ?: api.preview(datasetId, versionId, limit).also { previews[versionId] = it }
+    suspend fun saveArchitecture(name: String, spec: ArchitectureSpec, source: String?): Architecture =
+        api.createArchitecture(CreateArchitecture(name, spec, source))
 
-    suspend fun saveArchitecture(name: String, spec: ArchitectureSpec, source: String?): Architecture {
-        val saved = api.createArchitecture(CreateArchitecture(name, spec, source))
-        _architectures.update { list -> listOf(saved) + list.filterNot { it.id == saved.id } }
-        return saved
-    }
-
-    suspend fun deleteArchitecture(id: String) {
-        api.deleteArchitecture(id)
-        _architectures.update { list -> list.filterNot { it.id == id } }
-    }
+    suspend fun deleteArchitecture(id: String) = api.deleteArchitecture(id)
 
     suspend fun analyze(request: AnalyzeRequest): Analysis = api.analyze(request)
 }

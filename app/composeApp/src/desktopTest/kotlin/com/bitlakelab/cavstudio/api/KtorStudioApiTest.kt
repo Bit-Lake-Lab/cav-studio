@@ -50,7 +50,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KtorStudioApiTest {
-    private data class Seen(val method: String, val path: String, val query: String, val auth: String?, val body: String?)
+    private data class Seen(val method: String, val path: String, val query: String, val auth: String?, val body: String?, val language: String? = null)
 
     private val seen = mutableListOf<Seen>()
 
@@ -58,12 +58,20 @@ class KtorStudioApiTest {
     private fun one(name: String) = StudioJson.parseToJsonElement(fixture(name)).jsonArray.first().toString()
     private fun all(name: String) = fixture(name)
 
+    /** A last page holding every element of a fixture array. */
+    private fun page(name: String): String {
+        val items = StudioJson.parseToJsonElement(fixture(name)).jsonArray
+        return """{"items":$items,"next_cursor":null,"total":${items.size}}"""
+    }
+
+    private var language = "es"
+
     private fun api(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): KtorStudioApi =
         KtorStudioApi("http://control:7700/", "secret", MockEngine { request ->
             val body = (request.body as? TextContent)?.text ?: (request.body as? OutgoingContent.ByteArrayContent)?.bytes()?.decodeToString()
-            seen += Seen(request.method.value, request.url.encodedPath, request.url.encodedQuery, request.headers[HttpHeaders.Authorization], body)
+            seen += Seen(request.method.value, request.url.encodedPath, request.url.encodedQuery, request.headers[HttpHeaders.Authorization], body, request.headers[HttpHeaders.AcceptLanguage])
             handler(request)
-        })
+        }, language = { language })
 
     private fun MockRequestHandleScope.json(text: String, status: HttpStatusCode = HttpStatusCode.OK) =
         respond(text, status, headersOf(HttpHeaders.ContentType, "application/json"))
@@ -76,55 +84,66 @@ class KtorStudioApiTest {
             method == "DELETE" -> respond("", HttpStatusCode.NoContent)
             path == "/v1/status" -> json(one("Status"))
             path == "/v1/enroll-codes" && method == "POST" -> json(one("EnrollCodeCreated"))
-            path == "/v1/enroll-codes" -> json(all("EnrollCode"))
-            path == "/v1/nodes" -> json(all("Node"))
+            path == "/v1/enroll-codes" -> json(page("EnrollCode"))
+            path == "/v1/nodes" -> json(one("PageNode"))
             path.endsWith("/system") -> json(all("SystemSample"))
             path.startsWith("/v1/nodes/") -> json(one("Node"))
-            path == "/v1/templates" -> json(all("Template"))
+            path == "/v1/labels" -> json(one("PageString"))
+            path == "/v1/templates" -> json(one("PageTemplate"))
+            path.startsWith("/v1/templates/") -> json(one("Template"))
             path == "/v1/architectures/analyze" -> json(one("Analysis"))
-            path == "/v1/architectures" && method == "GET" -> json(all("Architecture"))
+            path == "/v1/architectures" && method == "GET" -> json(page("Architecture"))
             path.startsWith("/v1/architectures") -> json(one("Architecture"))
-            path == "/v1/datasets" && method == "GET" -> json(all("Dataset"))
-            path.endsWith("/versions") -> json(StudioJson.parseToJsonElement(one("Dataset")).jsonObject["versions"]!!.jsonArray.first().toString())
+            path == "/v1/datasets" && method == "GET" -> json(page("Dataset"))
+            path.endsWith("/versions") && method == "GET" -> json(page("DatasetVersion"))
+            path.endsWith("/versions") || path.contains("/versions/") && !path.endsWith("/preview") -> json(one("DatasetVersion"))
             path.endsWith("/preview") -> json(one("DatasetPreview"))
             path.startsWith("/v1/datasets") -> json(one("Dataset"))
-            path == "/v1/runs" && method == "GET" -> json(all("Run"))
-            path.endsWith("/rounds") -> json(all("RoundRecord"))
+            path == "/v1/runs" && method == "GET" -> json(one("PageRun"))
+            path.endsWith("/rounds") -> json(page("RoundRecord"))
+            path.contains("/rounds/") -> json(one("RoundRecord"))
+            path.endsWith("/series") -> json(one("SeriesSet"))
             path.endsWith("/metrics") -> json(one("MetricsPage"))
-            path.endsWith("/checkpoints") -> json(all("Checkpoint"))
+            path.endsWith("/checkpoints") -> json(page("Checkpoint"))
             path.endsWith("/infer") -> json(one("InferResponse"))
             path.endsWith("/export") -> respond(byteArrayOf(0x50, 0x4b, 3, 4), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/zip"))
+            path == "/v1/activity" -> json(page("ActivityItem"))
             path.startsWith("/v1/runs") -> json(one("Run"))
             else -> respond("", HttpStatusCode.NotFound)
         }
     }
 
     @Test
-    fun everyRouteHitsItsPathWithTheToken() = runTest {
+    fun everyRouteHitsItsPathWithTheTokenAndTheLanguage() = runTest {
         val api = api(routes)
         val recipe = Recipes.default(Task.EmbeddingSgns)
+        val nodes = ListQuery(q = "gpu box", filters = mapOf("state" to listOf("online", "busy"), "engine" to listOf("pytorch"), "label" to emptyList()), sort = "-gflops", cursor = "c_2", limit = 20)
         api.status()
         api.createEnrollCode(CreateEnrollCode(listOf("lab"), 600, 2))
-        api.enrollCodes()
+        api.enrollCodes(ListQuery(filters = mapOf("state" to listOf("active")), limit = 20))
         api.deleteEnrollCode("BCDF")
-        api.nodes()
+        api.nodes(nodes)
         api.node("n_1")
         api.updateNode("n_1", UpdateNode(name = "gpu"))
         api.revokeNode("n_1")
         api.nodeSystem("n_1", since = 42)
-        api.templates()
-        api.architectures()
-        api.createArchitecture(CreateArchitecture("w", Samples.specSgns, "editor"))
+        api.labels(ListQuery(q = "la"))
+        api.templates(ListQuery(filters = mapOf("family" to listOf("llm", "moe"), "trainable" to listOf("true")), sort = "params"))
+        api.template("llama-tiny")
+        api.architectures(ListQuery(filters = mapOf("source" to listOf("template")), sort = "-created"))
+        api.createArchitecture(CreateArchitecture("w", Samples.specSgns, "user"))
         api.architecture("a_1")
         api.deleteArchitecture("a_1")
         api.analyze(AnalyzeRequest(Samples.specSgns, 5000, null, recipe))
-        api.datasets()
+        api.datasets(ListQuery(filters = mapOf("kind" to listOf("text"))))
         api.createDataset(CreateDataset("toy", DatasetKind.Text, DatasetSource.Synthetic("semantic_toy", 1000, 7)))
         api.dataset("d_1")
         api.deleteDataset("d_1")
+        api.versions("d_1", ListQuery(q = "clean", sort = "-created"))
+        api.version("d_1", "v_1")
         api.createVersion("d_1", CreateVersion("v_1", listOf(DatasetOp.Dedup), "clean"))
-        api.preview("d_1", "v_1", limit = 5)
-        api.runs()
+        api.preview("d_1", "v_1", split = "holdout", q = "cat", cursor = "40", limit = 20)
+        api.runs(ListQuery(filters = mapOf("state" to listOf("running"), "task" to listOf("causal_lm")), sort = "-updated", limit = 6))
         api.createRun(CreateRun("r", "v_1", ArchitectureRef.Template("word2vec"), recipe, NodeSelection(auto = true)))
         api.run("r_1")
         api.deleteRun("r_1")
@@ -132,25 +151,46 @@ class KtorStudioApiTest {
         api.resumeRun("r_1")
         api.stopRun("r_1")
         api.changeMembers("r_1", MembershipChange(add = listOf("n_2")))
-        api.rounds("r_1")
+        api.rounds("r_1", ListQuery(filters = mapOf("outcome" to listOf("timeout")), sort = "-round", limit = 20))
+        api.round("r_1", 7)
+        api.series("r_1", listOf("train/loss", "train/tokens_per_sec"), node = "all", maxPoints = 600, fromStep = 100)
         api.metrics("r_1", since = 10, names = listOf("train/loss", "eval/holdout_loss"), node = "n_2")
-        api.checkpoints("r_1")
+        api.checkpoints("r_1", ListQuery(sort = "-score"))
         api.promote("r_1", Promote(4))
-        api.infer("r_1", InferRequest(null, InferOp.Neighbors("cat", 5)))
+        api.infer("r_1", InferRequest(null, InferOp.Generate("Once", 32, 0.8, 40)))
         api.export("r_1", round = 3)
+        api.activity(ListQuery(filters = mapOf("run" to listOf("r_1")), limit = 30))
 
         val expected = listOf(
-            "GET /v1/status", "POST /v1/enroll-codes", "GET /v1/enroll-codes", "DELETE /v1/enroll-codes/BCDF",
-            "GET /v1/nodes", "GET /v1/nodes/n_1", "PATCH /v1/nodes/n_1", "DELETE /v1/nodes/n_1", "GET /v1/nodes/n_1/system?since=42",
-            "GET /v1/templates", "GET /v1/architectures", "POST /v1/architectures", "GET /v1/architectures/a_1", "DELETE /v1/architectures/a_1",
-            "POST /v1/architectures/analyze", "GET /v1/datasets", "POST /v1/datasets", "GET /v1/datasets/d_1", "DELETE /v1/datasets/d_1",
-            "POST /v1/datasets/d_1/versions", "GET /v1/datasets/d_1/versions/v_1/preview?limit=5", "GET /v1/runs", "POST /v1/runs",
+            "GET /v1/status", "POST /v1/enroll-codes", "GET /v1/enroll-codes?state=active&limit=20", "DELETE /v1/enroll-codes/BCDF",
+            "GET /v1/nodes?q=gpu+box&engine=pytorch&state=online%2Cbusy&sort=-gflops&cursor=c_2&limit=20",
+            "GET /v1/nodes/n_1", "PATCH /v1/nodes/n_1", "DELETE /v1/nodes/n_1", "GET /v1/nodes/n_1/system?since=42",
+            "GET /v1/labels?q=la&limit=50",
+            "GET /v1/templates?family=llm%2Cmoe&trainable=true&sort=params&limit=50", "GET /v1/templates/llama-tiny",
+            "GET /v1/architectures?source=template&sort=-created&limit=50", "POST /v1/architectures", "GET /v1/architectures/a_1", "DELETE /v1/architectures/a_1",
+            "POST /v1/architectures/analyze", "GET /v1/datasets?kind=text&limit=50", "POST /v1/datasets", "GET /v1/datasets/d_1", "DELETE /v1/datasets/d_1",
+            "GET /v1/datasets/d_1/versions?q=clean&sort=-created&limit=50", "GET /v1/datasets/d_1/versions/v_1",
+            "POST /v1/datasets/d_1/versions", "GET /v1/datasets/d_1/versions/v_1/preview?split=holdout&q=cat&cursor=40&limit=20",
+            "GET /v1/runs?state=running&task=causal_lm&sort=-updated&limit=6", "POST /v1/runs",
             "GET /v1/runs/r_1", "DELETE /v1/runs/r_1", "POST /v1/runs/r_1/pause", "POST /v1/runs/r_1/resume", "POST /v1/runs/r_1/stop",
-            "PUT /v1/runs/r_1/members", "GET /v1/runs/r_1/rounds", "GET /v1/runs/r_1/metrics?since=10&names=train%2Floss%2Ceval%2Fholdout_loss&node=n_2",
-            "GET /v1/runs/r_1/checkpoints", "POST /v1/runs/r_1/promote", "POST /v1/runs/r_1/infer", "GET /v1/runs/r_1/export?round=3",
+            "PUT /v1/runs/r_1/members", "GET /v1/runs/r_1/rounds?outcome=timeout&sort=-round&limit=20", "GET /v1/runs/r_1/rounds/7",
+            "GET /v1/runs/r_1/series?names=train%2Floss%2Ctrain%2Ftokens_per_sec&node=all&max_points=600&from_step=100",
+            "GET /v1/runs/r_1/metrics?since=10&names=train%2Floss%2Ceval%2Fholdout_loss&node=n_2",
+            "GET /v1/runs/r_1/checkpoints?sort=-score&limit=50", "POST /v1/runs/r_1/promote", "POST /v1/runs/r_1/infer", "GET /v1/runs/r_1/export?round=3",
+            "GET /v1/activity?run=r_1&limit=30",
         )
         assertEquals(expected, seen.map { it.method + " " + it.path + (if (it.query.isNotEmpty()) "?" + it.query else "") })
         assertTrue(seen.all { it.auth == "Bearer secret" })
+        assertTrue(seen.all { it.language == "es" }, "every request names the interface language")
+    }
+
+    @Test
+    fun theLanguageIsReadOnEveryRequest() = runTest {
+        val api = api(routes)
+        api.templates()
+        language = "en"
+        api.templates()
+        assertEquals(listOf("es", "en"), seen.map { it.language })
     }
 
     @Test
@@ -169,9 +209,17 @@ class KtorStudioApiTest {
     @Test
     fun answersDecode() = runTest {
         val api = api(routes)
-        assertEquals("1", api.status().apiVersion.substringBefore('.'))
+        assertEquals(com.bitlakelab.cavstudio.model.API_MAJOR, api.status().apiVersion.substringBefore('.'))
         assertEquals("BCDF-GHJK", api.createEnrollCode(CreateEnrollCode()).enroll.code)
-        assertEquals(2, api.nodes().size)
+        val nodes = api.nodes()
+        assertEquals(2, nodes.items.size)
+        assertEquals("c_2", nodes.nextCursor)
+        assertEquals(7L, nodes.total)
+        assertEquals(listOf("cpu", "docker"), api.labels().items)
+        val runs = api.runs()
+        assertEquals("c_r", runs.nextCursor)
+        assertNull(runs.total, "a control that cannot count says so")
+        assertTrue(api.series("r", listOf("train/loss")).series.isNotEmpty())
         assertIs<InferResponse.Neighbors>(api.infer("r", InferRequest(null, InferOp.Neighbors("cat", 3))))
         assertContentEquals(byteArrayOf(0x50, 0x4b, 3, 4), api.export("r", null))
         assertEquals("", seen.last().query, "no round → no query")

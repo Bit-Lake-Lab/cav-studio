@@ -11,6 +11,17 @@ import com.bitlakelab.cavstudio.model.MemberOutcome
 import com.bitlakelab.cavstudio.model.NodeState
 import com.bitlakelab.cavstudio.model.RunState
 import com.bitlakelab.cavstudio.model.Task
+import com.bitlakelab.cavstudio.model.DeviceKind
+import com.bitlakelab.cavstudio.model.EngineChoice
+import com.bitlakelab.cavstudio.model.EngineKind
+import com.bitlakelab.cavstudio.model.MlpActivation
+import com.bitlakelab.cavstudio.model.Norm2dKind
+import com.bitlakelab.cavstudio.model.NormKind
+import com.bitlakelab.cavstudio.model.PoolKind
+import com.bitlakelab.cavstudio.model.Precision
+import com.bitlakelab.cavstudio.model.RnnCell
+import com.bitlakelab.cavstudio.model.TemplateFamily
+import com.bitlakelab.cavstudio.model.TokenizerKind
 import com.bitlakelab.cavstudio.resources.*
 import com.bitlakelab.cavstudio.ui.theme.Brand
 import org.jetbrains.compose.resources.stringResource
@@ -63,6 +74,10 @@ fun Task.label(): String = stringResource(
         Task.EmbeddingSgns -> Res.string.task_sgns
         Task.EmbeddingContrastive -> Res.string.task_contrastive
         Task.Classifier -> Res.string.task_classifier
+        Task.CausalLm -> Res.string.task_causal_lm
+        Task.ImageClassifier -> Res.string.task_image_classifier
+        Task.ImageDiffusion -> Res.string.task_image_diffusion
+        Task.SpeechToText -> Res.string.task_speech_to_text
     },
 )
 
@@ -98,32 +113,180 @@ fun ActivationFunction.label(): String = when (this) {
     ActivationFunction.Relu -> "ReLU"
     ActivationFunction.Gelu -> "GELU"
     ActivationFunction.Tanh -> "tanh"
+    ActivationFunction.Silu -> "SiLU"
+    ActivationFunction.Sigmoid -> "sigmoid"
 }
+
+fun MlpActivation.label(): String = when (this) {
+    MlpActivation.Gelu -> "GELU"
+    MlpActivation.Relu -> "ReLU"
+    MlpActivation.Silu -> "SiLU"
+    MlpActivation.Swiglu -> "SwiGLU"
+    MlpActivation.Geglu -> "GeGLU"
+}
+
+fun NormKind.label(): String = when (this) {
+    NormKind.Layer -> "LayerNorm"
+    NormKind.Rms -> "RMSNorm"
+}
+
+fun Norm2dKind.label(): String = when (this) {
+    Norm2dKind.Batch -> "BatchNorm"
+    Norm2dKind.Group -> "GroupNorm"
+}
+
+fun RnnCell.label(): String = when (this) {
+    RnnCell.Lstm -> "LSTM"
+    RnnCell.Gru -> "GRU"
+}
+
+@Composable
+fun PoolKind.label(): String = stringResource(if (this == PoolKind.Max) Res.string.pool_max else Res.string.pool_avg)
+
+@Composable
+fun TemplateFamily.label(): String = stringResource(
+    when (this) {
+        TemplateFamily.Embedding -> Res.string.family_embedding
+        TemplateFamily.Classifier -> Res.string.family_classifier
+        TemplateFamily.Llm -> Res.string.family_llm
+        TemplateFamily.Moe -> Res.string.family_moe
+        TemplateFamily.Ssm -> Res.string.family_ssm
+        TemplateFamily.Encoder -> Res.string.family_encoder
+        TemplateFamily.Vision -> Res.string.family_vision
+        TemplateFamily.Audio -> Res.string.family_audio
+        TemplateFamily.Diffusion -> Res.string.family_diffusion
+    },
+)
+
+val TemplateFamily.wire: String get() = when (this) {
+    TemplateFamily.Embedding -> "embedding"
+    TemplateFamily.Classifier -> "classifier"
+    TemplateFamily.Llm -> "llm"
+    TemplateFamily.Moe -> "moe"
+    TemplateFamily.Ssm -> "ssm"
+    TemplateFamily.Encoder -> "encoder"
+    TemplateFamily.Vision -> "vision"
+    TemplateFamily.Audio -> "audio"
+    TemplateFamily.Diffusion -> "diffusion"
+}
+
+@Composable
+fun EngineKind.label(): String = when (this) {
+    EngineKind.Native -> stringResource(Res.string.engine_native)
+    EngineKind.Pytorch -> "PyTorch"
+}
+
+val EngineKind.color: Color
+    get() = when (this) {
+        EngineKind.Native -> Brand.Cyan
+        EngineKind.Pytorch -> Color(0xFFF2994A)
+    }
+
+/** `cpu`, `cuda`, `mps`… as shown on badges. */
+fun DeviceKind.label(): String = when (this) {
+    DeviceKind.Cpu -> "CPU"
+    DeviceKind.Cuda -> "CUDA"
+    DeviceKind.Rocm -> "ROCm"
+    DeviceKind.Mps -> "MPS"
+    DeviceKind.Xpu -> "XPU"
+}
+
+/** "PyTorch · mps", "Nativo · CPU": the engine and device a member or round ran on. */
+@Composable
+fun engineBadge(engine: EngineKind?, device: String?): String? {
+    if (engine == null && device == null) return null
+    val e = engine?.label()
+    val d = device?.let { if (engine == EngineKind.Native && it == "cpu") "CPU" else it }
+    return listOfNotNull(e, d).joinToString(" · ")
+}
+
+@Composable
+fun EngineChoice.label(): String = when (this) {
+    EngineChoice.Auto -> stringResource(Res.string.engine_auto)
+    EngineChoice.Native -> stringResource(Res.string.engine_native)
+    EngineChoice.Pytorch -> "PyTorch"
+}
+
+fun Precision.label(): String = when (this) {
+    Precision.Fp32 -> "FP32"
+    Precision.Bf16 -> "BF16"
+    Precision.Fp16 -> "FP16"
+}
+
+@Composable
+fun TokenizerKind.label(): String = stringResource(
+    when (this) {
+        TokenizerKind.Word -> Res.string.tokenizer_word
+        TokenizerKind.Char -> Res.string.tokenizer_char
+        TokenizerKind.ByteBpe -> Res.string.tokenizer_byte_bpe
+    },
+)
 
 /** The block's name in the editor. */
 @Composable
-fun Layer.title(): String = stringResource(
-    when (this) {
-        is Layer.Embedding -> Res.string.layer_embedding
-        Layer.MeanPool -> Res.string.layer_mean_pool
-        is Layer.Linear -> Res.string.layer_linear
-        is Layer.Activation -> Res.string.layer_activation
-        Layer.LayerNorm -> Res.string.layer_layer_norm
-        is Layer.Dropout -> Res.string.layer_dropout
-        Layer.L2Normalize -> Res.string.layer_l2
-    },
-)
+fun Layer.title(): String = when (this) {
+    is Layer.Repeat -> stringResource(Res.string.layer_repeat_n, count.toString())
+    else -> stringResource(
+        when (this) {
+            is Layer.Embedding -> Res.string.layer_embedding
+            is Layer.PositionalEmbedding -> Res.string.layer_positional
+            Layer.MeanPool -> Res.string.layer_mean_pool
+            is Layer.Linear -> Res.string.layer_linear
+            is Layer.Activation -> Res.string.layer_activation
+            Layer.LayerNorm -> Res.string.layer_layer_norm
+            is Layer.Norm -> Res.string.layer_norm
+            is Layer.Dropout -> Res.string.layer_dropout
+            Layer.L2Normalize -> Res.string.layer_l2
+            is Layer.Attention -> Res.string.layer_attention
+            is Layer.Mlp -> Res.string.layer_mlp
+            is Layer.Moe -> Res.string.layer_moe
+            is Layer.Recurrent -> Res.string.layer_recurrent
+            is Layer.Ssm -> Res.string.layer_ssm
+            is Layer.Residual -> Res.string.layer_residual
+            is Layer.Repeat -> Res.string.layer_repeat
+            is Layer.LmHead -> Res.string.layer_lm_head
+            is Layer.PatchEmbed -> Res.string.layer_patch_embed
+            is Layer.Conv2d -> Res.string.layer_conv2d
+            is Layer.Conv1d -> Res.string.layer_conv1d
+            is Layer.Norm2d -> Res.string.layer_norm2d
+            is Layer.Pool2d -> Res.string.layer_pool2d
+            Layer.GlobalPool -> Res.string.layer_global_pool
+            Layer.Flatten -> Res.string.layer_flatten
+            is Layer.Upsample -> Res.string.layer_upsample
+            is Layer.UNet -> Res.string.layer_unet
+        },
+    )
+}
 
 @Composable
 fun Layer.description(): String = stringResource(
     when (this) {
         is Layer.Embedding -> Res.string.layer_embedding_desc
+        is Layer.PositionalEmbedding -> Res.string.layer_positional_desc
         Layer.MeanPool -> Res.string.layer_mean_pool_desc
         is Layer.Linear -> Res.string.layer_linear_desc
         is Layer.Activation -> Res.string.layer_activation_desc
         Layer.LayerNorm -> Res.string.layer_layer_norm_desc
+        is Layer.Norm -> Res.string.layer_norm_desc
         is Layer.Dropout -> Res.string.layer_dropout_desc
         Layer.L2Normalize -> Res.string.layer_l2_desc
+        is Layer.Attention -> Res.string.layer_attention_desc
+        is Layer.Mlp -> Res.string.layer_mlp_desc
+        is Layer.Moe -> Res.string.layer_moe_desc
+        is Layer.Recurrent -> Res.string.layer_recurrent_desc
+        is Layer.Ssm -> Res.string.layer_ssm_desc
+        is Layer.Residual -> Res.string.layer_residual_desc
+        is Layer.Repeat -> Res.string.layer_repeat_desc
+        is Layer.LmHead -> Res.string.layer_lm_head_desc
+        is Layer.PatchEmbed -> Res.string.layer_patch_embed_desc
+        is Layer.Conv2d -> Res.string.layer_conv2d_desc
+        is Layer.Conv1d -> Res.string.layer_conv1d_desc
+        is Layer.Norm2d -> Res.string.layer_norm2d_desc
+        is Layer.Pool2d -> Res.string.layer_pool2d_desc
+        Layer.GlobalPool -> Res.string.layer_global_pool_desc
+        Layer.Flatten -> Res.string.layer_flatten_desc
+        is Layer.Upsample -> Res.string.layer_upsample_desc
+        is Layer.UNet -> Res.string.layer_unet_desc
     },
 )
 
@@ -165,3 +328,15 @@ fun DatasetOp.summary(): String = when (this) {
     is DatasetOp.Holdout -> "${title()} ${Fmt.pct(fraction)}"
     is DatasetOp.WordDropout -> "${title()} p=${Fmt.num(p)} ×$copies"
 }
+
+val MemberOutcome.wire: String get() = name.lowercase()
+
+/** "1 versión" or "N versiones". */
+@Composable
+fun versionCount(n: Int): String =
+    if (n == 1) stringResource(Res.string.data_version_one) else stringResource(Res.string.data_versions_count, n.toString())
+
+/** "1 instancia" / "N instancias". */
+@Composable
+fun memberCount(n: Int): String =
+    if (n == 1) stringResource(Res.string.run_members_one) else stringResource(Res.string.run_members_count, n.toString())

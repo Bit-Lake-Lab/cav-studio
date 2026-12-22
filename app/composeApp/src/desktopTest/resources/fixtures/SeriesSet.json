@@ -1,0 +1,45 @@
+[
+  {
+    "series": [
+      {
+        "name": "train/loss",
+        "node_id": "n_7f3a",
+        "points": [
+          {
+            "step": 50,
+            "value": 4.5,
+            "min": 4.25,
+            "max": 4.75
+          },
+          {
+            "step": 100,
+            "value": 3.5,
+            "min": 3.25,
+            "max": 4.0
+          }
+        ],
+        "total_points": 100,
+        "downsampled": true,
+        "last_seq": 1234
+      },
+      {
+        "name": "eval/holdout_loss",
+        "node_id": null,
+        "points": [
+          {
+            "step": 100,
+            "value": 3.75,
+            "min": 3.75,
+            "max": 3.75
+          }
+        ],
+        "total_points": 1,
+        "downsampled": false,
+        "last_seq": 1200
+      }
+    ]
+  },
+  {
+    "series": []
+  }
+]

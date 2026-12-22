@@ -1,0 +1,28 @@
+[
+  {
+    "seq": 77,
+    "t": 1766300112500,
+    "kind": "round_completed",
+    "run_id": "r_1",
+    "node_id": null,
+    "run_name": "w2v toy",
+    "node_name": null,
+    "data": {
+      "duration_ms": 12500,
+      "holdout_loss": 2.5,
+      "round": 5
+    }
+  },
+  {
+    "seq": 76,
+    "t": 1766300100000,
+    "kind": "node_state",
+    "run_id": null,
+    "node_id": "n_2",
+    "run_name": null,
+    "node_name": "laptop",
+    "data": {
+      "state": "offline"
+    }
+  }
+]

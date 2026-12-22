@@ -1,0 +1,10 @@
+[
+  {
+    "items": [
+      "cpu",
+      "docker"
+    ],
+    "next_cursor": null,
+    "total": 2
+  }
+]

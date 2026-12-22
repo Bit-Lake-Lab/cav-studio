@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import com.bitlakelab.cavstudio.api.KtorStudioApi
+import com.bitlakelab.cavstudio.api.ListQuery
+import com.bitlakelab.cavstudio.model.Node
 import com.bitlakelab.cavstudio.app.AppSettings
 import com.bitlakelab.cavstudio.app.Connection
 import com.bitlakelab.cavstudio.data.LinkState
@@ -87,7 +89,8 @@ class LiveControlTest {
         try {
             val connection = runBlocking { launcher.connect(AppSettings(dataDir = File(root, "control").path, port = port)) { println("control: $it") } }
             this.connection = connection
-            val api = KtorStudioApi(connection.url, connection.token, OkHttp.create())
+            val api = KtorStudioApi(connection.url, connection.token, OkHttp.create(), language = { "es" })
+            fun nodes(): List<Node> = runBlocking { api.nodes(ListQuery(sort = "name", limit = 500)).items }
             val studio = Studio(api, scope) { System.currentTimeMillis() }
             runBlocking { studio.refreshAll() }
             studio.start()
@@ -112,15 +115,19 @@ class LiveControlTest {
                 shoot("live-02-enroll-joined")
             }
             agents += join(root, 2, connection.url, code)
-            await("two agents online", 60) { studio.fleet.nodes.value.count { it.state == NodeState.Online || it.state == NodeState.Busy } == 2 }
-            await("calibrations", 60) { studio.fleet.nodes.value.all { it.calibration != null } }
-            val nodeIds = studio.fleet.nodes.value.sortedBy { it.name }.map { it.id }
-            assertEquals(listOf("cpu", "local"), studio.fleet.nodes.value.first().labels.sorted(), "code labels + --labels")
+            await("two agents online", 60) { nodes().count { it.state == NodeState.Online || it.state == NodeState.Busy } == 2 }
+            await("calibrations", 60) { nodes().all { it.calibration != null } }
+            val nodeIds = nodes().map { it.id }
+            assertEquals(listOf("cpu", "local"), nodes().first().labels.sorted(), "code labels + --labels")
+            assertTrue(nodes().all { n -> n.engines.any { it.kind == com.bitlakelab.cavstudio.model.EngineKind.Native } }, "every agent reports the native engine")
+            // the paged list: a search and a filter answer from the control
+            assertEquals(1, runBlocking { api.nodes(ListQuery(q = "agent-2")) }.items.size)
+            assertEquals(2L, runBlocking { api.nodes(ListQuery(filters = mapOf("label" to listOf("cpu")), limit = 1)) }.total)
             ui(studio, UiState(Screen.Instances)) { waitFor("node-${nodeIds[1]}"); Thread.sleep(1500); shoot("live-03-instances") }
 
             // ── data: synthetic semantic_toy and a held-out variant ──
             val dataset = runBlocking { studio.catalog.createDataset(CreateDataset("semantic toy", DatasetKind.Text, DatasetSource.Synthetic("semantic_toy", 20_000, 7))) }
-            val base = dataset.versions.single()
+            val base = dataset.latest ?: runBlocking { api.versions(dataset.id) }.items.single()
             val variant = runBlocking { studio.catalog.createVersion(dataset.id, base.id, listOf(DatasetOp.Shuffle(3), DatasetOp.Holdout(0.1, 5)), "holdout 10 %") }
             assertEquals(base.id, variant.parent)
             ui(studio, UiState(Screen.Data)) { waitFor("dataset-${dataset.id}"); shoot("live-04-data") }
@@ -154,19 +161,23 @@ class LiveControlTest {
             }
             await("a round with it again", 60) {
                 val r = runOf(studio, run.id) ?: return@await false
-                studio.runs.rounds.value[run.id].orEmpty().any { rr -> rr.round > leftAt + 2 && rr.members.any { it.nodeId == leaving } } || !r.state.active
+                runBlocking { api.rounds(run.id, ListQuery(filters = mapOf("node" to listOf(leaving)), sort = "-round", limit = 1)) }.items
+                    .any { rr -> rr.round > leftAt + 2 } || !r.state.active
             }
             ui(studio, UiState(Screen.RunDetail(run.id)), height = 2300) { waitCharts(studio, run.id); shoot("live-08-member-back-full") }
 
             // ── the end: every round recorded, both nodes in the metrics, a model that groups words ──
             await("run completed", 600) { runOf(studio, run.id)?.state == RunState.Completed }
             val done = runBlocking { api.run(run.id) }
-            val rounds = runBlocking { api.rounds(run.id) }
+            val rounds = runBlocking { api.rounds(run.id, ListQuery(limit = 500)) }.items
             assertEquals((1..recipe.rounds).toList(), rounds.map { it.round }.sorted(), "rounds are numbered from 1")
             assertTrue(rounds.filter { it.round in (leftAt + 1)..(leftAt + 2) }.all { r -> r.members.none { it.nodeId == leaving } }, "out while removed")
             // the removed node's unit in the round where it was removed is dropped; everything else trained
             assertTrue(rounds.all { r -> r.members.all { it.outcome == MemberOutcome.Done || (it.nodeId == leaving && it.outcome == MemberOutcome.Dropped) } }, "no failures: $rounds")
-            val checkpoints = runBlocking { api.checkpoints(run.id) }
+            val checkpoints = runBlocking { api.checkpoints(run.id, ListQuery(limit = 500)) }.items
+            val series = runBlocking { api.series(run.id, listOf(MetricNames.TRAIN_LOSS), node = "all", maxPoints = 50) }.series
+            assertEquals(nodeIds.toSet(), series.mapNotNull { it.nodeId }.toSet())
+            assertTrue(series.all { it.points.size <= 50 }, "bounded series")
             assertEquals(0, checkpoints.minOf { it.round }, "checkpoint 0 = initial weights")
             val loss = runBlocking { api.metrics(run.id, names = listOf(MetricNames.TRAIN_LOSS)) }.points
             assertEquals(nodeIds.toSet(), loss.mapNotNull { it.nodeId }.toSet())
@@ -217,7 +228,7 @@ class LiveControlTest {
         }
     }
 
-    private fun runOf(studio: Studio, id: String): Run? = studio.runs.runs.value.firstOrNull { it.id == id }
+    private fun runOf(studio: Studio, id: String): Run? = studio.runs.run(id)
 
     private fun join(root: File, i: Int, server: String, code: String): Process {
         val dir = File(root, "agent-$i")

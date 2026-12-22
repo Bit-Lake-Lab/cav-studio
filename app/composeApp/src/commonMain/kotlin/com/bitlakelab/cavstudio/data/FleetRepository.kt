@@ -2,7 +2,6 @@ package com.bitlakelab.cavstudio.data
 
 import com.bitlakelab.cavstudio.api.StudioApi
 import com.bitlakelab.cavstudio.model.CreateEnrollCode
-import com.bitlakelab.cavstudio.model.EnrollCode
 import com.bitlakelab.cavstudio.model.EnrollCodeCreated
 import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.Node
@@ -15,95 +14,87 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** The machines: nodes, their recent system samples, and the enrollment codes. */
-class FleetRepository(private val api: StudioApi) {
-    private val _nodes = MutableStateFlow<List<Node>>(emptyList())
-    /** Every enrolled node, by name. */
-    val nodes: StateFlow<List<Node>> = _nodes.asStateFlow()
+/**
+ * The machines. Lists of nodes and codes are paged by the screens; this keeps the nodes seen
+ * lately by id ([known]), the recent system samples of the nodes on screen ([system]), and the
+ * actions, whose results it publishes as events so every list on screen patches its row.
+ */
+class FleetRepository(private val api: StudioApi, private val publish: suspend (Event) -> Unit = {}) {
+    val known = Directory<Node>(capacity = NODES_KEPT, key = { it.id }, fetch = { api.node(it) })
 
     private val _system = MutableStateFlow<Map<NodeId, List<SystemSample>>>(emptyMap())
-    /** The last [HISTORY_MS] of system samples per node, oldest first: the sparklines. */
+    /** The last [HISTORY_MS] of system samples per node shown, oldest first: the sparklines. */
     val system: StateFlow<Map<NodeId, List<SystemSample>>> = _system.asStateFlow()
 
-    private val _codes = MutableStateFlow<List<EnrollCode>>(emptyList())
-    val enrollCodes: StateFlow<List<EnrollCode>> = _codes.asStateFlow()
+    fun node(id: NodeId): Node? = known[id]
 
-    suspend fun refresh() {
-        val nodes = api.nodes()
-        _nodes.value = nodes.sortedBy { it.name.lowercase() }
-        val history = nodes.filter { it.state != NodeState.Revoked }.associate { node ->
-            node.id to (runCatching { api.nodeSystem(node.id) }.getOrNull() ?: listOfNotNull(node.system))
+    /** Remembers the nodes of a page a screen loaded. */
+    fun seen(nodes: List<Node>) = known.putAll(nodes)
+
+    /** Loads the system history of [ids] not loaded yet (the nodes a screen shows). */
+    suspend fun loadSystem(ids: Collection<NodeId>) {
+        for (id in ids.filter { it !in _system.value }.take(SYSTEM_KEPT)) {
+            val samples = runCatching { api.nodeSystem(id) }.getOrNull() ?: listOfNotNull(known[id]?.system)
+            _system.update { bounded(it + (id to merge(it[id].orEmpty(), samples))) }
         }
-        _system.update { old -> history.mapValues { (id, samples) -> merge(old[id].orEmpty(), samples) } }
-        refreshCodes()
     }
 
-    suspend fun refreshCodes() {
-        _codes.value = api.enrollCodes().sortedByDescending { it.createdAt }
-    }
-
-    fun node(id: NodeId): Node? = _nodes.value.firstOrNull { it.id == id }
-
-    /** Applies an event; returns the node as it was before, for the activity feed. */
+    /** Applies an event; returns the node as it was before. */
     fun apply(event: Event): Node? = when (event) {
         is Event.NodeUpdated -> {
-            val before = node(event.node.id)
-            upsert(event.node)
+            val before = known[event.node.id]
+            known.put(event.node)
+            event.node.system?.let { sample ->
+                if (event.node.id in _system.value) _system.update { it + (event.node.id to merge(it[event.node.id].orEmpty(), listOf(sample))) }
+            }
             before
         }
         is Event.NodeRemoved -> {
-            val before = node(event.nodeId)
-            _nodes.update { list -> list.filterNot { it.id == event.nodeId } }
+            val before = known[event.nodeId]
+            known.remove(event.nodeId)
             _system.update { it - event.nodeId }
             before
         }
         else -> null
     }
 
-    private fun upsert(node: Node) {
-        _nodes.update { list ->
-            (list.filterNot { it.id == node.id } + node).sortedBy { it.name.lowercase() }
-        }
-        node.system?.let { sample -> _system.update { it + (node.id to merge(it[node.id].orEmpty(), listOf(sample))) } }
-    }
+    suspend fun createCode(request: CreateEnrollCode): EnrollCodeCreated = api.createEnrollCode(request)
 
-    suspend fun createCode(request: CreateEnrollCode): EnrollCodeCreated {
-        val created = api.createEnrollCode(request)
-        _codes.update { list -> listOf(created.enroll) + list.filterNot { it.prefix == created.enroll.prefix } }
-        return created
-    }
+    suspend fun deleteCode(prefix: String) = api.deleteEnrollCode(prefix)
 
-    suspend fun deleteCode(prefix: String) {
-        api.deleteEnrollCode(prefix)
-        _codes.update { list -> list.filterNot { it.prefix == prefix } }
-    }
-
-    /** Counts a use of the code named by the event (it carries the masked code or the clear one). */
-    fun codeUsed(code: String, nodeId: NodeId) {
-        val prefix = code.take(4)
-        _codes.update { list ->
-            list.map { if (it.prefix == prefix && nodeId !in it.usedBy) it.copy(uses = it.uses + 1, usedBy = it.usedBy + nodeId) else it }
-        }
-    }
-
-    suspend fun rename(id: NodeId, name: String) = upsert(api.updateNode(id, UpdateNode(name = name)))
-    suspend fun setLabels(id: NodeId, labels: List<String>) = upsert(api.updateNode(id, UpdateNode(labels = labels)))
-    suspend fun setDrain(id: NodeId, drain: Boolean) = upsert(api.updateNode(id, UpdateNode(drain = drain)))
+    suspend fun rename(id: NodeId, name: String) = changed(api.updateNode(id, UpdateNode(name = name)))
+    suspend fun setLabels(id: NodeId, labels: List<String>) = changed(api.updateNode(id, UpdateNode(labels = labels)))
+    suspend fun setDrain(id: NodeId, drain: Boolean) = changed(api.updateNode(id, UpdateNode(drain = drain)))
 
     suspend fun revoke(id: NodeId) {
         api.revokeNode(id)
         // the control keeps a revoked node listed until it says otherwise; show it revoked now
-        _nodes.update { list -> list.map { if (it.id == id) it.copy(state = NodeState.Revoked, work = null) else it } }
+        val node = known[id] ?: runCatching { api.node(id) }.getOrNull()
+        node?.let { changed(it.copy(state = NodeState.Revoked, work = null)) }
     }
 
-    /** Removes a node that is already revoked from the list (the control answers with `node_removed`). */
+    /** Removes a node that is already revoked (the control answers with `node_removed` too). */
     suspend fun forget(id: NodeId) {
         api.revokeNode(id)
-        _nodes.update { list -> list.filterNot { it.id == id } }
+        val event = Event.NodeRemoved(id)
+        apply(event)
+        publish(event)
     }
+
+    private suspend fun changed(node: Node): Node {
+        val event = Event.NodeUpdated(node)
+        apply(event)
+        publish(event)
+        return node
+    }
+
+    private fun bounded(map: Map<NodeId, List<SystemSample>>): Map<NodeId, List<SystemSample>> =
+        if (map.size <= SYSTEM_KEPT) map else map.entries.toList().takeLast(SYSTEM_KEPT).associate { it.key to it.value }
 
     companion object {
         const val HISTORY_MS = 10 * 60 * 1000L
+        const val NODES_KEPT = 2_000
+        const val SYSTEM_KEPT = 200
 
         /** [old] and [new] samples by time, without duplicates, keeping the last [HISTORY_MS]. */
         fun merge(old: List<SystemSample>, new: List<SystemSample>): List<SystemSample> {

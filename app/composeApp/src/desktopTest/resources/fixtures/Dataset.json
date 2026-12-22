@@ -4,82 +4,90 @@
     "name": "toy",
     "kind": "text",
     "created_at": 1766300000000,
-    "versions": [
-      {
-        "id": "v_0123456789abcdef",
-        "dataset_id": "d_1",
-        "parent": null,
-        "label": "v1",
-        "ops": [],
-        "stats": {
-          "records": 2000,
-          "train_records": 1800,
-          "holdout_records": 200,
-          "tokens": 18000,
-          "distinct_words": 140,
-          "bytes": 96000
+    "version_count": 2,
+    "latest": {
+      "id": "v_fedcba9876543210",
+      "dataset_id": "d_1",
+      "parent": "v_0123456789abcdef",
+      "label": "v2",
+      "ops": [
+        {
+          "op": "subsample",
+          "fraction": 0.5,
+          "seed": 7
         },
-        "holdout_fraction": 0.1,
-        "has_categories": true,
-        "created_at": 1766300000000
+        {
+          "op": "shuffle",
+          "seed": 9
+        },
+        {
+          "op": "filter",
+          "contains": "cat",
+          "regex": null,
+          "exclude": false
+        },
+        {
+          "op": "filter",
+          "contains": null,
+          "regex": "^the .*",
+          "exclude": true
+        },
+        {
+          "op": "dedup"
+        },
+        {
+          "op": "lowercase"
+        },
+        {
+          "op": "holdout",
+          "fraction": 0.2,
+          "seed": 3
+        },
+        {
+          "op": "word_dropout",
+          "p": 0.1,
+          "copies": 2,
+          "seed": 11
+        }
+      ],
+      "stats": {
+        "records": 2000,
+        "train_records": 1800,
+        "holdout_records": 200,
+        "tokens": 18000,
+        "distinct_words": 140,
+        "bytes": 96000
       },
-      {
-        "id": "v_fedcba9876543210",
-        "dataset_id": "d_1",
-        "parent": "v_0123456789abcdef",
-        "label": "v2",
-        "ops": [
-          {
-            "op": "subsample",
-            "fraction": 0.5,
-            "seed": 7
-          },
-          {
-            "op": "shuffle",
-            "seed": 9
-          },
-          {
-            "op": "filter",
-            "contains": "cat",
-            "regex": null,
-            "exclude": false
-          },
-          {
-            "op": "filter",
-            "contains": null,
-            "regex": "^the .*",
-            "exclude": true
-          },
-          {
-            "op": "dedup"
-          },
-          {
-            "op": "lowercase"
-          },
-          {
-            "op": "holdout",
-            "fraction": 0.2,
-            "seed": 3
-          },
-          {
-            "op": "word_dropout",
-            "p": 0.1,
-            "copies": 2,
-            "seed": 11
-          }
-        ],
-        "stats": {
-          "records": 2000,
-          "train_records": 1800,
-          "holdout_records": 200,
-          "tokens": 18000,
-          "distinct_words": 140,
-          "bytes": 96000
-        },
-        "holdout_fraction": 0.1,
-        "has_categories": true,
-        "created_at": 1766300000000
-      }
-    ]
+      "holdout_fraction": 0.1,
+      "has_categories": true,
+      "created_at": 1766300000000
+    },
+    "first": {
+      "id": "v_0123456789abcdef",
+      "dataset_id": "d_1",
+      "parent": null,
+      "label": "v1",
+      "ops": [],
+      "stats": {
+        "records": 2000,
+        "train_records": 1800,
+        "holdout_records": 200,
+        "tokens": 18000,
+        "distinct_words": 140,
+        "bytes": 96000
+      },
+      "holdout_fraction": 0.1,
+      "has_categories": true,
+      "created_at": 1766300000000
+    }
+  },
+  {
+    "id": "d_2",
+    "name": "empty",
+    "kind": "pairs",
+    "created_at": 1766300000000,
+    "version_count": 0,
+    "latest": null,
+    "first": null
   }
 ]

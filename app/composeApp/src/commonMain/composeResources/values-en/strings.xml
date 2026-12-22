@@ -166,7 +166,7 @@
     <string name="kind_pairs">Pairs</string>
     <string name="kind_pairs_desc">Records {&quot;a&quot;, &quot;b&quot;} where b is a positive of a: for sentence encoders.</string>
     <string name="kind_text">Text</string>
-    <string name="kind_text_desc">One sentence per record: for word embeddings (word2vec).</string>
+    <string name="kind_text_desc">Plain text: sentences for word embeddings (word2vec), or prose to train a language model.</string>
     <string name="layer_activation">Activation</string>
     <string name="layer_activation_desc">Element-wise non-linearity.</string>
     <string name="layer_dropout">Dropout</string>

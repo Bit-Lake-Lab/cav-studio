@@ -3,12 +3,14 @@
     "version": "v_0123456789abcdef",
     "records": [
       {
+        "index": 0,
         "record": {
           "text": "the cat sat on the mat"
         },
         "holdout": false
       },
       {
+        "index": 1,
         "record": {
           "a": "red apple",
           "b": "green pear"
@@ -16,6 +18,7 @@
         "holdout": true
       },
       {
+        "index": 7,
         "record": {
           "label": "emotions",
           "text": "I feel happy"
@@ -23,6 +26,8 @@
         "holdout": false
       }
     ],
+    "next_cursor": "c_20",
+    "total": 2000,
     "categories": {
       "cat": "animals",
       "red": "colors"

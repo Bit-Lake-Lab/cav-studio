@@ -3,10 +3,12 @@
     "schema": 1,
     "name": "word2vec",
     "task": "embedding_sgns",
+    "input": null,
     "layers": [
       {
         "type": "embedding",
-        "dim": 64
+        "dim": 64,
+        "scale_by_sqrt_dim": false
       }
     ]
   },
@@ -14,10 +16,12 @@
     "schema": 1,
     "name": "encoder",
     "task": "embedding_contrastive",
+    "input": null,
     "layers": [
       {
         "type": "embedding",
-        "dim": 128
+        "dim": 128,
+        "scale_by_sqrt_dim": false
       },
       {
         "type": "mean_pool"
@@ -40,6 +44,14 @@
         "function": "tanh"
       },
       {
+        "type": "activation",
+        "function": "silu"
+      },
+      {
+        "type": "activation",
+        "function": "sigmoid"
+      },
+      {
         "type": "layer_norm"
       },
       {
@@ -60,10 +72,12 @@
     "schema": 1,
     "name": "bow",
     "task": "classifier",
+    "input": null,
     "layers": [
       {
         "type": "embedding",
-        "dim": 32
+        "dim": 32,
+        "scale_by_sqrt_dim": false
       },
       {
         "type": "mean_pool"
@@ -71,6 +85,291 @@
       {
         "type": "linear",
         "out": 0,
+        "bias": true
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "name": "llama-tiny",
+    "task": "causal_lm",
+    "input": {
+      "type": "tokens",
+      "max_len": 256
+    },
+    "layers": [
+      {
+        "type": "embedding",
+        "dim": 256,
+        "scale_by_sqrt_dim": false
+      },
+      {
+        "type": "repeat",
+        "count": 4,
+        "layers": [
+          {
+            "type": "residual",
+            "layers": [
+              {
+                "type": "norm",
+                "kind": "rms",
+                "eps": 0.00001
+              },
+              {
+                "type": "attention",
+                "heads": 8,
+                "kv_heads": 2,
+                "head_dim": null,
+                "causal": true,
+                "rope": {
+                  "theta": 10000.0
+                },
+                "qk_norm": false,
+                "bias": false,
+                "window": null
+              }
+            ]
+          },
+          {
+            "type": "residual",
+            "layers": [
+              {
+                "type": "norm",
+                "kind": "rms",
+                "eps": 0.00001
+              },
+              {
+                "type": "mlp",
+                "hidden": 688,
+                "activation": "swiglu",
+                "bias": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "norm",
+        "kind": "rms",
+        "eps": 0.00001
+      },
+      {
+        "type": "lm_head",
+        "tie_embeddings": true
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "name": "hybrid",
+    "task": "causal_lm",
+    "input": {
+      "type": "tokens",
+      "max_len": 128
+    },
+    "layers": [
+      {
+        "type": "embedding",
+        "dim": 64,
+        "scale_by_sqrt_dim": true
+      },
+      {
+        "type": "positional_embedding",
+        "max_len": 128
+      },
+      {
+        "type": "norm",
+        "kind": "layer",
+        "eps": 0.000001
+      },
+      {
+        "type": "attention",
+        "heads": 4,
+        "kv_heads": 4,
+        "head_dim": 16,
+        "causal": false,
+        "rope": null,
+        "qk_norm": true,
+        "bias": true,
+        "window": 64
+      },
+      {
+        "type": "mlp",
+        "hidden": 256,
+        "activation": "gelu",
+        "bias": true
+      },
+      {
+        "type": "mlp",
+        "hidden": 256,
+        "activation": "relu",
+        "bias": false
+      },
+      {
+        "type": "mlp",
+        "hidden": 256,
+        "activation": "silu",
+        "bias": false
+      },
+      {
+        "type": "mlp",
+        "hidden": 256,
+        "activation": "geglu",
+        "bias": false
+      },
+      {
+        "type": "moe",
+        "experts": 8,
+        "top_k": 2,
+        "hidden": 128,
+        "activation": "swiglu",
+        "shared_experts": 1
+      },
+      {
+        "type": "recurrent",
+        "cell": "lstm",
+        "hidden": 64
+      },
+      {
+        "type": "recurrent",
+        "cell": "gru",
+        "hidden": 64
+      },
+      {
+        "type": "ssm",
+        "state": 16,
+        "conv": 4,
+        "expand": 2
+      },
+      {
+        "type": "lm_head",
+        "tie_embeddings": false
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "name": "lenet",
+    "task": "image_classifier",
+    "input": {
+      "type": "image",
+      "channels": 1,
+      "height": 28,
+      "width": 28
+    },
+    "layers": [
+      {
+        "type": "conv2d",
+        "out": 6,
+        "kernel": 5,
+        "stride": 1,
+        "padding": 2,
+        "bias": true
+      },
+      {
+        "type": "norm2d",
+        "kind": "batch",
+        "groups": null
+      },
+      {
+        "type": "pool2d",
+        "kind": "max",
+        "kernel": 2,
+        "stride": null
+      },
+      {
+        "type": "conv2d",
+        "out": 16,
+        "kernel": 5,
+        "stride": 2,
+        "padding": null,
+        "bias": false
+      },
+      {
+        "type": "norm2d",
+        "kind": "group",
+        "groups": 4
+      },
+      {
+        "type": "pool2d",
+        "kind": "avg",
+        "kernel": 2,
+        "stride": 2
+      },
+      {
+        "type": "global_pool"
+      },
+      {
+        "type": "flatten"
+      },
+      {
+        "type": "linear",
+        "out": 10,
+        "bias": true
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "name": "ddpm",
+    "task": "image_diffusion",
+    "input": {
+      "type": "image",
+      "channels": 3,
+      "height": 32,
+      "width": 32
+    },
+    "layers": [
+      {
+        "type": "patch_embed",
+        "patch": 4,
+        "dim": 64
+      },
+      {
+        "type": "upsample",
+        "factor": 2
+      },
+      {
+        "type": "u_net",
+        "channels": 64,
+        "levels": 3,
+        "blocks_per_level": 2,
+        "attention_levels": [
+          1,
+          2
+        ]
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "name": "ctc",
+    "task": "speech_to_text",
+    "input": {
+      "type": "audio",
+      "mels": 80,
+      "frames": 3000
+    },
+    "layers": [
+      {
+        "type": "conv1d",
+        "out": 64,
+        "kernel": 3,
+        "stride": 2,
+        "padding": 1,
+        "bias": true
+      },
+      {
+        "type": "conv1d",
+        "out": 64,
+        "kernel": 3,
+        "stride": 1,
+        "padding": null,
+        "bias": false
+      },
+      {
+        "type": "linear",
+        "out": 32,
         "bias": true
       }
     ]

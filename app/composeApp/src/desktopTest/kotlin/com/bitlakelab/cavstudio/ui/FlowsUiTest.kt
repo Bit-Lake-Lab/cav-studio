@@ -112,13 +112,38 @@ class FlowsUiTest {
         assertTrue(hasTextNode("docker run -d -e CAV_STUDIO_SERVER=http://192.168.0.10:7700"))
 
         // the agent joins: the dialog says so
-        runBlocking { studio.apply(Event.NodeUpdated(Samples.nodes.first { it.id == "n_gpu" }.copy(id = "n_joined", name = "nuevo-pc"))) }
+        val joined = Samples.nodes.first { it.id == "n_gpu" }.copy(id = "n_joined", name = "a-nuevo-pc")
+        api.nodes = api.nodes + joined
+        runBlocking { studio.apply(Event.NodeUpdated(joined)) }
         runBlocking { studio.apply(Event.EnrollCodeUsed("BCDF-****", "n_joined")) }
         waitFor("enroll-joined")
         assertTrue(hasTextNode("nuevo-pc se ha unido a la flota"))
         onNodeWithTag("enroll-done").performClick()
         waitUntil { !exists("enroll-dialog") }
-        assertTrue(exists("node-n_joined"))
+        // closing the dialog reads the list again: the new instance is in it (first by name)
+        waitFor("node-n_joined")
+    }
+
+    @Test
+    fun anInstanceThatIsNotOnThePageIsOfferedAsNew() = runDesktopComposeUiTest(1440, 920) {
+        val api = FakeStudioApi()
+        val studio = loadedStudio(api)
+        setContent { TestStudio(studio, UiState(Screen.Instances)) }
+        waitFor("node-n_gpu")
+        // a row that is loaded is patched in place
+        val gpu = Samples.nodes.first { it.id == "n_gpu" }
+        runBlocking { studio.apply(Event.NodeUpdated(gpu.copy(name = "gpu-renombrada"))) }
+        waitUntil { hasTextNode("gpu-renombrada") }
+        assertTrue(!exists("nodes-new"))
+        // one that is not is never slipped in: the list says how many are new and reads again on a click
+        val joined = gpu.copy(id = "n_aaa", name = "aaa-nueva")
+        api.nodes = api.nodes + joined
+        runBlocking { studio.apply(Event.NodeUpdated(joined)) }
+        waitFor("nodes-new")
+        assertTrue(!exists("node-n_aaa"))
+        onNodeWithTag("nodes-new").performClick()
+        waitFor("node-n_aaa")
+        assertTrue(!exists("nodes-new"))
     }
 
     @Test
@@ -190,15 +215,15 @@ class FlowsUiTest {
         waitUntil { !exists("create-dataset") }
         onNodeWithTag("new-dataset").performClick()
         onNodeWithTag("kind-Pairs").performClick()
-        onNodeWithTag("source-File").performClick()
-        onNodeWithText("Elegir archivo…").performClick()
-        waitUntil { hasTextNode("faq.jsonl") }
+        onNodeWithTag("source-Files").performClick()
+        onNodeWithTag("pick-files").performClick()
+        waitFor("picked-0")
         onNodeWithTag("create-dataset-ok").performClick()
         waitUntil { api.bodies.filterIsInstance<CreateDataset>().size == 2 }
         val file = api.bodies.filterIsInstance<CreateDataset>().last()
         assertEquals(DatasetKind.Pairs, file.kind)
         assertEquals("faq", file.name)
-        assertIs<DatasetSource.Jsonl>(file.source)
+        assertEquals(listOf("faq.jsonl"), assertIs<DatasetSource.Files>(file.source).files.map { it.name })
     }
 
     @Test
@@ -210,8 +235,15 @@ class FlowsUiTest {
         // the first template is loaded and analyzed
         waitFor("block-0")
         waitFor("analysis-params")
-        onNodeWithTag("analysis-params").assertTextContains("640 K")
-        onNodeWithTag("template-sentence-encoder").performClick()
+        // word2vec at its reference vocabulary (412 words): 2 × 412 × 64
+        onNodeWithTag("analysis-params").assertTextContains("52.7 K")
+        // the catalog: the sentence encoder, opened in the editor
+        onNodeWithTag("arch-template").performClick()
+        waitFor("template-picker-item-sentence-encoder")
+        onNodeWithTag("template-picker-item-sentence-encoder").performClick()
+        waitFor("template-use")
+        onNodeWithTag("template-use").performClick()
+        waitUntil { !exists("template-picker") }
         waitFor("block-5")
         // add a dropout after the last block, move it up, remove the LayerNorm
         onNodeWithTag("palette-dropout").performClick()
@@ -258,17 +290,31 @@ class FlowsUiTest {
         setContent { TestStudio(studio, ui) }
         onNodeWithTag("new-run").performClick()
         waitFor("run-wizard")
+        waitFor("goal-word2vec")
         onNodeWithTag("goal-word2vec").performClick()
         onNodeWithTag("wizard-next").performClick()
-        onNodeWithTag("pick-version-v_toy3").performClick()
+        // data: semantic_toy, then its "noisy x2" version, both from pickers
+        waitFor("wizard-dataset")
+        onNodeWithTag("wizard-dataset").performClick()
+        waitFor("dataset-picker-item-d_toy")
+        onNodeWithTag("dataset-picker-item-d_toy").performClick()
+        waitUntil { !exists("dataset-picker") }
+        onNodeWithTag("wizard-version").performClick()
+        waitFor("version-picker-item-v_toy3")
+        onNodeWithTag("version-picker-item-v_toy3").performClick()
+        waitUntil { !exists("version-picker") }
         onNodeWithTag("wizard-next").performClick()
         onNodeWithTag("preset-quick").performClick()
         onNodeWithTag("wizard-next").performClick()
         // pick instances by hand
         onNodeWithTag("wizard-auto").performClick()
         onNodeWithTag("wizard-next").assertIsNotEnabled()
-        onNodeWithTag("pick-node-n_gpu").performClick()
-        onNodeWithTag("pick-node-n_mbp").performClick()
+        onNodeWithTag("wizard-nodes").performClick()
+        waitFor("node-picker-item-n_gpu")
+        onNodeWithTag("node-picker-item-n_gpu").performClick()
+        onNodeWithTag("node-picker-item-n_mbp").performClick()
+        onNodeWithTag("node-picker-confirm").performClick()
+        waitFor("chosen-n_mbp")
         onNodeWithTag("wizard-next").assertIsEnabled()
         onNodeWithTag("wizard-next").performClick()
         onNodeWithTag("run-name").performTextInput("prueba rápida")
@@ -293,12 +339,15 @@ class FlowsUiTest {
         setContent { TestStudio(studio, UiState(Screen.Runs), settings = AppSettings(expert = true)) }
         onNodeWithTag("new-run").performClick()
         waitFor("recipe-form")
+        // a default: the newest text dataset at its latest version
+        waitUntil { onAllNodesWithTag("wizard-version").fetchSemanticsNodes().isNotEmpty() && hasTextNode("tinystories") }
         onNodeWithTag("recipe-rounds").performTextClearance()
         onNodeWithTag("recipe-rounds").performTextInput("33")
         onNodeWithTag("wizard-create").performClick()
         waitUntil { api.bodies.any { it is CreateRun } }
         val run = api.bodies.filterIsInstance<CreateRun>().single()
         assertEquals(33, run.recipe.rounds)
+        assertEquals("v_story1", run.datasetVersion)
         assertTrue(run.nodes.auto)
     }
 
@@ -367,10 +416,12 @@ class FlowsUiTest {
         val api = FakeStudioApi(runs = listOf(run))
         val studio = loadedStudio(api)
         setContent { TestStudio(studio, UiState(Screen.RunDetail("r_embed"))) }
-        waitFor("member-pick")
-        onNodeWithTag("member-pick").performScrollTo().performClick()
-        onNodeWithTag("member-pick-0").performClick()
+        waitFor("member-add")
         onNodeWithTag("member-add").performScrollTo().performClick()
+        waitFor("node-picker-item-n_gpu")
+        assertTrue(!exists("node-picker-item-n_mbp"), "members are not offered")
+        onNodeWithTag("node-picker-item-n_gpu").performClick()
+        onNodeWithTag("node-picker-confirm").performClick()
         waitUntil { api.bodies.any { it is MembershipChange } }
         assertEquals(MembershipChange(add = listOf("n_gpu")), api.bodies.filterIsInstance<MembershipChange>().single())
     }

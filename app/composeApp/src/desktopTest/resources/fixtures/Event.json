@@ -31,6 +31,7 @@
       },
       "calibration": {
         "cpu_gflops": 42.5,
+        "accelerator_tflops": 12.75,
         "download_mbps": 940.25,
         "latency_ms": 0.75,
         "measured_at": 1766300000000
@@ -49,7 +50,56 @@
         "run_id": "r_1",
         "round": 3,
         "work_id": "w_9"
-      }
+      },
+      "engines": [
+        {
+          "kind": "native",
+          "version": "candle 0.11.1",
+          "devices": [
+            {
+              "kind": "cpu",
+              "id": "cpu",
+              "name": "8 cores",
+              "mem_bytes": null,
+              "tflops": null
+            }
+          ]
+        },
+        {
+          "kind": "pytorch",
+          "version": "torch 2.15.0+cu128",
+          "devices": [
+            {
+              "kind": "cuda",
+              "id": "cuda:0",
+              "name": "RTX 3060",
+              "mem_bytes": 12884901888,
+              "tflops": 12.75
+            },
+            {
+              "kind": "rocm",
+              "id": "cuda:1",
+              "name": "RX 7600",
+              "mem_bytes": 8589934592,
+              "tflops": 21.5
+            },
+            {
+              "kind": "mps",
+              "id": "mps",
+              "name": "Apple M3",
+              "mem_bytes": null,
+              "tflops": 3.5
+            },
+            {
+              "kind": "xpu",
+              "id": "xpu:0",
+              "name": "Arc A770",
+              "mem_bytes": 17179869184,
+              "tflops": null
+            }
+          ]
+        }
+      ]
     }
   },
   {
@@ -70,10 +120,12 @@
         "schema": 1,
         "name": "word2vec",
         "task": "embedding_sgns",
+        "input": null,
         "layers": [
           {
             "type": "embedding",
-            "dim": 64
+            "dim": 64,
+            "scale_by_sqrt_dim": false
           }
         ]
       },
@@ -108,7 +160,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "members": [
         {
@@ -147,13 +207,15 @@
         "round": 4,
         "holdout_loss": 2.5,
         "neighbor_accuracy": 0.625,
-        "accuracy": null
+        "accuracy": null,
+        "perplexity": null
       },
       "last_eval": {
         "round": 5,
         "holdout_loss": 2.5,
         "neighbor_accuracy": 0.625,
-        "accuracy": null
+        "accuracy": null,
+        "perplexity": null
       },
       "vocab_size": 812,
       "params": 103936,
@@ -177,7 +239,10 @@
           "final_loss": 2.25,
           "duration_ms": 12000,
           "upload_bytes": 208000,
-          "examples_per_sec": 533.5
+          "examples_per_sec": 533.5,
+          "engine": "pytorch",
+          "device": "cuda:0",
+          "tokens_per_sec": 136576.0
         },
         {
           "node_id": "n_2",
@@ -188,7 +253,10 @@
           "final_loss": null,
           "duration_ms": 300,
           "upload_bytes": 0,
-          "examples_per_sec": 0.0
+          "examples_per_sec": 0.0,
+          "engine": "native",
+          "device": null,
+          "tokens_per_sec": null
         },
         {
           "node_id": "n_3",
@@ -199,7 +267,10 @@
           "final_loss": 3.5,
           "duration_ms": 120000,
           "upload_bytes": 0,
-          "examples_per_sec": 10.0
+          "examples_per_sec": 10.0,
+          "engine": "native",
+          "device": null,
+          "tokens_per_sec": null
         },
         {
           "node_id": "n_4",
@@ -210,7 +281,10 @@
           "final_loss": 3.0,
           "duration_ms": 5000,
           "upload_bytes": 0,
-          "examples_per_sec": 128.0
+          "examples_per_sec": 128.0,
+          "engine": "native",
+          "device": null,
+          "tokens_per_sec": null
         }
       ],
       "train_loss": 2.25,
@@ -218,7 +292,8 @@
         "round": 5,
         "holdout_loss": 2.5,
         "neighbor_accuracy": 0.625,
-        "accuracy": null
+        "accuracy": null,
+        "perplexity": null
       },
       "outer_update_norm": 0.125,
       "inner_lr": 0.01
@@ -253,5 +328,22 @@
     "type": "enroll_code_used",
     "code": "BCDF-****",
     "node_id": "n_7f3a"
+  },
+  {
+    "type": "activity",
+    "item": {
+      "seq": 77,
+      "t": 1766300112500,
+      "kind": "round_completed",
+      "run_id": "r_1",
+      "node_id": null,
+      "run_name": "w2v toy",
+      "node_name": null,
+      "data": {
+        "duration_ms": 12500,
+        "holdout_loss": 2.5,
+        "round": 5
+      }
+    }
   }
 ]

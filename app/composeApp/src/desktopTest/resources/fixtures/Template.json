@@ -3,14 +3,26 @@
     "id": "word2vec",
     "title": "Word embeddings (word2vec)",
     "description": "Skip-gram with negative sampling",
+    "family": "embedding",
+    "tags": [
+      "sgns"
+    ],
+    "params": 640000,
+    "reference_vocab": 5000,
+    "trainable_with": [
+      "native",
+      "pytorch"
+    ],
     "spec": {
       "schema": 1,
       "name": "word2vec",
       "task": "embedding_sgns",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 64
+          "dim": 64,
+          "scale_by_sqrt_dim": false
         }
       ]
     },
@@ -46,7 +58,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quality": {
         "seed": 42,
@@ -78,7 +98,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quick": {
         "seed": 42,
@@ -110,7 +138,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       }
     }
   },
@@ -118,14 +154,23 @@
     "id": "sentence-encoder",
     "title": "Sentence encoder",
     "description": "In-batch InfoNCE",
+    "family": "encoder",
+    "tags": [],
+    "params": 660000,
+    "reference_vocab": 5000,
+    "trainable_with": [
+      "native"
+    ],
     "spec": {
       "schema": 1,
       "name": "encoder",
       "task": "embedding_contrastive",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 128
+          "dim": 128,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -146,6 +191,14 @@
         {
           "type": "activation",
           "function": "tanh"
+        },
+        {
+          "type": "activation",
+          "function": "silu"
+        },
+        {
+          "type": "activation",
+          "function": "sigmoid"
         },
         {
           "type": "layer_norm"
@@ -194,7 +247,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quality": {
         "seed": 42,
@@ -224,7 +285,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quick": {
         "seed": 42,
@@ -254,7 +323,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       }
     }
   },
@@ -262,14 +339,25 @@
     "id": "bow-classifier",
     "title": "Text classifier",
     "description": "Bag of words",
+    "family": "classifier",
+    "tags": [
+      "bow"
+    ],
+    "params": 160000,
+    "reference_vocab": 5000,
+    "trainable_with": [
+      "native"
+    ],
     "spec": {
       "schema": 1,
       "name": "bow",
       "task": "classifier",
+      "input": null,
       "layers": [
         {
           "type": "embedding",
-          "dim": 32
+          "dim": 32,
+          "scale_by_sqrt_dim": false
         },
         {
           "type": "mean_pool"
@@ -309,7 +397,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quality": {
         "seed": 42,
@@ -337,7 +433,15 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       },
       "quick": {
         "seed": 42,
@@ -365,8 +469,571 @@
         "eval_every_rounds": 1,
         "round_timeout_secs": 120,
         "min_nodes": 1,
-        "balance": "equal"
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "word",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": null
       }
     }
+  },
+  {
+    "id": "llama-tiny",
+    "title": "Llama (tiny)",
+    "description": "Pre-norm decoder with RoPE, GQA and SwiGLU",
+    "family": "llm",
+    "tags": [
+      "rope",
+      "gqa",
+      "swiglu",
+      "tied",
+      "≈3M"
+    ],
+    "params": 3412224,
+    "reference_vocab": 4096,
+    "trainable_with": [
+      "native",
+      "pytorch"
+    ],
+    "spec": {
+      "schema": 2,
+      "name": "llama-tiny",
+      "task": "causal_lm",
+      "input": {
+        "type": "tokens",
+        "max_len": 256
+      },
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 256,
+          "scale_by_sqrt_dim": false
+        },
+        {
+          "type": "repeat",
+          "count": 4,
+          "layers": [
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "attention",
+                  "heads": 8,
+                  "kv_heads": 2,
+                  "head_dim": null,
+                  "causal": true,
+                  "rope": {
+                    "theta": 10000.0
+                  },
+                  "qk_norm": false,
+                  "bias": false,
+                  "window": null
+                }
+              ]
+            },
+            {
+              "type": "residual",
+              "layers": [
+                {
+                  "type": "norm",
+                  "kind": "rms",
+                  "eps": 0.00001
+                },
+                {
+                  "type": "mlp",
+                  "hidden": 688,
+                  "activation": "swiglu",
+                  "bias": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "norm",
+          "kind": "rms",
+          "eps": 0.00001
+        },
+        {
+          "type": "lm_head",
+          "tie_embeddings": true
+        }
+      ]
+    },
+    "dataset_kind": "text",
+    "presets": {
+      "balanced": {
+        "seed": 42,
+        "rounds": 30,
+        "inner_steps": 100,
+        "global_batch": 32,
+        "inner_lr": 0.001,
+        "weight_decay": 0.0,
+        "schedule": {
+          "kind": "wsd",
+          "decay_fraction": 0.2
+        },
+        "warmup_rounds": 2,
+        "outer": {
+          "lr": 0.7,
+          "momentum": 0.9,
+          "nesterov": true
+        },
+        "sgns": null,
+        "contrastive": null,
+        "vocab": {
+          "min_count": 2,
+          "max_size": 20000
+        },
+        "eval_every_rounds": 1,
+        "round_timeout_secs": 120,
+        "min_nodes": 1,
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "byte_bpe",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": {
+          "seq_len": 256
+        }
+      },
+      "quality": {
+        "seed": 42,
+        "rounds": 40,
+        "inner_steps": 100,
+        "global_batch": 512,
+        "inner_lr": 0.001,
+        "weight_decay": 0.0,
+        "schedule": {
+          "kind": "wsd",
+          "decay_fraction": 0.2
+        },
+        "warmup_rounds": 2,
+        "outer": {
+          "lr": 0.7,
+          "momentum": 0.9,
+          "nesterov": true
+        },
+        "sgns": null,
+        "contrastive": null,
+        "vocab": {
+          "min_count": 2,
+          "max_size": 20000
+        },
+        "eval_every_rounds": 1,
+        "round_timeout_secs": 120,
+        "min_nodes": 1,
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "byte_bpe",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": {
+          "seq_len": 256
+        }
+      },
+      "quick": {
+        "seed": 42,
+        "rounds": 8,
+        "inner_steps": 25,
+        "global_batch": 32,
+        "inner_lr": 0.001,
+        "weight_decay": 0.0,
+        "schedule": {
+          "kind": "wsd",
+          "decay_fraction": 0.2
+        },
+        "warmup_rounds": 2,
+        "outer": {
+          "lr": 0.7,
+          "momentum": 0.9,
+          "nesterov": true
+        },
+        "sgns": null,
+        "contrastive": null,
+        "vocab": {
+          "min_count": 2,
+          "max_size": 20000
+        },
+        "eval_every_rounds": 1,
+        "round_timeout_secs": 120,
+        "min_nodes": 1,
+        "balance": "equal",
+        "tokenizer": {
+          "kind": "byte_bpe",
+          "vocab_size": 4096
+        },
+        "engine": "auto",
+        "precision": "fp32",
+        "grad_clip": 1.0,
+        "lm": {
+          "seq_len": 256
+        }
+      }
+    }
+  },
+  {
+    "id": "mixtral-tiny",
+    "title": "mixtral-tiny (design)",
+    "description": "Design and analysis only",
+    "family": "moe",
+    "tags": [
+      "design"
+    ],
+    "params": 61706,
+    "reference_vocab": 0,
+    "trainable_with": [
+      "pytorch"
+    ],
+    "spec": {
+      "schema": 2,
+      "name": "hybrid",
+      "task": "causal_lm",
+      "input": {
+        "type": "tokens",
+        "max_len": 128
+      },
+      "layers": [
+        {
+          "type": "embedding",
+          "dim": 64,
+          "scale_by_sqrt_dim": true
+        },
+        {
+          "type": "positional_embedding",
+          "max_len": 128
+        },
+        {
+          "type": "norm",
+          "kind": "layer",
+          "eps": 0.000001
+        },
+        {
+          "type": "attention",
+          "heads": 4,
+          "kv_heads": 4,
+          "head_dim": 16,
+          "causal": false,
+          "rope": null,
+          "qk_norm": true,
+          "bias": true,
+          "window": 64
+        },
+        {
+          "type": "mlp",
+          "hidden": 256,
+          "activation": "gelu",
+          "bias": true
+        },
+        {
+          "type": "mlp",
+          "hidden": 256,
+          "activation": "relu",
+          "bias": false
+        },
+        {
+          "type": "mlp",
+          "hidden": 256,
+          "activation": "silu",
+          "bias": false
+        },
+        {
+          "type": "mlp",
+          "hidden": 256,
+          "activation": "geglu",
+          "bias": false
+        },
+        {
+          "type": "moe",
+          "experts": 8,
+          "top_k": 2,
+          "hidden": 128,
+          "activation": "swiglu",
+          "shared_experts": 1
+        },
+        {
+          "type": "recurrent",
+          "cell": "lstm",
+          "hidden": 64
+        },
+        {
+          "type": "recurrent",
+          "cell": "gru",
+          "hidden": 64
+        },
+        {
+          "type": "ssm",
+          "state": 16,
+          "conv": 4,
+          "expand": 2
+        },
+        {
+          "type": "lm_head",
+          "tie_embeddings": false
+        }
+      ]
+    },
+    "dataset_kind": null,
+    "presets": {}
+  },
+  {
+    "id": "mamba-tiny",
+    "title": "mamba-tiny (design)",
+    "description": "Design and analysis only",
+    "family": "ssm",
+    "tags": [
+      "design"
+    ],
+    "params": 61706,
+    "reference_vocab": 0,
+    "trainable_with": [],
+    "spec": {
+      "schema": 2,
+      "name": "lenet",
+      "task": "image_classifier",
+      "input": {
+        "type": "image",
+        "channels": 1,
+        "height": 28,
+        "width": 28
+      },
+      "layers": [
+        {
+          "type": "conv2d",
+          "out": 6,
+          "kernel": 5,
+          "stride": 1,
+          "padding": 2,
+          "bias": true
+        },
+        {
+          "type": "norm2d",
+          "kind": "batch",
+          "groups": null
+        },
+        {
+          "type": "pool2d",
+          "kind": "max",
+          "kernel": 2,
+          "stride": null
+        },
+        {
+          "type": "conv2d",
+          "out": 16,
+          "kernel": 5,
+          "stride": 2,
+          "padding": null,
+          "bias": false
+        },
+        {
+          "type": "norm2d",
+          "kind": "group",
+          "groups": 4
+        },
+        {
+          "type": "pool2d",
+          "kind": "avg",
+          "kernel": 2,
+          "stride": 2
+        },
+        {
+          "type": "global_pool"
+        },
+        {
+          "type": "flatten"
+        },
+        {
+          "type": "linear",
+          "out": 10,
+          "bias": true
+        }
+      ]
+    },
+    "dataset_kind": null,
+    "presets": {}
+  },
+  {
+    "id": "lenet5",
+    "title": "lenet5 (design)",
+    "description": "Design and analysis only",
+    "family": "vision",
+    "tags": [
+      "design"
+    ],
+    "params": 61706,
+    "reference_vocab": 0,
+    "trainable_with": [],
+    "spec": {
+      "schema": 2,
+      "name": "lenet",
+      "task": "image_classifier",
+      "input": {
+        "type": "image",
+        "channels": 1,
+        "height": 28,
+        "width": 28
+      },
+      "layers": [
+        {
+          "type": "conv2d",
+          "out": 6,
+          "kernel": 5,
+          "stride": 1,
+          "padding": 2,
+          "bias": true
+        },
+        {
+          "type": "norm2d",
+          "kind": "batch",
+          "groups": null
+        },
+        {
+          "type": "pool2d",
+          "kind": "max",
+          "kernel": 2,
+          "stride": null
+        },
+        {
+          "type": "conv2d",
+          "out": 16,
+          "kernel": 5,
+          "stride": 2,
+          "padding": null,
+          "bias": false
+        },
+        {
+          "type": "norm2d",
+          "kind": "group",
+          "groups": 4
+        },
+        {
+          "type": "pool2d",
+          "kind": "avg",
+          "kernel": 2,
+          "stride": 2
+        },
+        {
+          "type": "global_pool"
+        },
+        {
+          "type": "flatten"
+        },
+        {
+          "type": "linear",
+          "out": 10,
+          "bias": true
+        }
+      ]
+    },
+    "dataset_kind": null,
+    "presets": {}
+  },
+  {
+    "id": "audio-cnn",
+    "title": "audio-cnn (design)",
+    "description": "Design and analysis only",
+    "family": "audio",
+    "tags": [
+      "design"
+    ],
+    "params": 61706,
+    "reference_vocab": 0,
+    "trainable_with": [],
+    "spec": {
+      "schema": 2,
+      "name": "ctc",
+      "task": "speech_to_text",
+      "input": {
+        "type": "audio",
+        "mels": 80,
+        "frames": 3000
+      },
+      "layers": [
+        {
+          "type": "conv1d",
+          "out": 64,
+          "kernel": 3,
+          "stride": 2,
+          "padding": 1,
+          "bias": true
+        },
+        {
+          "type": "conv1d",
+          "out": 64,
+          "kernel": 3,
+          "stride": 1,
+          "padding": null,
+          "bias": false
+        },
+        {
+          "type": "linear",
+          "out": 32,
+          "bias": true
+        }
+      ]
+    },
+    "dataset_kind": null,
+    "presets": {}
+  },
+  {
+    "id": "ddpm-unet",
+    "title": "ddpm-unet (design)",
+    "description": "Design and analysis only",
+    "family": "diffusion",
+    "tags": [
+      "design"
+    ],
+    "params": 61706,
+    "reference_vocab": 0,
+    "trainable_with": [],
+    "spec": {
+      "schema": 2,
+      "name": "ddpm",
+      "task": "image_diffusion",
+      "input": {
+        "type": "image",
+        "channels": 3,
+        "height": 32,
+        "width": 32
+      },
+      "layers": [
+        {
+          "type": "patch_embed",
+          "patch": 4,
+          "dim": 64
+        },
+        {
+          "type": "upsample",
+          "factor": 2
+        },
+        {
+          "type": "u_net",
+          "channels": 64,
+          "levels": 3,
+          "blocks_per_level": 2,
+          "attention_levels": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    "dataset_kind": null,
+    "presets": {}
   }
 ]
