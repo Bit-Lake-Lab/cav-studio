@@ -425,9 +425,10 @@ async fn list_runs(State(app): State<SharedApp>, List(p): List) -> ApiResult<imp
 
 async fn create_run(
     State(app): State<SharedApp>,
+    AcceptLang(lang): AcceptLang,
     Body(req): Body<CreateRun>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(J(runs::create(&app, req).await?))
+    Ok(J(runs::create(&app, req, lang).await?))
 }
 
 async fn get_run(

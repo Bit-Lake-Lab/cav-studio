@@ -147,9 +147,13 @@ pub fn validate_recipe(spec: &ArchitectureSpec, mut r: Recipe) -> Result<Recipe,
     Ok(r)
 }
 
+/// The spec a run trains and the saved architecture it came from. A
+/// template's spec is named with its title in `lang`, the language of the
+/// request, as the catalog shows it.
 pub fn resolve_architecture(
     app: &App,
     r: &ArchitectureRef,
+    lang: Lang,
 ) -> ApiResult<(ArchitectureSpec, Option<String>)> {
     match r {
         ArchitectureRef::Saved { id } => {
@@ -162,7 +166,7 @@ pub fn resolve_architecture(
         }
         ArchitectureRef::Template { id } => app
             .engine
-            .templates(Lang::En)
+            .templates(lang)
             .into_iter()
             .find(|t| &t.id == id)
             .map(|t| (t.spec, None))
@@ -178,7 +182,7 @@ pub fn get(app: &App, id: &str) -> ApiResult<Run> {
         .ok_or_else(|| ApiErr::not_found(format!("run {id}")))
 }
 
-pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
+pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run> {
     let name = req.name.trim().to_string();
     if name.is_empty() {
         return Err(ApiErr::invalid("the run needs a name"));
@@ -190,7 +194,7 @@ pub async fn create(app: &Arc<App>, req: CreateRun) -> ApiResult<Run> {
         .ok_or_else(|| {
             ApiErr::invalid(format!("unknown dataset version {}", req.dataset_version))
         })?;
-    let (spec, architecture_id) = resolve_architecture(app, &req.architecture)?;
+    let (spec, architecture_id) = resolve_architecture(app, &req.architecture, lang)?;
     let kinds = dataset_kinds_for(spec.task);
     if !kinds.contains(&kind) {
         return Err(ApiErr::invalid(
@@ -645,5 +649,60 @@ pub fn backfill_params(app: &App) {
         if let Err(e) = app.lock().store.set_architecture_params(&a) {
             tracing::error!(architecture = %a.id, "saving params: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use crate::engine_real::RealEngine;
+
+    /// A run made from a template names its architecture with the
+    /// template's title in the request's language, as the catalog does;
+    /// saved and inline architectures keep their own names.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_template_run_is_named_in_the_language_of_the_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config::new(dir.path().join("control"), "127.0.0.1:0".parse().unwrap());
+        let control = crate::start(cfg, Arc::new(RealEngine::default()))
+            .await
+            .unwrap();
+        let app = &control.app;
+        let template = ArchitectureRef::Template {
+            id: "llama-tiny".into(),
+        };
+        let (es, saved_id) = resolve_architecture(app, &template, Lang::Es).unwrap();
+        assert_eq!(es.name, "Llama mini");
+        assert_eq!(saved_id, None);
+        let (en, _) = resolve_architecture(app, &template, Lang::En).unwrap();
+        assert_eq!(en.name, "Llama tiny");
+        assert_eq!(es.layers, en.layers, "only the name changes");
+
+        let mut spec = en.clone();
+        spec.name = "my llama".into();
+        let saved = create_architecture(
+            app,
+            CreateArchitecture {
+                name: "mine".into(),
+                spec: spec.clone(),
+                source: None,
+            },
+        )
+        .unwrap();
+        let (from_saved, id) = resolve_architecture(
+            app,
+            &ArchitectureRef::Saved {
+                id: saved.id.clone(),
+            },
+            Lang::Es,
+        )
+        .unwrap();
+        assert_eq!(from_saved.name, "my llama");
+        assert_eq!(id, Some(saved.id));
+        let (inline, id) =
+            resolve_architecture(app, &ArchitectureRef::Inline { spec }, Lang::Es).unwrap();
+        assert_eq!(inline.name, "my llama");
+        assert_eq!(id, None);
     }
 }

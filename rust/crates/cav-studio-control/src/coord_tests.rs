@@ -109,6 +109,7 @@ impl Fixture {
                 parent: None,
                 hypothesis: None,
             },
+            crate::engine::Lang::En,
         )
         .await
         .unwrap()
@@ -594,6 +595,7 @@ async fn bad_aggregation_settings_are_refused_when_the_run_is_created() {
                 parent: None,
                 hypothesis: None,
             },
+            crate::engine::Lang::En,
         )
         .await
         .unwrap_err();

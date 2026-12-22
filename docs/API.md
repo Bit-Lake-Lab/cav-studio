@@ -49,7 +49,10 @@ series whatever the run's length.
 ## Language
 
 `Accept-Language: es` (or `en`, the default) selects the language of
-`Template.title`/`description` and of `Analysis.errors`/`warnings`.
+`Template.title`/`description` and of `Analysis.errors`/`warnings`. A run
+created from a template (`architecture: {type: template}`) names its
+architecture with the template's title in the language of that request, as the
+catalog showed it; saved and inline architectures keep their own names.
 `ApiError.message` stays in English; the app shows its own text by `code`.
 
 ## Admin endpoints
