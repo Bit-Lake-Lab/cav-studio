@@ -5,6 +5,8 @@ what each round did with each member.
     scripts/fedlab.py up   --data FILE.txt     # control, four agents in Docker, a dataset
     scripts/fedlab.py run NAME [--members agent-1,agent-2] [--template char-lm]
                                [--set recipe.key=value …]
+    scripts/fedlab.py dataset NAME --data FILE.txt [--upto 0.9] [--chunk 2048]
+    scripts/fedlab.py score NAME --text FILE.txt [--from 0.9]
     scripts/fedlab.py table                    # the runs so far, one line each
     scripts/fedlab.py down
 
@@ -16,11 +18,19 @@ CAV_STUDIO_LAB_PORT, 7830) with its data under CAV_STUDIO_LAB_HOME
 `--set` overrides (dotted keys, JSON values), waits for the run and writes
 the run and its rounds to CAV_STUDIO_LAB_HOME/results/NAME.json.
 
+A dataset's held-out records are a draw among all of them. To compare a run
+with a result published on a fixed split of one text, `dataset` makes a
+second dataset from the head of the file (`--upto`), in records of `--chunk`
+characters that keep the line breaks, `run --dataset NAME` trains on it, and
+`score` asks the trained run for the perplexity of the tail (`--from`) and
+adds its natural logarithm, the loss per token, to the run's file.
+
 Needs Docker and cargo; nothing but the standard library.
 """
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -122,6 +132,38 @@ def up(a):
     save(s)
 
 
+def dataset(a):
+    s = state()
+    text = open(a.data, encoding="utf-8").read()
+    text = text[: int(len(text) * a.upto)]
+    d = os.path.join(HOME, "datasets", a.name)
+    os.makedirs(d, exist_ok=True)
+    for i in range(0, len(text), a.chunk):
+        open(os.path.join(d, f"{i // a.chunk:06d}.txt"), "w", encoding="utf-8").write(text[i:i + a.chunk])
+    ds = api("POST", "/v1/datasets", {"name": a.name, "kind": "text",
+                                      "source": {"type": "path", "path": d, "split": "document"}}, timeout=600)
+    s.setdefault("datasets", {})[a.name] = ds["first"]["id"]
+    save(s)
+    print("  dataset", a.name, ds["first"]["id"], json.dumps(ds["first"]["stats"]))
+
+
+def score(a):
+    out = os.path.join(HOME, "results", a.name + ".json")
+    x = json.load(open(out))
+    text = open(a.text, encoding="utf-8").read()
+    text = text[int(len(text) * getattr(a, "from")):]
+    nll, tokens = 0.0, 0
+    for i in range(0, len(text), a.piece):
+        r = api("POST", f"/v1/runs/{x['run']['id']}/infer",
+                {"round": None, "op": "perplexity", "text": text[i:i + a.piece]}, timeout=1800)
+        nll += math.log(r["value"]) * r["tokens"]
+        tokens += r["tokens"]
+    x["scored"] = {"text": os.path.basename(a.text), "from": getattr(a, "from"), "tokens": tokens,
+                   "loss": nll / tokens}
+    json.dump(x, open(out, "w"), indent=1)
+    print(f"  {a.name}: loss {nll / tokens:.4f} on {tokens} tokens of {os.path.basename(a.text)}")
+
+
 def set_path(obj, dotted, value):
     keys = dotted.split(".")
     for k in keys[:-1]:
@@ -137,7 +179,8 @@ def run(a):
         return
     template = api("GET", f"/v1/templates/{a.template}")
     recipe = template["presets"]["balanced"]
-    body = {"name": a.name, "dataset_version": s["dataset_version"],
+    version = s["datasets"][a.dataset] if a.dataset else s["dataset_version"]
+    body = {"name": a.name, "dataset_version": version,
             "architecture": {"type": "template", "id": a.template}, "recipe": recipe,
             "nodes": {"ids": [s["nodes"][m] for m in a.members.split(",")]}}
     for kv in a.set:
@@ -174,8 +217,9 @@ def run(a):
 
 def table(_a):
     d = os.path.join(HOME, "results")
-    print("| run | members | rounds | best holdout loss | last | wall s | weights (last round) | max drift, first → last |")
-    print("|---|---|---:|---:|---:|---:|---|---|")
+    print("| run | members | rounds | best holdout loss | last | scored text | wall s | weights (last round) | "
+          "max drift, first → last |")
+    print("|---|---|---:|---:|---:|---:|---:|---|---|")
     for f in sorted(os.listdir(d)):
         x = json.load(open(os.path.join(d, f)))
         r, rounds = x["run"], x["rounds"]
@@ -185,7 +229,8 @@ def table(_a):
         drift = [max([m["drift"] for m in rd["members"] if m.get("drift") is not None] or [0.0]) for rd in rounds]
         best = (r.get("best") or {}).get("holdout_loss")
         last = (r.get("last_eval") or {}).get("holdout_loss")
-        print(f"| `{x['name']}` | {len(rounds[-1]['members'])} | {len(rounds)} | {best:.4f} | {last:.4f} | "
+        scored = f"{x['scored']['loss']:.4f}" if x.get("scored") else "—"
+        print(f"| `{x['name']}` | {len(rounds[-1]['members'])} | {len(rounds)} | {best:.4f} | {last:.4f} | {scored} | "
               f"{x['wall_secs']:.0f} | {w} | {drift[0]:.3f} → {drift[-1]:.3f} |")
 
 
@@ -211,9 +256,22 @@ def main():
     p.add_argument("name")
     p.add_argument("--members", default=",".join(AGENTS))
     p.add_argument("--template", default="char-lm")
+    p.add_argument("--dataset", default="")
     p.add_argument("--set", action="append", default=[])
     p.add_argument("--force", action="store_true")
     p.set_defaults(f=run)
+    p = sub.add_parser("dataset")
+    p.add_argument("name")
+    p.add_argument("--data", required=True)
+    p.add_argument("--upto", type=float, default=1.0)
+    p.add_argument("--chunk", type=int, default=2048)
+    p.set_defaults(f=dataset)
+    p = sub.add_parser("score")
+    p.add_argument("name")
+    p.add_argument("--text", required=True)
+    p.add_argument("--from", type=float, default=0.0)
+    p.add_argument("--piece", type=int, default=16384)
+    p.set_defaults(f=score)
     sub.add_parser("table").set_defaults(f=table)
     sub.add_parser("down").set_defaults(f=down)
     a = ap.parse_args()
