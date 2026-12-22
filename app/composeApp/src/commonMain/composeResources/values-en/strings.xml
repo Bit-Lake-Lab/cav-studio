@@ -331,7 +331,7 @@
     <string name="recipe_window">Window</string>
     <string name="rounds_duration">Duration</string>
     <string name="rounds_members">Instances</string>
-    <string name="rounds_note">Orange: the straggler (over 1.5× the median); red: failed or timed out.</string>
+    <string name="rounds_note">Orange: the straggler (over 1.5× the median); red: failed or timed out; ✕: result left out of the average.</string>
     <string name="rounds_outer">Outer Δ</string>
     <string name="rounds_title">Rounds</string>
     <string name="rounds_train">Training</string>

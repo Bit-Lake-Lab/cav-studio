@@ -66,7 +66,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quality": {
         "seed": 42,
@@ -106,7 +115,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quick": {
         "seed": 42,
@@ -146,7 +164,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       }
     }
   },
@@ -255,7 +282,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quality": {
         "seed": 42,
@@ -293,7 +329,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quick": {
         "seed": 42,
@@ -331,7 +376,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       }
     }
   },
@@ -405,7 +459,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quality": {
         "seed": 42,
@@ -441,7 +504,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       },
       "quick": {
         "seed": 42,
@@ -477,7 +549,16 @@
         "engine": "auto",
         "precision": "fp32",
         "grad_clip": 1.0,
-        "lm": null
+        "lm": null,
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
+        }
       }
     }
   },
@@ -607,6 +688,15 @@
         "grad_clip": 1.0,
         "lm": {
           "seq_len": 256
+        },
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
         }
       },
       "quality": {
@@ -645,6 +735,15 @@
         "grad_clip": 1.0,
         "lm": {
           "seq_len": 256
+        },
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
         }
       },
       "quick": {
@@ -683,6 +782,15 @@
         "grad_clip": 1.0,
         "lm": {
           "seq_len": 256
+        },
+        "aggregation": {
+          "weighting": "examples",
+          "max_weight": null,
+          "rule": {
+            "kind": "mean"
+          },
+          "quorum": 1,
+          "max_distance_ratio": 0.0
         }
       }
     }

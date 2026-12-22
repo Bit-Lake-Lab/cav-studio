@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bitlakelab.cavstudio.api.ListQuery
@@ -59,6 +60,7 @@ import com.bitlakelab.cavstudio.domain.Hint
 import com.bitlakelab.cavstudio.domain.HintKind
 import com.bitlakelab.cavstudio.domain.Insights
 import com.bitlakelab.cavstudio.domain.Severity
+import com.bitlakelab.cavstudio.model.Aggregation
 import com.bitlakelab.cavstudio.model.Checkpoint
 import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.MemberOutcome
@@ -68,6 +70,7 @@ import com.bitlakelab.cavstudio.model.NodeId
 import com.bitlakelab.cavstudio.model.NodeState
 import com.bitlakelab.cavstudio.model.ParentRef
 import com.bitlakelab.cavstudio.model.Pending
+import com.bitlakelab.cavstudio.model.RoundMember
 import com.bitlakelab.cavstudio.model.RoundRecord
 import com.bitlakelab.cavstudio.model.Run
 import com.bitlakelab.cavstudio.model.RunState
@@ -112,6 +115,7 @@ import com.bitlakelab.cavstudio.ui.components.Tag
 import com.bitlakelab.cavstudio.ui.components.collect
 import com.bitlakelab.cavstudio.ui.components.rangeText
 import com.bitlakelab.cavstudio.ui.components.rememberPagedList
+import com.bitlakelab.cavstudio.ui.aggregationSummary
 import com.bitlakelab.cavstudio.ui.engineBadge
 import com.bitlakelab.cavstudio.ui.label
 import com.bitlakelab.cavstudio.ui.memberCount
@@ -264,6 +268,7 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                             KeyValue(stringResource(Res.string.recipe_tokenizer), "${run.recipe.tokenizer.kind.label()} · ${Fmt.int(run.recipe.tokenizer.vocabSize.toLong())}", mono = false)
                             KeyValue(stringResource(Res.string.recipe_precision), run.recipe.precision.label(), mono = false)
                         }
+                        AggregationLine(run.recipe.aggregation)
                     }
                 }
             }
@@ -530,6 +535,8 @@ private fun MembersPanel(studio: Studio, run: Run, nodes: Map<NodeId, Node>, rou
                     }, Modifier.testTag("remove-member-${m.nodeId}"))
                 }
             }
+            // its part in the last round's average, under the row where the line has room
+            outcome?.let { o -> MemberShare(o, Modifier.padding(start = 19.dp, bottom = 3.dp).testTag("member-share-${m.nodeId}")) }
         }
         if (matching.size > shown) {
             SecondaryButton(stringResource(Res.string.members_more, (matching.size - shown).toString()), { shown += MEMBERS_SHOWN }, Modifier.testTag("members-more"))
@@ -642,9 +649,16 @@ private fun RoundsTable(studio: Studio, run: Run, nodeName: (NodeId) -> String) 
                 Mono(Fmt.duration(r.endedAt - r.startedAt), Modifier.weight(0.8f), color = Brand.TextDim, size = 12f)
                 FlowRow(Modifier.weight(1.5f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     r.members.take(ROUND_MEMBERS_SHOWN).forEach { m ->
+                        // a result left out of the average is marked, whatever its outcome
+                        val rejected = m.rejected != null
                         Tag(
-                            nodeName(m.nodeId).take(14),
-                            color = if (m.outcome == MemberOutcome.Done) (if (m.nodeId in slow) Brand.Warn else Brand.TextDim) else m.outcome.color,
+                            (if (rejected) "✕ " else "") + nodeName(m.nodeId).take(14),
+                            Modifier.testTag("round-member-${r.round}-${m.nodeId}"),
+                            color = when {
+                                rejected -> Brand.Bad
+                                m.outcome == MemberOutcome.Done -> if (m.nodeId in slow) Brand.Warn else Brand.TextDim
+                                else -> m.outcome.color
+                            },
                         )
                     }
                     if (r.members.size > ROUND_MEMBERS_SHOWN) Tag("+${r.members.size - ROUND_MEMBERS_SHOWN}")
@@ -669,6 +683,32 @@ private fun RoundsTable(studio: Studio, run: Run, nodeName: (NodeId) -> String) 
 }
 
 private const val ROUND_MEMBERS_SHOWN = 12
+
+/** The recipe's aggregation, only when it is not the default one. */
+@Composable
+fun AggregationLine(aggregation: Aggregation) {
+    val text = aggregationSummary(aggregation) ?: return
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("recipe-aggregation"), verticalAlignment = Alignment.Top) {
+        Text(stringResource(Res.string.recipe_aggregation), Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodySmall, color = Brand.TextDim, maxLines = 1)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Brand.Text, textAlign = TextAlign.End)
+    }
+}
+
+/** A member's part in its last round's average: its weight and drift, or why it was left out. */
+@Composable
+private fun MemberShare(m: RoundMember, modifier: Modifier = Modifier) {
+    val rejected = m.rejected
+    val text = if (rejected != null) {
+        stringResource(Res.string.member_rejected, rejected.label())
+    } else {
+        listOfNotNull(
+            m.weight?.let { stringResource(Res.string.member_weight, Fmt.pct(it, if (it < 0.1) 1 else 0)) },
+            m.drift?.let { stringResource(Res.string.member_drift, Fmt.num(it)) },
+        ).joinToString(" · ")
+    }
+    if (text.isEmpty()) return
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = if (rejected != null) Brand.Bad else Brand.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
 
 /** ‹ 1–20 of N › under a table read a page at a time. */
 @Composable

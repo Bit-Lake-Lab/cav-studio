@@ -331,7 +331,7 @@
     <string name="recipe_window">Ventana</string>
     <string name="rounds_duration">Duración</string>
     <string name="rounds_members">Instancias</string>
-    <string name="rounds_note">En naranja, el rezagado (tardó más de 1,5× la mediana); en rojo, fallo o tiempo agotado.</string>
+    <string name="rounds_note">En naranja, el rezagado (tardó más de 1,5× la mediana); en rojo, fallo o tiempo agotado; con ✕, resultado descartado de la media.</string>
     <string name="rounds_outer">Act. ext.</string>
     <string name="rounds_title">Rondas</string>
     <string name="rounds_train">Entrenamiento</string>

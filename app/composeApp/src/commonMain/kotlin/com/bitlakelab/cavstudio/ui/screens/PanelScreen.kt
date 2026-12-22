@@ -2,8 +2,10 @@ package com.bitlakelab.cavstudio.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.bitlakelab.cavstudio.api.ListQuery
 import com.bitlakelab.cavstudio.app.LocalPlatform
 import com.bitlakelab.cavstudio.data.Studio
+import com.bitlakelab.cavstudio.domain.Capacity
 import com.bitlakelab.cavstudio.domain.Fmt
 import com.bitlakelab.cavstudio.domain.Insights
 import com.bitlakelab.cavstudio.model.ActivityItem
@@ -76,6 +79,7 @@ import com.bitlakelab.cavstudio.ui.theme.Brand
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.compose.resources.stringResource
@@ -98,10 +102,11 @@ fun PanelScreen(studio: Studio, ui: UiState) {
         studio = studio, initial = ListQuery(filters = mapOf("state" to listOf("completed", "failed", "stopped")), sort = "-updated", limit = 4), key = { it.id },
     ) { q -> studio.api.runs(q).also { studio.runs.seen(it.items) } }
     val fleet = rememberPagedList<Node>(
-        studio = studio, initial = ListQuery(filters = mapOf("state" to listOf("online", "busy", "draining")), sort = "-gflops", limit = 50), key = { it.id },
+        studio = studio, initial = ListQuery(filters = mapOf("state" to FLEET_STATES), sort = "-gflops", limit = 50), key = { it.id },
     ) { q -> studio.api.nodes(q).also { studio.fleet.seen(it.items) } }
     val busy = rememberPagedList<Node>(studio = studio, initial = ListQuery(filters = mapOf("state" to listOf("busy")), limit = 1), key = { it.id }) { q -> studio.api.nodes(q) }
-    val allNodes = rememberPagedList<Node>(studio = studio, initial = ListQuery(limit = 1), key = { it.id }) { q -> studio.api.nodes(q) }
+    // the fleet's size: a revoked node is no longer part of it
+    val allNodes = rememberPagedList<Node>(studio = studio, initial = ListQuery(filters = mapOf("state" to COUNTED_STATES), limit = 1), key = { it.id }) { q -> studio.api.nodes(q) }
     val allRuns = rememberPagedList<Run>(studio = studio, initial = ListQuery(limit = 1), key = { it.id }) { q -> studio.api.runs(q) }
     val activity = rememberPagedList<ActivityItem>(studio = studio, initial = ListQuery(limit = 30), key = { it.seq.toString() }, maxLoaded = 300) { q ->
         studio.api.activity(q)
@@ -126,8 +131,13 @@ fun PanelScreen(studio: Studio, ui: UiState) {
                 }
             }
             is Event.NodeUpdated -> {
-                // the fleet card is a short top list, not a feed: a node it lacks is read in (and counted)
-                if (!fleet.patch(e.node)) { fleet.refreshSoon(); allNodes.refreshSoon() }
+                // the fleet card is a short top list, not a feed: a node it lacks is read in (and
+                // counted), one that went offline or was revoked leaves it
+                when {
+                    e.node.state.wire !in FLEET_STATES -> fleet.remove(e.node.id)
+                    !fleet.patch(e.node) -> { fleet.refreshSoon(); allNodes.refreshSoon() }
+                }
+                if (e.node.state == NodeState.Revoked) allNodes.refreshSoon()
                 busy.refresh()
             }
             is Event.NodeRemoved -> fleet.remove(e.nodeId)
@@ -141,7 +151,7 @@ fun PanelScreen(studio: Studio, ui: UiState) {
     LaunchedEffect(fleetPage.items) { studio.runs.known.ensure(fleetPage.items.mapNotNull { it.work?.runId }) }
 
     val shownFleet = fleetPage.items.take(FLEET_ROWS)
-    val gflops = fleetPage.items.sumOf { it.calibration?.cpuGflops ?: 0.0 }
+    val capacity = Capacity.of(fleetPage.items)
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(Res.string.nav_panel), stringResource(Res.string.panel_subtitle)) {
@@ -149,22 +159,24 @@ fun PanelScreen(studio: Studio, ui: UiState) {
             PrimaryButton(stringResource(Res.string.runs_new), { ui.openWizard() }, icon = Icons.Outlined.ModelTraining)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val online = status?.nodesOnline
+                val tile = Modifier.weight(1f).fillMaxHeight()
                 StatTile(
                     stringResource(Res.string.panel_online),
                     "${online ?: "—"} / ${countText(nodesPage.total, nodesPage.items.isNotEmpty())}",
-                    Modifier.weight(1f), stringResource(Res.string.panel_online_note), Brand.Good, Icons.Outlined.Dns,
+                    tile.testTag("panel-online"), stringResource(Res.string.panel_online_note), Brand.Good, Icons.Outlined.Dns,
                 )
-                StatTile(stringResource(Res.string.panel_busy), countText(busyPage.total, busyPage.items.isNotEmpty()), Modifier.weight(1f), stringResource(Res.string.panel_busy_note), Brand.Info, Icons.Outlined.Memory)
+                StatTile(stringResource(Res.string.panel_busy), countText(busyPage.total, busyPage.items.isNotEmpty()), tile, stringResource(Res.string.panel_busy_note), Brand.Info, Icons.Outlined.Memory)
                 StatTile(
-                    stringResource(Res.string.panel_active_runs), (status?.runsActive ?: activePage.items.size).toString(), Modifier.weight(1f),
+                    stringResource(Res.string.panel_active_runs), (status?.runsActive ?: activePage.items.size).toString(), tile,
                     stringResource(Res.string.panel_runs_total, countText(runsPage.total, runsPage.items.isNotEmpty())), Brand.Accent, Icons.Outlined.ModelTraining,
                 )
                 StatTile(
-                    stringResource(Res.string.panel_capacity), Fmt.num(gflops) + " GFLOPS", Modifier.weight(1f),
+                    stringResource(Res.string.panel_capacity), Fmt.num(capacity.cpuGflops) + " GFLOPS", tile.testTag("panel-capacity"),
                     if (fleetPage.hasMore) stringResource(Res.string.panel_capacity_top, fleetPage.items.size.toString()) else stringResource(Res.string.panel_capacity_note),
                     Brand.Cyan, Icons.Outlined.Bolt,
+                    content = if (capacity.gpuNodes > 0) ({ CapacityFigures(capacity) }) else null,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -233,6 +245,36 @@ fun PanelScreen(studio: Studio, ui: UiState) {
 }
 
 private const val FLEET_ROWS = 8
+
+/** The nodes of the fleet card and of the capacity: those at work or ready for it. */
+private val FLEET_STATES = listOf("online", "busy", "draining")
+
+/** The nodes the fleet counts: all but the revoked ones. */
+private val COUNTED_STATES = listOf("online", "busy", "draining", "offline")
+
+/** How many times in a row a round may fall short before the run fails (`coord::MAX_FAILED_ATTEMPTS`). */
+private const val ROUND_TRIES = 3
+
+/**
+ * CPU and accelerator capacity side by side, each in its own unit (named above the figure, so the
+ * pair fits a tile at the window's smallest width): CPU GFLOPS from the nodes' calibration, GPU
+ * TFLOPS from the device each node trains on (see [Capacity]).
+ */
+@Composable
+private fun CapacityFigures(capacity: Capacity) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        CapacityFigure(stringResource(Res.string.panel_capacity_cpu), Fmt.num(capacity.cpuGflops), "capacity-cpu")
+        CapacityFigure(stringResource(Res.string.panel_capacity_gpu), Fmt.num(capacity.gpuTflops), "capacity-gpu")
+    }
+}
+
+@Composable
+private fun CapacityFigure(unit: String, value: String, tag: String) {
+    Column(Modifier.testTag(tag)) {
+        Text(unit, style = MaterialTheme.typography.labelSmall, color = Brand.TextFaint, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.headlineMedium, color = Brand.Text, maxLines = 1)
+    }
+}
 
 /** Keeps [runId]'s rounds (and charts) loaded and current while in the composition. */
 @Composable
@@ -356,6 +398,23 @@ fun ActivityRow(item: ActivityItem) {
         "round_completed" -> Brand.Accent to stringResource(
             Res.string.activity_round_completed, num("round")?.toLong()?.toString() ?: "?", run, num("duration_ms")?.let { Fmt.duration(it.toLong()) } ?: "—",
         ) + (num("holdout_loss")?.let { " · held-out " + Fmt.fixed(it, 4) } ?: "") + (num("perplexity")?.let { " · ppl " + Fmt.num(it) } ?: "")
+        "round_short" -> {
+            val round = num("round")?.toLong()?.toString() ?: "?"
+            val usable = num("usable")?.toLong() ?: 0
+            val quorum = num("quorum")?.toLong() ?: 1
+            // under the quorum, or enough for it but too few for a trimmed mean
+            val count = if (usable < quorum) {
+                stringResource(Res.string.activity_round_short_quorum, usable.toString(), quorum.toString())
+            } else {
+                stringResource(Res.string.activity_round_short_trim, usable.toString())
+            }
+            val attempt = num("attempt")?.toLong()?.toString() ?: "?"
+            if ((data?.get("retrying") as? JsonPrimitive)?.booleanOrNull == true) {
+                Brand.Warn to stringResource(Res.string.activity_round_short_retry, run, round, count, attempt, ROUND_TRIES.toString())
+            } else {
+                Brand.Bad to stringResource(Res.string.activity_round_short_failed, run, round, count, attempt)
+            }
+        }
         "member_joined" -> Brand.Good to stringResource(Res.string.activity_member_joined, node, run)
         "member_left" -> Brand.Idle to stringResource(Res.string.activity_member_left, node, run)
         "promoted" -> Brand.Good to stringResource(Res.string.activity_promoted, run, num("round")?.toLong()?.toString() ?: "?")

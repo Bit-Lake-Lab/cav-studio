@@ -7,8 +7,18 @@
     <string name="activity_node_revoked">Instance revoked: %1$s</string>
     <string name="activity_promoted">Champion of %1$s: round %2$s</string>
     <string name="activity_round_completed">Round %1$s of %2$s · %3$s</string>
+    <string name="activity_round_short_failed">“%1$s”: round %2$s fell short (%3$s) %4$s times in a row; the run stops</string>
+    <string name="activity_round_short_quorum">%1$s of %2$s usable results</string>
+    <string name="activity_round_short_retry">“%1$s”: round %2$s fell short (%3$s), attempt %4$s of %5$s; running it again</string>
+    <string name="activity_round_short_trim">%1$s usable results, too few for the trimmed mean</string>
     <string name="activity_run_created">New training: %1$s</string>
     <string name="activity_version_created">New version %1$s of %2$s</string>
+    <string name="aggregation_distance">max distance %1$s× the median</string>
+    <string name="aggregation_max_weight">max weight %1$s</string>
+    <string name="aggregation_median">median</string>
+    <string name="aggregation_quorum">quorum %1$s</string>
+    <string name="aggregation_trimmed">trimmed mean (%1$s per end)</string>
+    <string name="aggregation_uniform">equal weights</string>
     <string name="arch_activation">Activation</string>
     <string name="arch_active_params">Active per token</string>
     <string name="arch_attention_levels">Attention levels</string>
@@ -163,6 +173,9 @@
     <string name="list_new_one">1 new — refresh</string>
     <string name="list_range">%1$s–%2$s of %3$s</string>
     <string name="list_range_many">%1$s–%2$s of many</string>
+    <string name="member_drift">drift %1$s</string>
+    <string name="member_rejected">left out: %1$s</string>
+    <string name="member_weight">weight %1$s</string>
     <string name="members_more">%1$s more</string>
     <string name="members_search">Search the training’s instances…</string>
     <string name="metric_perplexity">Perplexity</string>
@@ -176,7 +189,9 @@
     <string name="palette_sequence">Sequences</string>
     <string name="palette_transformer">Transformer</string>
     <string name="palette_vision_audio">Vision and audio</string>
-    <string name="panel_capacity_top">GFLOPS of the %1$s fastest online</string>
+    <string name="panel_capacity_cpu">CPU GFLOPS</string>
+    <string name="panel_capacity_gpu">GPU TFLOPS</string>
+    <string name="panel_capacity_top">sum of the %1$s fastest online</string>
     <string name="panel_many">many</string>
     <string name="panel_see_all">See all</string>
     <string name="picker_checkpoint">Checkpoints of “%1$s”</string>
@@ -210,6 +225,7 @@
     <string name="play_top_k">Top-k</string>
     <string name="pool_avg">Average</string>
     <string name="pool_max">Max</string>
+    <string name="recipe_aggregation">Aggregation</string>
     <string name="recipe_engine">Engine</string>
     <string name="recipe_grad_clip">Gradient clipping</string>
     <string name="recipe_lm">Language model</string>
@@ -218,6 +234,9 @@
     <string name="recipe_seq_len">Sequence length</string>
     <string name="recipe_tokenizer">Tokenizer</string>
     <string name="recipe_vocab_size">Vocabulary size</string>
+    <string name="rejection_not_finite">non-finite values</string>
+    <string name="rejection_shape">wrong shape</string>
+    <string name="rejection_too_far">too far</string>
     <string name="rounds_engine">Engine · device</string>
     <string name="run_engines_round">Engines in round %1$s</string>
     <string name="run_members_one">1 instance</string>

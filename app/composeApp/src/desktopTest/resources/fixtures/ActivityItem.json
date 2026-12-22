@@ -14,6 +14,23 @@
     }
   },
   {
+    "seq": 78,
+    "t": 1766300130000,
+    "kind": "round_short",
+    "run_id": "r_1",
+    "node_id": null,
+    "run_name": "w2v toy",
+    "node_name": null,
+    "data": {
+      "attempt": 1,
+      "quorum": 3,
+      "reason": "round 6: 2 usable results, the recipe's quorum is 3",
+      "retrying": true,
+      "round": 6,
+      "usable": 2
+    }
+  },
+  {
     "seq": 76,
     "t": 1766300100000,
     "kind": "node_state",

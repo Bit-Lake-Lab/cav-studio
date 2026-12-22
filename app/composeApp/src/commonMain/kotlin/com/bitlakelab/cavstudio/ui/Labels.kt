@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.bitlakelab.cavstudio.domain.Fmt
 import com.bitlakelab.cavstudio.model.ActivationFunction
+import com.bitlakelab.cavstudio.model.Aggregation
+import com.bitlakelab.cavstudio.model.CombineRule
 import com.bitlakelab.cavstudio.model.DatasetKind
 import com.bitlakelab.cavstudio.model.DatasetOp
 import com.bitlakelab.cavstudio.model.Layer
@@ -19,9 +21,11 @@ import com.bitlakelab.cavstudio.model.Norm2dKind
 import com.bitlakelab.cavstudio.model.NormKind
 import com.bitlakelab.cavstudio.model.PoolKind
 import com.bitlakelab.cavstudio.model.Precision
+import com.bitlakelab.cavstudio.model.Rejection
 import com.bitlakelab.cavstudio.model.RnnCell
 import com.bitlakelab.cavstudio.model.TemplateFamily
 import com.bitlakelab.cavstudio.model.TokenizerKind
+import com.bitlakelab.cavstudio.model.Weighting
 import com.bitlakelab.cavstudio.resources.*
 import com.bitlakelab.cavstudio.ui.theme.Brand
 import org.jetbrains.compose.resources.stringResource
@@ -330,6 +334,32 @@ fun DatasetOp.summary(): String = when (this) {
 }
 
 val MemberOutcome.wire: String get() = name.lowercase()
+
+@Composable
+fun Rejection.label(): String = stringResource(
+    when (this) {
+        Rejection.Shape -> Res.string.rejection_shape
+        Rejection.NotFinite -> Res.string.rejection_not_finite
+        Rejection.TooFar -> Res.string.rejection_too_far
+    },
+)
+
+/** What a recipe's [Aggregation] changes from the default, "mediana · quórum 2"; `null` for the default. */
+@Composable
+fun aggregationSummary(a: Aggregation): String? {
+    if (a.isDefault) return null
+    val parts = mutableListOf<String>()
+    when (val rule = a.rule) {
+        CombineRule.Mean -> {}
+        CombineRule.Median -> parts += stringResource(Res.string.aggregation_median)
+        is CombineRule.TrimmedMean -> parts += stringResource(Res.string.aggregation_trimmed, rule.trim.toString())
+    }
+    if (a.weighting == Weighting.Uniform) parts += stringResource(Res.string.aggregation_uniform)
+    a.maxWeight?.let { parts += stringResource(Res.string.aggregation_max_weight, Fmt.pct(it)) }
+    if (a.quorum != 1) parts += stringResource(Res.string.aggregation_quorum, a.quorum.toString())
+    if (a.maxDistanceRatio > 0) parts += stringResource(Res.string.aggregation_distance, Fmt.num(a.maxDistanceRatio))
+    return parts.joinToString(" · ")
+}
 
 /** "1 versión" or "N versiones". */
 @Composable

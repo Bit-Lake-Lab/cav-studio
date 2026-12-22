@@ -259,6 +259,18 @@ fn recipe_char_native() -> Recipe {
     }
 }
 
+/// Every weighting and combine rule, a bound on the weights, a quorum and a distance check.
+fn recipes_aggregation() -> Vec<Recipe> {
+    let base = defaults::recipe(Task::EmbeddingSgns);
+    vec![
+        Recipe {
+            aggregation: Aggregation { weighting: Weighting::Uniform, max_weight: Some(0.5), rule: CombineRule::TrimmedMean { trim: 1 }, quorum: 3, max_distance_ratio: 2.5 },
+            ..base.clone()
+        },
+        Recipe { aggregation: Aggregation { rule: CombineRule::Median, quorum: 2, ..Aggregation::default() }, ..base }
+    ]
+}
+
 fn eval(round: u32) -> EvalReport {
     EvalReport { round, holdout_loss: 2.5, neighbor_accuracy: Some(0.625), accuracy: None, perplexity: None }
 }
@@ -346,10 +358,13 @@ fn round_record() -> RoundRecord {
         started_at: 1_766_300_100_000,
         ended_at: 1_766_300_112_500,
         members: vec![
-            RoundMember { node_id: "n_7f3a".into(), outcome: MemberOutcome::Done, examples: 6400, steps: 50, batch: 128, final_loss: Some(2.25), duration_ms: 12_000, upload_bytes: 208_000, examples_per_sec: 533.5, engine: EngineKind::Pytorch, device: Some("cuda:0".into()), tokens_per_sec: Some(136_576.0) },
-            RoundMember { node_id: "n_2".into(), outcome: MemberOutcome::Failed, examples: 0, steps: 0, batch: 128, final_loss: None, duration_ms: 300, upload_bytes: 0, examples_per_sec: 0.0, engine: EngineKind::Native, device: None, tokens_per_sec: None },
-            RoundMember { node_id: "n_3".into(), outcome: MemberOutcome::Timeout, examples: 1200, steps: 10, batch: 128, final_loss: Some(3.5), duration_ms: 120_000, upload_bytes: 0, examples_per_sec: 10.0, engine: EngineKind::Native, device: None, tokens_per_sec: None },
-            RoundMember { node_id: "n_4".into(), outcome: MemberOutcome::Dropped, examples: 640, steps: 5, batch: 128, final_loss: Some(3.0), duration_ms: 5_000, upload_bytes: 0, examples_per_sec: 128.0, engine: EngineKind::Native, device: None, tokens_per_sec: None },
+            RoundMember { node_id: "n_7f3a".into(), outcome: MemberOutcome::Done, examples: 6400, steps: 50, batch: 128, final_loss: Some(2.25), duration_ms: 12_000, upload_bytes: 208_000, examples_per_sec: 533.5, engine: EngineKind::Pytorch, device: Some("cuda:0".into()), tokens_per_sec: Some(136_576.0), weight: Some(0.75), drift: Some(0.0625), rejected: None },
+            RoundMember { node_id: "n_2".into(), outcome: MemberOutcome::Failed, examples: 0, steps: 0, batch: 128, final_loss: None, duration_ms: 300, upload_bytes: 0, examples_per_sec: 0.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
+            RoundMember { node_id: "n_3".into(), outcome: MemberOutcome::Timeout, examples: 1200, steps: 10, batch: 128, final_loss: Some(3.5), duration_ms: 120_000, upload_bytes: 0, examples_per_sec: 10.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
+            RoundMember { node_id: "n_4".into(), outcome: MemberOutcome::Dropped, examples: 640, steps: 5, batch: 128, final_loss: Some(3.0), duration_ms: 5_000, upload_bytes: 0, examples_per_sec: 128.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
+            RoundMember { node_id: "n_5".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(9.5), duration_ms: 11_000, upload_bytes: 208_000, examples_per_sec: 290.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: Some(4.5), rejected: Some(Rejection::TooFar) },
+            RoundMember { node_id: "n_6".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: None, duration_ms: 11_500, upload_bytes: 208_000, examples_per_sec: 278.25, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::NotFinite) },
+            RoundMember { node_id: "n_8".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(2.5), duration_ms: 10_500, upload_bytes: 1_024, examples_per_sec: 304.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::Shape) },
         ],
         train_loss: Some(2.25),
         eval: Some(eval(5)),
@@ -427,6 +442,16 @@ fn activity() -> Vec<ActivityItem> {
             run_name: Some("w2v toy".into()),
             node_name: None,
             data: serde_json::json!({"round": 5, "duration_ms": 12500, "holdout_loss": 2.5}),
+        },
+        ActivityItem {
+            seq: 78,
+            t: 1_766_300_130_000,
+            kind: "round_short".into(),
+            run_id: Some("r_1".into()),
+            node_id: None,
+            run_name: Some("w2v toy".into()),
+            node_name: None,
+            data: serde_json::json!({"round": 6, "usable": 2, "quorum": 3, "attempt": 1, "retrying": true, "reason": "round 6: 2 usable results, the recipe's quorum is 3"}),
         },
         ActivityItem {
             seq: 76,
@@ -647,7 +672,9 @@ fn main() {
         total: Some(2000),
         categories: BTreeMap::from([("cat".to_string(), "animals".to_string()), ("red".to_string(), "colors".to_string())]),
     }]);
-    write(dir, "Recipe", &[defaults::recipe(Task::EmbeddingSgns), recipe_contrastive_cosine(), recipe_constant(), recipe_lm(), recipe_lm_pytorch(), recipe_char_native()]);
+    let mut recipes = vec![defaults::recipe(Task::EmbeddingSgns), recipe_contrastive_cosine(), recipe_constant(), recipe_lm(), recipe_lm_pytorch(), recipe_char_native()];
+    recipes.extend(recipes_aggregation());
+    write(dir, "Recipe", &recipes);
     write(dir, "Presets", &[
         defaults::presets(Task::EmbeddingSgns),
         defaults::presets(Task::EmbeddingContrastive),

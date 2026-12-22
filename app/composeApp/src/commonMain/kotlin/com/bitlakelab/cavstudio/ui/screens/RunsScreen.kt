@@ -717,6 +717,8 @@ private fun ReviewStep(
                 "seq ${lm.seqLen} · ${recipe.tokenizer.kind.label()} ${recipe.tokenizer.vocabSize} · ${recipe.engine.label()} · ${recipe.precision.label()}",
             )
         }
+        // a branch keeps its parent's aggregation: the review says so when it is not the default
+        AggregationLine(recipe.aggregation)
         com.bitlakelab.cavstudio.ui.components.KeyValue(
             stringResource(Res.string.nav_instances),
             if (auto) stringResource(Res.string.wizard_auto) else chosen.joinToString(", ") { it.name },

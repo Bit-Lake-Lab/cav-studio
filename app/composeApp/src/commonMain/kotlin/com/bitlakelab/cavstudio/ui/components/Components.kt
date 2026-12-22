@@ -117,9 +117,17 @@ fun Mono(text: String, modifier: Modifier = Modifier, color: Color = Brand.Text,
     )
 }
 
-/** A key figure: caption, big value, optional note. */
+/** A key figure: caption, big value (or [content] in its place), optional note. */
 @Composable
-fun StatTile(label: String, value: String, modifier: Modifier = Modifier, note: String? = null, accent: Color = Brand.Accent, icon: ImageVector? = null) {
+fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    accent: Color = Brand.Accent,
+    icon: ImageVector? = null,
+    content: (@Composable () -> Unit)? = null,
+) {
     Panel(modifier, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
@@ -130,8 +138,8 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, note: 
             }
             Caption(label)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(value, style = MaterialTheme.typography.headlineMedium, color = Brand.Text, maxLines = 1)
+        Spacer(Modifier.height(if (content != null) 4.dp else 10.dp))
+        if (content != null) content() else Text(value, style = MaterialTheme.typography.headlineMedium, color = Brand.Text, maxLines = 1)
         if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Brand.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
