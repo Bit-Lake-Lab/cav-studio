@@ -219,6 +219,7 @@ impl Engine for RealEngine {
     fn infer(
         &self,
         spec: &ArchitectureSpec,
+        recipe: &Recipe,
         vocab: &VocabRef,
         data: &DatasetRef,
         w: &[u8],
@@ -226,7 +227,10 @@ impl Engine for RealEngine {
         round: u32,
     ) -> EngineResult<InferResponse> {
         let (v, c) = (self.vocab(vocab)?, self.content(data)?);
-        eng::infer::infer(spec, &v, &c, &weights(w)?, op, round).map_err(e)
+        // A language model reads no further back than the windows it was
+        // trained on.
+        let context = recipe.lm.as_ref().map(|lm| lm.seq_len as usize);
+        eng::infer::infer_with(spec, &v, &c, &weights(w)?, op, round, context).map_err(e)
     }
 
     fn embeddings_tsv(

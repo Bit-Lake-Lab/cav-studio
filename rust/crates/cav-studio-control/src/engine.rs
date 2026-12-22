@@ -185,6 +185,7 @@ pub trait Engine: Send + Sync + 'static {
     fn infer(
         &self,
         spec: &ArchitectureSpec,
+        recipe: &Recipe,
         vocab: &VocabRef,
         data: &DatasetRef,
         weights: &[u8],

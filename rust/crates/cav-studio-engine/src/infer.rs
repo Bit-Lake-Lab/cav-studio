@@ -55,6 +55,21 @@ pub fn infer(
     op: &InferOp,
     round: u32,
 ) -> Result<InferResponse> {
+    infer_with(spec, vocab, data, weights, op, round, None)
+}
+
+/// [`infer`] for a language model trained on windows of `context` tokens:
+/// generation and perplexity never look further back than that, because the
+/// model has never seen longer contexts and degrades past them.
+pub fn infer_with(
+    spec: &ArchitectureSpec,
+    vocab: &Tokenizer,
+    data: &DatasetContent,
+    weights: &Weights,
+    op: &InferOp,
+    round: u32,
+    context: Option<usize>,
+) -> Result<InferResponse> {
     let view = View::new(spec, vocab, weights)?;
     let lm = spec.task == Task::CausalLm;
     match op {
@@ -76,6 +91,7 @@ pub fn infer(
                 view.tensors(),
                 prompt,
                 pairs,
+                context,
                 if *max_tokens == 0 {
                     64
                 } else {
@@ -94,7 +110,7 @@ pub fn infer(
             })
         }
         InferOp::Perplexity { text } => {
-            let (value, tokens) = perplexity(spec, vocab, view.tensors(), text)?;
+            let (value, tokens) = perplexity(spec, vocab, view.tensors(), text, context)?;
             Ok(InferResponse::Perplexity {
                 round,
                 value,
@@ -248,6 +264,7 @@ pub(crate) fn generate(
     tensors: &BTreeMap<String, Tensor>,
     prompt: &str,
     pairs: bool,
+    context: Option<usize>,
     max_tokens: u32,
     temperature: f64,
     top_k: u32,
@@ -257,9 +274,7 @@ pub(crate) fn generate(
         return Err(invalid("temperature must be ≥ 0"));
     }
     let model = Net::new(spec, tensors)?;
-    let window = net::max_positions(spec)
-        .unwrap_or(MAX_CONTEXT)
-        .min(MAX_CONTEXT);
+    let window = window(spec, context, MAX_CONTEXT);
     let mut ctx = lm_context(tok, prompt, pairs);
     let (pad, eos) = (tok.pad_id(), tok.eos_id());
     let specials = tok.has_specials();
@@ -321,17 +336,32 @@ fn pick(
     *order.last().expect("non-empty") as u32
 }
 
+/// Tokens of context a language model reads: its position limit if it has
+/// one, the training window if known, else `fallback`; never past
+/// [`MAX_CONTEXT`] and never below one token.
+fn window(spec: &ArchitectureSpec, context: Option<usize>, fallback: usize) -> usize {
+    bound(net::max_positions(spec), context, fallback)
+}
+
+fn bound(max_positions: Option<usize>, context: Option<usize>, fallback: usize) -> usize {
+    let limit = max_positions.unwrap_or(fallback);
+    let limit = match context {
+        Some(c) if c > 0 => limit.min(c),
+        _ => limit,
+    };
+    limit.clamp(1, MAX_CONTEXT)
+}
+
 /// Perplexity of `text` and the number of tokens scored.
 pub(crate) fn perplexity(
     spec: &ArchitectureSpec,
     tok: &Tokenizer,
     tensors: &BTreeMap<String, Tensor>,
     text: &str,
+    context: Option<usize>,
 ) -> Result<(f64, usize)> {
     let model = Net::new(spec, tensors)?;
-    let window = net::max_positions(spec)
-        .unwrap_or(PERPLEXITY_WINDOW)
-        .min(MAX_CONTEXT);
+    let window = window(spec, context, PERPLEXITY_WINDOW);
     let eos = tok.eos_id();
     let mut stream = vec![eos];
     stream.extend(tok.encode(text));
@@ -651,5 +681,20 @@ mod tests {
             Some(1.0 / 3.0)
         );
         assert_eq!(neighbor_accuracy(&v[..1], &["a"], 5), None);
+    }
+
+    #[test]
+    fn a_language_model_reads_no_further_than_it_was_trained() {
+        // Rotary positions (no limit): the training window bounds it.
+        assert_eq!(bound(None, Some(64), PERPLEXITY_WINDOW), 64);
+        assert_eq!(bound(None, Some(64), MAX_CONTEXT), 64);
+        // Unknown window: the old fallbacks.
+        assert_eq!(bound(None, None, PERPLEXITY_WINDOW), PERPLEXITY_WINDOW);
+        assert_eq!(bound(None, Some(0), MAX_CONTEXT), MAX_CONTEXT);
+        // Learned positions are a hard limit, even under a longer window.
+        assert_eq!(bound(Some(128), Some(256), MAX_CONTEXT), 128);
+        assert_eq!(bound(Some(128), Some(64), MAX_CONTEXT), 64);
+        // Never past MAX_CONTEXT.
+        assert_eq!(bound(None, Some(100_000), MAX_CONTEXT), MAX_CONTEXT);
     }
 }

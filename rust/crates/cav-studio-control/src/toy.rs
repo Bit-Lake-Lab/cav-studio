@@ -528,6 +528,7 @@ impl Engine for ToyEngine {
     fn infer(
         &self,
         _spec: &ArchitectureSpec,
+        _recipe: &Recipe,
         _vocab: &VocabRef,
         _data: &DatasetRef,
         weights: &[u8],
