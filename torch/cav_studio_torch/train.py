@@ -30,9 +30,11 @@ from . import model as M
 from . import shard as SH
 from . import spec as S
 from . import weights as W
-from .errors import InvalidInput
+from .errors import Cancelled, InvalidInput
 
 Emit = Callable[[dict[str, Any]], None]
+#: Asked between steps; True stops the job with `Cancelled` (`serve`).
+ShouldStop = Callable[[], bool]
 
 
 @dataclass(frozen=True)
@@ -373,9 +375,16 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def train(job: Job, emit: Emit) -> dict[str, Any]:
+def train(job: Job, emit: Emit, should_stop: ShouldStop | None = None) -> dict[str, Any]:
     """Runs the job's inner steps, writes `weights_out` (and `state_out`) and
-    returns the `done` line."""
+    returns the `done` line. `should_stop` is asked before each step and
+    before the outputs are written; when it says so the job ends with
+    `Cancelled` and writes nothing."""
+
+    def check() -> None:
+        if should_stop is not None and should_stop():
+            raise Cancelled()
+
     if job.weights_out is None:
         raise InvalidInput("job: missing weights_out")
     if job.threads:
@@ -399,6 +408,7 @@ def train(job: Job, emit: Emit) -> dict[str, Any]:
     losses: list[float] = []
     seq_len = p.seq_len or 0
     for step in range(1, job.steps + 1):
+        check()
         t0 = time.perf_counter()
         batch = p.task.sample(job.batch, rng)
         with autocast(dev, prec):
@@ -427,6 +437,7 @@ def train(job: Job, emit: Emit) -> dict[str, Any]:
                 "t": now_ms(),
             }
         )
+    check()
     if not W.all_finite(model):
         raise InvalidInput("the weights became non-finite; lower the learning rate")
     W.save(model, job.weights_out)

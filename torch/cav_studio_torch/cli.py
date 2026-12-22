@@ -3,14 +3,19 @@
     python -m cav_studio_torch probe
     python -m cav_studio_torch train --job job.json
     python -m cav_studio_torch loss --job job.json
+    python -m cav_studio_torch serve [--idle-exit-secs N]
 
 Every line on stdout is one JSON object with a `type`: `probe` prints one
 `EngineInfo`; `train` prints `start`, maybe `warning`, one `step` per step and
 `done`; `loss` prints `loss`. On failure the last line is
 `{"type": "error", "message"}` and the exit code is 2 for input the worker
 cannot use (the message is for a user) or 1 for anything else. Diagnostics go
-to stderr. The agent stops a unit by terminating the process; outputs are
-written with a rename, so a stopped worker leaves no partial file.
+to stderr. Outputs are written with a rename, so a worker stopped midway
+leaves no partial file.
+
+`train` runs one unit in a fresh process (tests and debugging use it); the
+agent keeps one `serve` process and sends it its units, one JSON line each
+(see `serve.py`).
 """
 
 from __future__ import annotations
@@ -18,11 +23,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import traceback
 from typing import Any
 
-from .errors import EXIT_FAILED, EXIT_INVALID, InvalidInput
+from .errors import EXIT_FAILED, EXIT_INVALID, EXIT_STOPPED, InvalidInput
 
 
 def _clean(v: Any) -> Any:
@@ -45,7 +51,19 @@ def _parser() -> argparse.ArgumentParser:
     for name, what in (("train", "train a work unit"), ("loss", "first-batch loss of the weights (parity)")):
         c = sub.add_parser(name, help=what)
         c.add_argument("--job", required=True, help="the job JSON file")
+    serve = sub.add_parser("serve", help="train the units read from stdin, one JSON line each, in one process")
+    serve.add_argument(
+        "--idle-exit-secs", type=float, default=0.0, help="exit after this long without a job (0: never)"
+    )
     return p
+
+
+def error_message(e: Exception) -> str:
+    """The `error` line of an unexpected failure: its type and first line."""
+    msg = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+    if "out of memory" in str(e).lower():
+        msg = f"out of memory: {msg}; lower the batch or the model size"
+    return f"{type(e).__name__}: {msg}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,6 +81,15 @@ def main(argv: list[str] | None = None) -> int:
             from .train import read_job, train
 
             emit(train(read_job(args.job), emit))
+        elif args.command == "serve":
+            from .serve import serve
+
+            try:
+                return serve(sys.stdin, max(args.idle_exit_secs, 0.0))
+            except BrokenPipeError:
+                # The agent is gone: nobody reads what is left to say.
+                sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - lives until exit
+                return 0
         else:
             from .train import first_batch_loss, read_job
 
@@ -74,11 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_INVALID
     except KeyboardInterrupt:
         emit({"type": "error", "message": "interrupted"})
-        return 130
+        return EXIT_STOPPED
     except Exception as e:  # anything else is a failure of the worker or the device
         traceback.print_exc(file=sys.stderr)
-        msg = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-        if "out of memory" in str(e).lower():
-            msg = f"out of memory: {msg}; lower the batch or the model size"
-        emit({"type": "error", "message": f"{type(e).__name__}: {msg}"})
+        emit({"type": "error", "message": error_message(e)})
         return EXIT_FAILED

@@ -1,5 +1,7 @@
 //! The agent's side of the PyTorch worker, with fake workers (shell scripts
-//! that speak the protocol): lines, results, exit codes, stopping, probing.
+//! that speak the protocol): lines, results, exit codes, stopping, probing,
+//! and the `serve` process kept between units (reused, cancelled, replaced
+//! when it exits or crashes, killed at shutdown).
 
 #![cfg(unix)]
 
@@ -89,13 +91,38 @@ impl Fixture {
         self.dir.path()
     }
 
-    /// A fake `python` running `body` with `$cmd` (probe/train) and `$job`
-    /// (the job file) set; `$T` is the test's directory.
+    /// A fake `python`. For `probe` it runs `body` once with `$cmd` set. For
+    /// `serve` it says `ready`, then reads units from stdin and runs `body`
+    /// for each with `$id`, `$job` (the job file) and `$dir` (its directory)
+    /// set, and writes the unit's `end` (`body` may `exit` instead, or
+    /// `continue` after an `end` of its own). Cancel lines are appended to
+    /// `$T/cancels` and skipped; each unit appends the worker's pid to
+    /// `$T/pids`. `$T` is the test's directory.
     fn worker(&self, body: &str) -> PathBuf {
         let p = self.path().join("python");
         let script = format!(
-            "#!/bin/sh\nT='{}'\ncmd=\"$3\"\njob=\"$5\"\ndir=$(dirname \"$job\")\n{body}\n",
-            self.path().display()
+            r#"#!/bin/sh
+T='{dir}'
+cmd="$3"
+if [ "$cmd" != serve ]; then
+{body}
+exit 0
+fi
+echo "$*" > "$T/args"
+echo '{{"type":"ready","torch":"fake"}}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"cancel"'*) echo "$line" >> "$T/cancels"; continue ;;
+  esac
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  job=$(printf '%s\n' "$line" | sed -n 's/.*"job":"\([^"]*\)".*/\1/p')
+  dir=$(dirname "$job")
+  echo $$ >> "$T/pids"
+{body}
+  echo "{{\"type\":\"end\",\"id\":\"$id\",\"status\":\"done\",\"code\":0}}"
+done
+"#,
+            dir = self.path().display()
         );
         std::fs::write(&p, script).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -193,7 +220,13 @@ fn a_unit_runs_through_the_worker() {
         "{pythonpath}"
     );
     assert!(worker.join("cav_studio_torch/train.py").exists());
+    assert!(worker.join("cav_studio_torch/serve.py").exists());
     assert!(worker.join("cav_studio_torch/__main__.py").exists());
+    let args = std::fs::read_to_string(f.path().join("args")).unwrap();
+    assert_eq!(
+        args.trim(),
+        "-m cav_studio_torch serve --idle-exit-secs 300"
+    );
     // The work directory is removed afterwards.
     assert!(!f.path().join("data").join(WORK_DIR).join("w_1").exists());
 
@@ -308,6 +341,7 @@ echo '{"type":"done","examples":1,"steps":1,"final_loss":1.0}'"#,
 fn alive(pid: &str) -> bool {
     std::process::Command::new("kill")
         .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
 }
@@ -364,6 +398,218 @@ fn a_step_callback_saying_stop_terminates_the_worker() {
     // Not the 30 s the worker would still sleep (timed from its first step).
     let took = first.unwrap().elapsed();
     assert!(took < Duration::from_secs(10), "{took:?}");
+}
+
+fn pids(f: &Fixture) -> Vec<String> {
+    std::fs::read_to_string(f.path().join("pids"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+const END: &str = r#"echo "{\"type\":\"end\",\"id\":\"$id\",\"status\":\"done\",\"code\":0}""#;
+
+#[test]
+fn units_go_to_one_worker() {
+    let f = fixture();
+    let t = f.trainer(&format!("{STEPS}{OK}"));
+    assert_eq!(
+        t.worker_pid(),
+        None,
+        "started on the first unit, not before"
+    );
+    for _ in 0..3 {
+        let out = t.run_unit(f.input(None), &mut |_| true).unwrap();
+        assert_eq!(out.steps, 3);
+    }
+    let p = pids(&f);
+    assert_eq!(p.len(), 3);
+    assert!(p.iter().all(|x| *x == p[0]), "one process: {p:?}");
+    assert_eq!(t.worker_pid().map(|x| x.to_string()), Some(p[0].clone()));
+    assert!(alive(&p[0]));
+    drop(t);
+    assert!(!alive(&p[0]), "the worker goes with its trainer");
+}
+
+#[test]
+fn a_cancelled_unit_keeps_its_worker() {
+    let f = fixture();
+    // The first unit waits after its steps for the agent's next line (the
+    // cancel) and ends as cancelled; the others train.
+    let t = f.trainer(&format!(
+        r#"{STEPS}
+if [ ! -e "$T/once" ]; then
+  touch "$T/once"
+  IFS= read -r next
+  echo "$next" >> "$T/cancels"
+  echo "{{\"type\":\"end\",\"id\":\"$id\",\"status\":\"cancelled\",\"code\":130}}"
+  continue
+fi
+{OK}"#
+    ));
+    let mut seen = 0;
+    let mut stopped_at: Option<Instant> = None;
+    let err = t
+        .run_unit(f.input(None), &mut |_| {
+            seen += 1;
+            if seen < 2 {
+                return true;
+            }
+            stopped_at = Some(Instant::now());
+            false
+        })
+        .unwrap_err();
+    assert_eq!(err, TrainError::Aborted);
+    // Ended by the worker's answer, not by the kill after the grace (3 s).
+    let took = stopped_at.unwrap().elapsed();
+    assert!(took < Duration::from_millis(2500), "{took:?}");
+    let cancels = std::fs::read_to_string(f.path().join("cancels")).unwrap();
+    assert!(
+        cancels.contains(r#""type":"cancel""#) && cancels.contains(r#""id":"w_1""#),
+        "{cancels}"
+    );
+    let before = t.worker_pid().expect("the worker is kept");
+    let out = t.run_unit(f.input(None), &mut |_| true).unwrap();
+    assert_eq!(out.steps, 3);
+    assert_eq!(t.worker_pid(), Some(before));
+    let p = pids(&f);
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[0], p[1]);
+}
+
+#[test]
+fn a_worker_that_exited_between_units_is_replaced() {
+    let f = fixture();
+    // One unit per process: it ends its unit, then exits.
+    let t = f.trainer(&format!("{STEPS}{OK}{END}\nexit 0"));
+    for _ in 0..3 {
+        t.run_unit(f.input(None), &mut |_| true).unwrap();
+    }
+    let p = pids(&f);
+    assert_eq!(p.len(), 3);
+    assert!(p[0] != p[1] && p[1] != p[2], "{p:?}");
+}
+
+#[test]
+fn a_crash_fails_the_unit_and_the_next_gets_a_fresh_worker() {
+    let f = fixture();
+    let t = f.trainer(&format!(
+        r#"{STEPS}
+if [ ! -e "$T/once" ]; then touch "$T/once"; echo 'segfault' >&2; kill -9 $$; fi
+{OK}"#
+    ));
+    let TrainError::Failed(m) = t.run_unit(f.input(None), &mut |_| true).unwrap_err() else {
+        panic!("not a failure")
+    };
+    assert!(m.starts_with("the PyTorch worker was killed"), "{m}");
+    assert!(m.ends_with("segfault"), "{m}");
+    t.run_unit(f.input(None), &mut |_| true).unwrap();
+    let p = pids(&f);
+    assert_eq!(p.len(), 2);
+    assert_ne!(p[0], p[1]);
+}
+
+#[test]
+fn an_end_with_code_2_keeps_the_worker_and_code_1_replaces_it() {
+    let f = fixture();
+    let t = f.trainer(&format!(
+        r#"n=$(wc -l < "$T/pids" | tr -d ' ')
+if [ "$n" = 1 ]; then
+  echo '{{"type":"error","message":"batch must be at least 1"}}'
+  echo "{{\"type\":\"end\",\"id\":\"$id\",\"status\":\"error\",\"code\":2}}"
+  continue
+fi
+if [ "$n" = 2 ]; then
+  echo 'Traceback (most recent call last):' >&2
+  echo '{{"type":"error","message":"RuntimeError: MPS backend out of memory"}}'
+  echo "{{\"type\":\"end\",\"id\":\"$id\",\"status\":\"error\",\"code\":1}}"
+  exit 1
+fi
+{STEPS}{OK}"#
+    ));
+    let err = t.run_unit(f.input(None), &mut |_| true).unwrap_err();
+    assert_eq!(err, TrainError::Failed("batch must be at least 1".into()));
+    let err = t.run_unit(f.input(None), &mut |_| true).unwrap_err();
+    assert_eq!(
+        err,
+        TrainError::Failed(
+            "the PyTorch worker failed: RuntimeError: MPS backend out of memory".into()
+        )
+    );
+    assert_eq!(t.worker_pid(), None, "a worker that failed is not kept");
+    t.run_unit(f.input(None), &mut |_| true).unwrap();
+    let p = pids(&f);
+    assert_eq!(p.len(), 3);
+    assert_eq!(p[0], p[1], "code 2: the same worker");
+    assert_ne!(p[1], p[2], "code 1: a fresh one");
+}
+
+#[test]
+fn shutdown_kills_the_worker_and_stops_the_unit_at_once() {
+    let f = fixture();
+    let t = Arc::new(f.trainer(&format!("{STEPS}\nsleep 30\n{OK}")));
+    let t2 = t.clone();
+    let steps = Arc::new(AtomicUsize::new(0));
+    let s2 = steps.clone();
+    std::thread::spawn(move || {
+        while s2.load(Ordering::SeqCst) < 3 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        t2.shutdown();
+    });
+    let mut first: Option<Instant> = None;
+    let err = t
+        .run_unit(f.input(None), &mut |_| {
+            first.get_or_insert_with(Instant::now);
+            steps.fetch_add(1, Ordering::SeqCst);
+            true
+        })
+        .unwrap_err();
+    assert_eq!(err, TrainError::Aborted);
+    // Killed without the cancel's grace.
+    let took = first.unwrap().elapsed();
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    let p = pids(&f);
+    assert!(!alive(&p[0]), "the worker {} still runs", p[0]);
+    assert_eq!(t.worker_pid(), None);
+    let err = t.run_unit(f.input(None), &mut |_| true).unwrap_err();
+    assert_eq!(err, TrainError::Aborted, "no unit after shutdown");
+    assert_eq!(pids(&f).len(), 1);
+}
+
+#[test]
+fn the_same_shard_is_cut_once() {
+    let f = fixture();
+    let t = f.trainer(&format!("{STEPS}{OK}"));
+    t.run_unit(f.input(None), &mut |_| true).unwrap();
+    let first = std::fs::read(f.path().join("shard.safetensors")).unwrap();
+    // Another round, another unit: same inputs, same shard.
+    let mut unit = f.unit.clone();
+    unit.id = "w_2".into();
+    unit.round = 2;
+    unit.batch = 7;
+    let input = InnerInput {
+        unit: &unit,
+        ..f.input(None)
+    };
+    t.run_unit(input, &mut |_| true).unwrap();
+    assert_eq!(
+        std::fs::read(f.path().join("shard.safetensors")).unwrap(),
+        first
+    );
+    // Another shard of the dataset: cut again.
+    unit.id = "w_3".into();
+    unit.shard = Shard { index: 1, count: 2 };
+    let input = InnerInput {
+        unit: &unit,
+        ..f.input(None)
+    };
+    t.run_unit(input, &mut |_| true).unwrap();
+    assert_ne!(
+        std::fs::read(f.path().join("shard.safetensors")).unwrap(),
+        first
+    );
 }
 
 #[test]

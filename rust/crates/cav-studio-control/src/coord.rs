@@ -960,8 +960,13 @@ pub fn round_record(
                 .map(|m| m.duration_ms)
                 .unwrap_or_else(|| u.claimed_at.map(|c| (now - c).max(0) as u64).unwrap_or(0));
             let examples = meta.map(|m| m.examples).unwrap_or(0);
-            let examples_per_sec = if duration_ms > 0 {
-                examples as f64 * 1000.0 / duration_ms as f64
+            // Speeds are over the steps' time when the agent measured it, so
+            // what a unit spent before its first step (inputs, starting the
+            // engine, the device's warm-up) does not count against `by_speed`.
+            let train_ms = meta.and_then(|m| m.train_ms).filter(|t| *t > 0);
+            let time_ms = train_ms.unwrap_or(duration_ms);
+            let examples_per_sec = if time_ms > 0 {
+                examples as f64 * 1000.0 / time_ms as f64
             } else {
                 0.0
             };
@@ -979,12 +984,13 @@ pub fn round_record(
                     .and_then(|m| m.device.clone())
                     .or_else(|| u.device.clone()),
                 tokens_per_sec: meta.and_then(|m| {
-                    engines::tokens_per_sec(task, seq_len, m.tokens, examples_per_sec, duration_ms)
+                    engines::tokens_per_sec(task, seq_len, m.tokens, examples_per_sec, time_ms)
                 }),
                 examples_per_sec,
                 weight: verdict(&u.node_id).map(|v| v.weight),
                 drift: verdict(&u.node_id).and_then(|v| v.drift),
                 rejected: verdict(&u.node_id).and_then(|v| v.rejected),
+                train_ms,
             }
         })
         .collect();

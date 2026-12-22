@@ -358,13 +358,13 @@ fn round_record() -> RoundRecord {
         started_at: 1_766_300_100_000,
         ended_at: 1_766_300_112_500,
         members: vec![
-            RoundMember { node_id: "n_7f3a".into(), outcome: MemberOutcome::Done, examples: 6400, steps: 50, batch: 128, final_loss: Some(2.25), duration_ms: 12_000, upload_bytes: 208_000, examples_per_sec: 533.5, engine: EngineKind::Pytorch, device: Some("cuda:0".into()), tokens_per_sec: Some(136_576.0), weight: Some(0.75), drift: Some(0.0625), rejected: None },
-            RoundMember { node_id: "n_2".into(), outcome: MemberOutcome::Failed, examples: 0, steps: 0, batch: 128, final_loss: None, duration_ms: 300, upload_bytes: 0, examples_per_sec: 0.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
-            RoundMember { node_id: "n_3".into(), outcome: MemberOutcome::Timeout, examples: 1200, steps: 10, batch: 128, final_loss: Some(3.5), duration_ms: 120_000, upload_bytes: 0, examples_per_sec: 10.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
-            RoundMember { node_id: "n_4".into(), outcome: MemberOutcome::Dropped, examples: 640, steps: 5, batch: 128, final_loss: Some(3.0), duration_ms: 5_000, upload_bytes: 0, examples_per_sec: 128.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None },
-            RoundMember { node_id: "n_5".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(9.5), duration_ms: 11_000, upload_bytes: 208_000, examples_per_sec: 290.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: Some(4.5), rejected: Some(Rejection::TooFar) },
-            RoundMember { node_id: "n_6".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: None, duration_ms: 11_500, upload_bytes: 208_000, examples_per_sec: 278.25, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::NotFinite) },
-            RoundMember { node_id: "n_8".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(2.5), duration_ms: 10_500, upload_bytes: 1_024, examples_per_sec: 304.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::Shape) },
+            RoundMember { node_id: "n_7f3a".into(), outcome: MemberOutcome::Done, examples: 6400, steps: 50, batch: 128, final_loss: Some(2.25), duration_ms: 12_000, upload_bytes: 208_000, examples_per_sec: 533.5, engine: EngineKind::Pytorch, device: Some("cuda:0".into()), tokens_per_sec: Some(136_576.0), weight: Some(0.75), drift: Some(0.0625), rejected: None, train_ms: Some(9_600) },
+            RoundMember { node_id: "n_2".into(), outcome: MemberOutcome::Failed, examples: 0, steps: 0, batch: 128, final_loss: None, duration_ms: 300, upload_bytes: 0, examples_per_sec: 0.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None, train_ms: None },
+            RoundMember { node_id: "n_3".into(), outcome: MemberOutcome::Timeout, examples: 1200, steps: 10, batch: 128, final_loss: Some(3.5), duration_ms: 120_000, upload_bytes: 0, examples_per_sec: 10.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None, train_ms: None },
+            RoundMember { node_id: "n_4".into(), outcome: MemberOutcome::Dropped, examples: 640, steps: 5, batch: 128, final_loss: Some(3.0), duration_ms: 5_000, upload_bytes: 0, examples_per_sec: 128.0, engine: EngineKind::Native, device: None, tokens_per_sec: None , weight: None, drift: None, rejected: None, train_ms: None },
+            RoundMember { node_id: "n_5".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(9.5), duration_ms: 11_000, upload_bytes: 208_000, examples_per_sec: 290.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: Some(4.5), rejected: Some(Rejection::TooFar), train_ms: None },
+            RoundMember { node_id: "n_6".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: None, duration_ms: 11_500, upload_bytes: 208_000, examples_per_sec: 278.25, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::NotFinite), train_ms: None },
+            RoundMember { node_id: "n_8".into(), outcome: MemberOutcome::Done, examples: 3200, steps: 50, batch: 64, final_loss: Some(2.5), duration_ms: 10_500, upload_bytes: 1_024, examples_per_sec: 304.75, engine: EngineKind::Native, device: Some("cpu".into()), tokens_per_sec: None, weight: Some(0.0), drift: None, rejected: Some(Rejection::Shape), train_ms: None },
         ],
         train_loss: Some(2.25),
         eval: Some(eval(5)),
@@ -809,8 +809,8 @@ fn main() {
     write(dir, "WorkMetrics", &[WorkMetrics { points: vec![StepPoint { step: 1, loss: 4.5, lr: 0.01, examples_per_sec: 512.5, t: 1 }], system: Some(sample_system(1)) }, WorkMetrics { points: vec![], system: None }]);
     write(dir, "WorkLeaseResponse", &[WorkLeaseResponse { keep_going: true }]);
     write(dir, "WorkResultMeta", &[
-        WorkResultMeta { examples: 6400, steps: 50, final_loss: 2.25, duration_ms: 12_000, engine: EngineKind::Native, device: None, tokens: None },
-        WorkResultMeta { examples: 640, steps: 50, final_loss: 3.25, duration_ms: 12_000, engine: EngineKind::Pytorch, device: Some("mps".into()), tokens: Some(163_840) },
+        WorkResultMeta { examples: 6400, steps: 50, final_loss: 2.25, duration_ms: 12_000, engine: EngineKind::Native, device: None, tokens: None, train_ms: None },
+        WorkResultMeta { examples: 640, steps: 50, final_loss: 3.25, duration_ms: 12_000, engine: EngineKind::Pytorch, device: Some("mps".into()), tokens: Some(163_840), train_ms: Some(1_500) },
     ]);
     write(dir, "WorkFailure", &[WorkFailure { error: "out of memory".into() }]);
     println!("fixtures written to {}", dir.display());

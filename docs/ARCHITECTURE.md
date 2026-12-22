@@ -39,7 +39,9 @@ optimizer state.
    take effect only here). If fewer than `min_nodes` members are online the
    run waits. Each member gets a work unit: shard `i` of `n`, batch =
    its share of `global_batch` (equal, or proportional to the examples/s it
-   measured in the previous round with `balance = by_speed`, never below 1),
+   measured in the previous round with `balance = by_speed`, never below 1;
+   examples/s over the time of its steps, `WorkResultMeta.train_ms`, so what
+   a unit spends before its first step does not count against it),
    `steps = inner_steps`, the round's inner LR (schedule over rounds, warmup
    first), and a seed derived from `(recipe.seed, round, shard.index)`.
 2. **Inner steps (agent).** The agent loads θ, keeps its own AdamW state for
@@ -455,14 +457,38 @@ and treats PyTorch as present when `probe` succeeds. Commands:
 - `probe` → one JSON line, an `EngineInfo` (`kind: "pytorch"`, torch version,
   devices: `cuda:N`/ROCm, `mps`, `xpu:N`, `cpu`, each with its throughput from
   a short matmul).
-- `train --job job.json` → trains a work unit. `job.json`:
+- `train --job job.json` → trains a work unit in a fresh process (tests and
+  debugging; the agent uses `serve`). `job.json`:
   `{"spec", "recipe", "steps", "batch", "lr", "seed", "device", "num_labels",
   "shard", "weights_in", "state_in", "weights_out", "state_out", "threads"}`
   (paths; `state_in` may be null). Prints JSON lines:
   `{"type":"step","step","loss","lr","examples_per_sec","tokens_per_sec","t"}`
   per step, then `{"type":"done","examples","steps","final_loss","tokens"}`;
   on failure `{"type":"error","message"}` and exit code 2 for invalid input,
-  1 otherwise. The agent stops a unit by terminating the process.
+  1 otherwise.
+- `serve [--idle-exit-secs N]` → the long-lived worker: trains the units it
+  reads on stdin, one at a time, in one process, so importing PyTorch,
+  starting the device and its first kernels are paid once rather than per
+  unit (seconds; on a Mac's GPU more than a short unit's steps). One JSON
+  object per line on stdin: `{"type":"train","id","job"}` (`job`: the path of
+  a `job.json` as above, or the object itself) and `{"type":"cancel","id"}`.
+  On stdout `{"type":"ready","torch","pid"}` once its modules are loaded, then
+  for each unit the lines `train` prints and, last,
+  `{"type":"end","id","status","code"}`: `status` `done`, `error` or
+  `cancelled`; `code` the exit code `train` would have had (0, 2, 1; 130
+  when cancelled). A cancel is checked before each step and before the
+  outputs are written; a cancelled unit writes nothing. After code 2 the
+  worker takes the next unit; after code 1 (a bug, the device failing, out
+  of memory) it exits. It exits too when stdin closes (a running unit is
+  cancelled first) and after `--idle-exit-secs` without a unit. Nothing
+  outlives a unit but the imported modules, the device and PyTorch's memory
+  pool: each unit reads its shard, builds its model, loads its weights,
+  seeds its generators and sets its threads (the default when the job has
+  none) as `train` does, so it trains the same weights as in a fresh
+  process — bit for bit on the CPU; MPS does not repeat itself bit for bit
+  even between two fresh processes (its backward kernels add in no fixed
+  order), so there the two agree to float noise. Building the model (empty
+  tensors) and reading the shard take milliseconds and are not cached.
 - `loss --job job.json` → `{"type":"loss","value"}`: `first_batch_loss` of the
   weights, for the parity tests.
 
@@ -489,10 +515,14 @@ bf16 on MPS when the device supports it). Exit 130 when interrupted. Its
 tests (`torch/tests`, pytest) cover the names and shapes of every layer, the
 math of RoPE, RMSNorm, GQA, MoE routing and the Mamba scan against reference
 implementations, AdamW's decay groups, shard reading, the protocol and exit
-codes, and training on CPU and (when present) MPS. On the Rust side,
-`cav-studio-agent/tests/torch_worker.rs` drives fake workers (lines, exit
-codes, stopping, probing, shards), `torch_real.rs` runs units of every task
-through the agent on the real worker and on the native engine, and
+codes, training on CPU and (when present) MPS, and `serve`: units in a row in
+one process against the same units in fresh processes (two rounds of a
+decoder, then a classifier with dropout), cancels, bad input, exits. On the
+Rust side, `cav-studio-agent/tests/torch_worker.rs` drives fake workers
+(lines, exit codes, stopping, probing, shards, a worker reused, cancelled,
+replaced after it exited or crashed, killed at shutdown), `torch_real.rs`
+runs units of every task through the agent on the real worker (all of them
+in one `serve` process) and on the native engine, and
 `torch_parity.rs` compares the worker's `loss` with `first_batch_loss` for
 every template both engines train, at the initial and at natively trained
 weights, on the CPU and the first accelerator, within 1e-4 relative. Both
@@ -664,15 +694,35 @@ and only Python and PyTorch come from the machine.
 shard (`shard.safetensors`, the engine's `shard::export`), the global weights,
 the optimizer state of the previous round and `job.json` (`device` = the
 unit's, else the first accelerator of the probe, else `cpu`; `threads` =
-`CAV_STUDIO_TORCH_THREADS`, else `RAYON_NUM_THREADS`), spawns the worker and
-turns its step lines into the same step points, metric batches and lease
-renewals as native units. When the control says stop or the lease is lost
-the process is killed. Exit code 2 fails the unit with the worker's message
-(meant for the user); any other failure says the worker failed, with its
-last error. The weights it writes must have the global weights' names and
+`CAV_STUDIO_TORCH_THREADS`, else `RAYON_NUM_THREADS`), sends it to the
+worker and turns its step lines into the same step points, metric batches
+and lease renewals as native units. The shard is cut again only when what it
+is cut from changes (dataset version, vocabulary, task, shard, labels,
+recipe): the rounds of a run that give a node the same shard reuse it.
+
+The worker is one `serve` process per agent, started on the first PyTorch
+unit and kept for the next ones; it is started again when it has exited (a
+crash, code 1, five minutes without a unit) — a unit sent to a kept worker
+that turns out to have exited goes to a fresh one, once — and killed when
+the agent stops. When the control says stop or the lease is lost the agent
+sends a cancel and waits for the unit's `end` (the step it is in: twice its
+longest step, 3 to 30 s); a worker that does not answer in time is killed,
+and the next unit starts another. Code 2 fails the unit with the worker's
+message (meant for the user); any other failure says the worker failed,
+with its last error. The weights it writes must have the global weights' names and
 shapes and be finite before they are uploaded; `WorkResultMeta` carries
 `engine`, `device` and, for language models, `tokens` (= examples ×
-`seq_len`). Optimizer state is kept per run and engine
+`seq_len`).
+
+**Speed.** For every unit, on either engine, the agent times the step
+points as they arrive: each comes when its step ends, so the time from the
+first to the last covers every step but the first, the one that carries the
+start-up (a fresh worker's device warm-up, kernels for new shapes).
+`WorkResultMeta.train_ms` is that pace × the steps (a one-step unit: the
+step's own time); `duration_ms` stays the whole unit, start-up included. The
+control divides by `train_ms` when it is there (`RoundMember.examples_per_sec`,
+`tokens_per_sec`, the speeds `by_speed` splits by), else by `duration_ms`
+(agents before it). Optimizer state is kept per run and engine
 (`state/<run>.bin`, `state/<run>.pytorch.bin`); a unit on the other engine
 deletes it.
 

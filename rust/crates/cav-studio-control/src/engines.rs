@@ -176,20 +176,21 @@ pub fn smooth(old: Option<f64>, new: f64) -> f64 {
     }
 }
 
-/// Tokens per second of a member: its count of tokens over its time, else
-/// examples/s × the window length (language models only).
+/// Tokens per second of a member: its count of tokens over its time
+/// (`time_ms`: the steps' time, else the unit's), else examples/s × the
+/// window length (language models only).
 pub fn tokens_per_sec(
     task: Task,
     seq_len: Option<u32>,
     tokens: Option<u64>,
     examples_per_sec: f64,
-    duration_ms: u64,
+    time_ms: u64,
 ) -> Option<f64> {
     if task != Task::CausalLm {
         return None;
     }
     match tokens {
-        Some(t) if duration_ms > 0 => Some(t as f64 * 1000.0 / duration_ms as f64),
+        Some(t) if time_ms > 0 => Some(t as f64 * 1000.0 / time_ms as f64),
         _ => seq_len.map(|s| examples_per_sec * s as f64),
     }
 }

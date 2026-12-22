@@ -1204,8 +1204,11 @@ pub struct RoundMember {
     pub steps: u32,
     pub batch: u32,
     pub final_loss: Option<f64>,
+    /// How long the unit took on the node, start-up included
+    /// (`WorkResultMeta.duration_ms`).
     pub duration_ms: u64,
     pub upload_bytes: u64,
+    /// Examples over the steps' time (`train_ms`), else over `duration_ms`.
     pub examples_per_sec: f64,
     #[serde(default = "native")]
     pub engine: EngineKind,
@@ -1227,6 +1230,9 @@ pub struct RoundMember {
     /// Why its result was left out of the average, when it was.
     #[serde(default)]
     pub rejected: Option<Rejection>,
+    /// How long its steps took (`WorkResultMeta.train_ms`), when the agent said.
+    #[serde(default)]
+    pub train_ms: Option<u64>,
 }
 
 fn native() -> EngineKind {
@@ -1587,6 +1593,7 @@ pub struct WorkResultMeta {
     pub examples: u64,
     pub steps: u32,
     pub final_loss: f64,
+    /// How long the agent spent training the unit, start-up included.
     pub duration_ms: u64,
     #[serde(default = "native")]
     pub engine: EngineKind,
@@ -1595,6 +1602,12 @@ pub struct WorkResultMeta {
     /// Language models: tokens trained on (`examples × seq_len`).
     #[serde(default)]
     pub tokens: Option<u64>,
+    /// How long the steps took (ms), without what the unit spent before its
+    /// first step (inputs, starting the engine, the first step's device
+    /// warm-up): its pace × its steps. The control's speeds divide by it
+    /// (`duration_ms` when absent: agents before it).
+    #[serde(default)]
+    pub train_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
