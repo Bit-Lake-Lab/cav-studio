@@ -472,6 +472,7 @@ pub async fn infer(app: &Arc<App>, id: &str, req: InferRequest) -> ApiResult<Inf
         app2.engine
             .infer(
                 &run.architecture,
+                &run.recipe,
                 &vref,
                 &data.view(),
                 &weights,
