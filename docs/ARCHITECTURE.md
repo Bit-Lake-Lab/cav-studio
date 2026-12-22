@@ -77,9 +77,12 @@ outer optimizer steps toward, so momentum works the same. Members are taken in
 the order of their node ids and sums are f64, so a round's result does not
 depend on the order its uploads arrived in.
 
-With fewer accepted results than `quorum` (default 1) the round publishes
-nothing: θ and the outer state stay as they were and the round is run again;
-three such rounds in a row fail the run. Each member's `weight`, `drift`
+A round is not started with fewer members than its aggregation can publish
+from (`min_nodes`, the `quorum`, `2·trim + 1` for a trimmed mean): their work
+would be thrown away. With fewer accepted results than that all the same the
+round publishes nothing: θ and the outer state stay as they were, the feed
+gets a `round_short` line and the round is run again; three such rounds in a
+row fail the run. Each member's `weight`, `drift`
 (`‖θᵢ − θ̄‖ / ‖θ̄‖` against the weighted mean of the accepted results) and
 `rejected` are in the round record, and `round/max_drift` is a series.
 

@@ -421,6 +421,30 @@ async fn a_round_under_the_quorum_is_run_again_and_then_the_run_stops() {
         error.contains("1 usable results") && error.contains("quorum is 2"),
         "{error}"
     );
+    // Every short round is a line of the activity feed, the last one too.
+    let mut raw = std::collections::HashMap::new();
+    raw.insert("kind".to_string(), "round_short".to_string());
+    let short = crate::lists::activity(f.app(), &crate::page::ListParams::new(raw).unwrap())
+        .unwrap()
+        .items;
+    assert_eq!(short.len(), MAX_FAILED_ATTEMPTS as usize);
+    let mut attempts: Vec<(u64, bool)> = short
+        .iter()
+        .map(|i| {
+            assert_eq!(i.run_id.as_deref(), Some(run.id.as_str()));
+            assert_eq!(
+                (&i.data["round"], &i.data["usable"]),
+                (&json!(1), &json!(1))
+            );
+            assert_eq!(i.data["quorum"], json!(2));
+            (
+                i.data["attempt"].as_u64().unwrap(),
+                i.data["retrying"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    attempts.sort();
+    assert_eq!(attempts, vec![(1, true), (2, true), (3, false)]);
     assert!(
         f.app()
             .lock()
@@ -433,6 +457,56 @@ async fn a_round_under_the_quorum_is_run_again_and_then_the_run_stops() {
     assert_eq!(
         std::fs::read(f.app().paths.checkpoint(&run.id, 0)).unwrap(),
         start
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_round_does_not_start_with_fewer_members_than_its_aggregation_needs() {
+    let f = Fixture::new().await;
+    let a = f.node("a").await;
+    let b = f.node("b").await;
+    // min_nodes is 1, but two results could never be a quorum of 3 nor
+    // survive a trimmed mean that drops one from each end.
+    let quorum = f.run(&[&a, &b], |r| r.aggregation.quorum = 3).await;
+    let trimmed = f
+        .run(&[&a, &b], |r| {
+            r.aggregation.rule = CombineRule::TrimmedMean { trim: 1 };
+        })
+        .await;
+    for _ in 0..5 {
+        tick_once(f.app());
+    }
+    for run in [&quorum, &trimmed] {
+        assert_eq!(f.get(&run.id).state, RunState::Queued);
+        assert!(f.units(&run.id).is_empty(), "nobody was given work");
+    }
+    // A third member makes the first of them possible.
+    let c = f.node("c").await;
+    let three = f.run(&[&a, &b, &c], |r| r.aggregation.quorum = 3).await;
+    let units = f
+        .wait("round 1 with three", || {
+            Some(f.units(&three.id)).filter(|u| u.len() == 3)
+        })
+        .await;
+    assert_eq!(units.len(), 3);
+}
+
+#[test]
+fn a_short_round_names_what_it_fell_short_of() {
+    let mut a = Aggregation {
+        quorum: 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        short_round_text(4, 1, &a),
+        "round 4: 1 usable results, the recipe's quorum is 2"
+    );
+    a.rule = CombineRule::TrimmedMean { trim: 2 };
+    // Under the quorum it is the quorum; over it, the trim.
+    assert!(short_round_text(4, 1, &a).contains("quorum is 2"));
+    assert_eq!(
+        short_round_text(4, 4, &a),
+        "round 4: 4 usable results, a trimmed mean that drops 2 from each end needs at least 5"
     );
 }
 

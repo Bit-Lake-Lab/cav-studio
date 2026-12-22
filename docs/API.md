@@ -154,8 +154,12 @@ and a recipe without the block trains as before:
 
 `RoundMember.weight`, `drift` and `rejected` (`shape`, `not_finite`,
 `too_far`) say what the round did with each result; a rejected member keeps
-`outcome = done`. A round short of its quorum is not recorded: it is run
-again, and after 3 in a row the run fails with the count in `Run.error`.
+`outcome = done`. A round starts with at least as many members as its
+aggregation can publish from: `min_nodes`, the `quorum`, and for a trimmed
+mean `2·trim + 1`; with fewer free the run waits. A round whose accepted
+results fall short all the same is not recorded as a round: it is a
+`round_short` line of the activity feed, it is run again, and after 3 in a
+row the run fails with the count in `Run.error`.
 
 ## Engines
 
@@ -234,7 +238,8 @@ rows whatever the run's length. `last_seq` is the newest `seq` in the series.
 {state, from} (online, offline, draining); `node_revoked` {}; `run_created`
 {task, dataset_version, parent, params}; `run_state` {state, from, round,
 error}; `round_completed` {round, duration_ms, train_loss, holdout_loss,
-members, done}; `member_joined` / `member_left` {round}; `promoted` {round};
+members, done}; `round_short` {round, usable, quorum, attempt, retrying,
+reason}; `member_joined` / `member_left` {round}; `promoted` {round};
 `dataset_created` {dataset_id, dataset_name, kind, version_id, records};
 `version_created` {dataset_id, dataset_name, version_id, label, parent,
 records}. Each line is also sent as the event `activity`.

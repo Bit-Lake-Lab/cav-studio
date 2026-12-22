@@ -146,6 +146,43 @@ fn assignment(g: &Inner, rt: &RunRt, node: &str) -> engines::Assignment {
     )
 }
 
+/// Members a round starts with at least: the recipe's `min_nodes`, and no
+/// fewer than its aggregation can publish from (the quorum; for a trimmed
+/// mean, more than the results it drops). A round of fewer would train and
+/// be thrown away.
+fn members_needed(recipe: &cav_studio_proto::Recipe) -> usize {
+    let a = &recipe.aggregation;
+    let kept = match a.rule {
+        cav_studio_proto::CombineRule::TrimmedMean { trim } => 2 * trim as usize + 1,
+        _ => 1,
+    };
+    (recipe.min_nodes.max(1) as usize)
+        .max(a.quorum as usize)
+        .max(kept)
+}
+
+/// Why a round's results were not enough to publish.
+fn short_round_text(
+    r: u32,
+    accepted: usize,
+    aggregation: &cav_studio_proto::Aggregation,
+) -> String {
+    match aggregation.rule {
+        cav_studio_proto::CombineRule::TrimmedMean { trim }
+            if accepted >= aggregation.quorum as usize =>
+        {
+            format!(
+                "round {r}: {accepted} usable results, a trimmed mean that drops {trim} from each end needs at least {}",
+                2 * trim as usize + 1
+            )
+        }
+        _ => format!(
+            "round {r}: {accepted} usable results, the recipe's quorum is {}",
+            aggregation.quorum
+        ),
+    }
+}
+
 fn waiting_text(reasons: &[String]) -> String {
     format!("{}: {}", crate::state::WAITING_PREFIX, reasons.join("; "))
 }
@@ -189,7 +226,7 @@ fn start_queued(app: &App, g: &mut Inner, now: i64) {
     queued.sort();
     for (_, id) in queued {
         let rt = &g.runs[&id];
-        let min = rt.run.recipe.min_nodes.max(1) as usize;
+        let min = members_needed(&rt.run.recipe);
         let auto_pick: Option<Vec<String>> = if rt.extra.auto && rt.run.members.is_empty() {
             let in_other: std::collections::HashSet<&str> = g
                 .runs
@@ -460,7 +497,7 @@ fn try_start_round(app: &App, g: &mut Inner, id: &str, now: i64) {
             Err(why) => reasons.push(why),
         }
     }
-    let min = rt.run.recipe.min_nodes.max(1) as usize;
+    let min = members_needed(&rt.run.recipe);
     let waiting = (eligible.len() < min && !reasons.is_empty()).then(|| waiting_text(&reasons));
     let priors: Vec<Option<f64>> = eligible
         .iter()
@@ -538,7 +575,6 @@ enum CloseOutcome {
     /// Fewer usable results than the recipe's quorum: nothing changed.
     NoQuorum {
         accepted: usize,
-        quorum: u32,
     },
 }
 
@@ -616,7 +652,6 @@ fn compute_close(
                 .iter()
                 .filter(|v| v.rejected.is_none())
                 .count(),
-            quorum: run.recipe.aggregation.quorum,
         });
     };
     if !step.update_norm.is_finite() {
@@ -683,23 +718,36 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
     }
     let closed = match computed {
         Ok(CloseOutcome::Published(c)) => c,
-        Ok(CloseOutcome::NoQuorum { accepted, quorum }) => {
+        Ok(CloseOutcome::NoQuorum { accepted }) => {
             // The round is run again from the same model; a run whose
             // rounds keep falling short stops instead of spinning.
             rt.phase = Phase::Idle;
             rt.extra.failed_attempts += 1;
-            let why =
-                format!("round {r}: {accepted} usable results, the recipe's quorum is {quorum}");
-            tracing::warn!(run = id, round = r, "{why}; retrying");
-            if rt.extra.failed_attempts >= MAX_FAILED_ATTEMPTS {
+            let attempt = rt.extra.failed_attempts;
+            let why = short_round_text(r, accepted, &rt.run.recipe.aggregation);
+            let retrying = attempt < MAX_FAILED_ATTEMPTS;
+            tracing::warn!(run = id, round = r, attempt, "{why}");
+            if !retrying {
                 rt.run.state = RunState::Failed;
                 rt.run.finished_at = Some(now);
-                rt.run.error = Some(format!(
-                    "{why}, {} times in a row",
-                    rt.extra.failed_attempts
-                ));
+                rt.run.error = Some(format!("{why}, {attempt} times in a row"));
             }
+            let (name, quorum) = (rt.run.name.clone(), rt.run.recipe.aggregation.quorum);
             g.save_run(&app.events, id);
+            g.activity(
+                &app.events,
+                "round_short",
+                Some((id, &name)),
+                None,
+                json!({
+                    "round": r,
+                    "usable": accepted,
+                    "quorum": quorum,
+                    "attempt": attempt,
+                    "retrying": retrying,
+                    "reason": why,
+                }),
+            );
             g.emit_run(&app.events, id);
             for n in &members {
                 g.emit_node(&app.events, n);
