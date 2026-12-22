@@ -292,6 +292,7 @@ private fun GeneratePanel(infer: suspend (InferOp) -> InferResponse?) {
                         withStyle(SpanStyle(color = Brand.TextDim)) { append(asked) }
                         withStyle(SpanStyle(color = Brand.Text)) { append(r.text) }
                     },
+                    Modifier.testTag("generate-text"),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

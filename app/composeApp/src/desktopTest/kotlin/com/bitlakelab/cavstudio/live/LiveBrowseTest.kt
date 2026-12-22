@@ -91,55 +91,35 @@ import kotlin.test.assertTrue
 class LiveBrowseTest {
     private val bins = System.getProperty("cavstudio.live")?.takeIf { it.isNotBlank() }?.let(::File)
     private val dockerImage = System.getProperty("cavstudio.live.docker")?.takeIf { it.isNotBlank() }
-    private val exe = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
-    private var connection: Connection? = null
-
-    /** Every list query the screens send, by route, to check cursors and bounds. */
-    private class Recording(private val inner: StudioApi) : StudioApi by inner {
-        val queries = CopyOnWriteArrayList<Pair<String, ListQuery>>()
-        val previews = CopyOnWriteArrayList<String?>()
-        val series = CopyOnWriteArrayList<Int>()
-
-        override suspend fun datasets(query: ListQuery): Page<Dataset> = inner.datasets(query).also { queries += "datasets" to query }
-        override suspend fun versions(datasetId: String, query: ListQuery): Page<DatasetVersion> = inner.versions(datasetId, query).also { queries += "versions" to query }
-        override suspend fun architectures(query: ListQuery): Page<Architecture> = inner.architectures(query).also { queries += "architectures" to query }
-        override suspend fun templates(query: ListQuery): Page<Template> = inner.templates(query).also { queries += "templates" to query }
-        override suspend fun nodes(query: ListQuery): Page<Node> = inner.nodes(query).also { queries += "nodes" to query }
-        override suspend fun checkpoints(id: String, query: ListQuery): Page<Checkpoint> = inner.checkpoints(id, query).also { queries += "checkpoints" to query }
-        override suspend fun preview(datasetId: String, versionId: String, split: String, q: String, cursor: String?, limit: Int): DatasetPreview =
-            inner.preview(datasetId, versionId, split, q, cursor, limit).also { previews += cursor }
-        override suspend fun series(id: String, names: List<String>, node: String, maxPoints: Int, fromStep: Long?, toStep: Long?): SeriesSet =
-            inner.series(id, names, node, maxPoints, fromStep, toStep).also { series += maxPoints }
-
-        fun of(route: String) = queries.filter { it.first == route }.map { it.second }
-    }
 
     @Test
     fun browsesManyRowsLive() {
-        assumeTrue("set -Pcavstudio.live=<rust/target/release>", bins != null && File(bins, "cav-studio-control$exe").canExecute())
+        val rig = bins?.let { LiveRig(it, "browse") }
+        assumeTrue("set -Pcavstudio.live=<rust/target/release>", rig != null && rig.binary("cav-studio-control").canExecute())
+        rig!!
         useLanguage("es")
-        val repo = bins!!.absoluteFile.parentFile.parentFile.parentFile
+        val repo = rig.repo
         val home = File(System.getProperty("cavstudio.home") ?: "build/tmp/test-home").apply { mkdirs() }
         val root = Files.createTempDirectory(home.toPath(), "browse-").toFile()
         val port = ServerSocket(0).use { it.localPort }
-        val launcher = ControlLauncher({ File(root, "control") }, { listOf(File(bins, "cav-studio-control$exe").path) })
+        val launcher = ControlLauncher({ File(root, "control") }, { listOf(rig.binary("cav-studio-control").path) })
         val agents = mutableListOf<Process>()
         val container = "cavapp-browse-$port"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val connection = runBlocking { launcher.connect(AppSettings(dataDir = File(root, "control").path, port = port)) { println("control: $it") } }
-            this.connection = connection
+            rig.connection = connection
             val raw = KtorStudioApi(connection.url, connection.token, OkHttp.create(), language = { "es" })
             val api = Recording(raw)
             val studio = Studio(api, scope) { System.currentTimeMillis() }
             runBlocking { studio.refreshAll() }
             studio.start()
-            await("live link", 10) { studio.link.value == LinkState.Live }
+            rig.await("live link", 10) { studio.link.value == LinkState.Live }
 
             // ── agents: two native ones and, when asked, one in a container ──
             val code = runBlocking { raw.createEnrollCode(CreateEnrollCode(listOf("lab"), 600, 3)) }.enroll.code
-            agents += join(root, 1, connection.url, code)
-            agents += join(root, 2, connection.url, code)
+            agents += rig.join(root, 1, connection.url, code)
+            agents += rig.join(root, 2, connection.url, code)
             if (dockerImage != null) {
                 val run = ProcessBuilder(
                     "docker", "run", "-d", "--name", container, "--add-host", "host.docker.internal:host-gateway",
@@ -150,8 +130,8 @@ class LiveBrowseTest {
             }
             val expected = if (dockerImage != null) 3 else 2
             fun nodes(): List<Node> = runBlocking { raw.nodes(ListQuery(sort = "name", limit = 500)).items }
-            await("$expected agents online", 120) { nodes().count { it.state == NodeState.Online || it.state == NodeState.Busy } == expected }
-            await("calibrations", 120) { nodes().all { it.calibration != null } }
+            rig.await("$expected agents online", 120) { nodes().count { it.state == NodeState.Online || it.state == NodeState.Busy } == expected }
+            rig.await("calibrations", 120) { nodes().all { it.calibration != null } }
             val nodeIds = nodes().map { it.id }
 
             // ── many rows: datasets, versions of one of them, architectures; and a real text corpus ──
@@ -159,8 +139,7 @@ class LiveBrowseTest {
                 runBlocking { raw.createDataset(CreateDataset("toy-%02d".format(i), DatasetKind.Text, DatasetSource.Synthetic("semantic_toy", 400, i.toLong()))) }
             }
             val stories = runBlocking {
-                // a `path` source is not served yet by this control ("not supported yet"): the text goes in the body
-                raw.createDataset(CreateDataset("cuentos", DatasetKind.Text, DatasetSource.Text(File(repo, "samples/llm/stories/es/cuentos.txt").readText(), TextSplit.Lines)))
+                raw.createDataset(CreateDataset("cuentos", DatasetKind.Text, DatasetSource.Path(File(repo, "samples/llm/stories/es").path, TextSplit.Paragraphs)))
             }
             val many = toys.first()
             val base = many.latest!!
@@ -174,14 +153,14 @@ class LiveBrowseTest {
             val run = runBlocking {
                 studio.runs.create(CreateRun("word2vec largo", stories.latest!!.id, ArchitectureRef.Template("word2vec"), recipe, NodeSelection(ids = nodeIds)))
             }
-            await("round 4", 240) { (studio.runs.run(run.id)?.round ?: 0) >= 4 }
+            rig.await("round 4", 240) { (studio.runs.run(run.id)?.round ?: 0) >= 4 }
             val bounded = runBlocking { raw.series(run.id, listOf(MetricNames.TRAIN_LOSS), node = "all", maxPoints = 600) }.series
             println("browse: series ${bounded.map { "${it.nodeId}: ${it.points.size} of ${it.totalPoints}, downsampled ${it.downsampled}" }}")
             assertTrue(bounded.all { it.points.size <= 600 && it.downsampled && it.totalPoints > 600 }, "bounded and bucketed")
             assertTrue(bounded.flatMap { it.points }.all { p -> p.min <= p.value + 1e-9 && p.value <= p.max + 1e-9 }, "buckets carry min ≤ mean ≤ max")
 
             // ── Instancias: engines, one docker chip, filters that reach the control ──
-            ui(studio, UiState(Screen.Instances)) {
+            rig.ui(studio, UiState(Screen.Instances)) {
                 waitFor("node-${nodeIds.first()}", 20_000)
                 Thread.sleep(1500)
                 shoot("browse-01-instances")
@@ -197,7 +176,7 @@ class LiveBrowseTest {
             }
 
             // ── Añadir instancia: the dropdown and the number line up ──
-            ui(studio, UiState(Screen.Instances)) {
+            rig.ui(studio, UiState(Screen.Instances)) {
                 onNodeWithTag("add-instance").performClick()
                 waitFor("enroll-dialog")
                 val ttl = onNodeWithTag("enroll-ttl", useUnmergedTree = true).getBoundsInRoot()
@@ -208,7 +187,7 @@ class LiveBrowseTest {
             }
 
             // ── Datos: the list appends the next page with its cursor; the preview pages ──
-            ui(studio, UiState(Screen.Data)) {
+            rig.ui(studio, UiState(Screen.Data)) {
                 waitFor("dataset-${stories.id}", 20_000)
                 // the wheel to the end of the first page: the next one is asked for with its cursor
                 // (the semantics scroll-to-index action blocks the UI thread in desktop tests)
@@ -232,7 +211,7 @@ class LiveBrowseTest {
             }
 
             // ── the wizard's pickers: datasets, versions, saved architectures, nodes ──
-            ui(studio, UiState(Screen.Runs)) {
+            rig.ui(studio, UiState(Screen.Runs)) {
                 onNodeWithTag("new-run").performClick()
                 waitFor("goal-word2vec", 20_000)
                 onNodeWithTag("wizard-next").performClick()
@@ -281,7 +260,7 @@ class LiveBrowseTest {
             val templates = runBlocking { raw.templates(ListQuery(limit = 500)) }.items
             val nested = templates.firstOrNull { t -> t.spec.layers.any { it is Layer.Repeat } }
             println("browse: ${templates.size} templates, nested ${nested?.id}")
-            ui(studio, UiState(Screen.Architectures), height = 1300) {
+            rig.ui(studio, UiState(Screen.Architectures), height = 1300) {
                 waitFor("block-0", 20_000)
                 onNodeWithTag("arch-template").performClick()
                 waitFor("template-picker-list", 10_000)
@@ -294,41 +273,34 @@ class LiveBrowseTest {
                 // a family chip reaches the control
                 onNodeWithTag("template-picker-filter-family-llm").performClick()
                 waitUntil(timeoutMillis = 10_000) { api.of("templates").lastOrNull()?.filters?.get("family") == listOf("llm") }
-                if (nested == null) onNodeWithTag("template-picker-close").performClick()
-                if (nested != null && exists("template-use")) {
-                    onNodeWithTag("template-use").performClick()
-                    waitUntil { !exists("template-picker") }
-                    waitFor("block-1.0", 10_000)
-                    waitUntil(timeoutMillis = 10_000) { exists("analysis-params") }
-                    Thread.sleep(1000)
-                    shoot("browse-10-nested-template")
-                }
+                // (loading a template into the editor: LiveLmTest, with llama-tiny)
+                onNodeWithTag("template-picker-close").performClick()
             }
 
             // ── a nested spec (Repeat of Residuals) saved and opened in the editor ──
             val llama = runCatching {
                 runBlocking { raw.createArchitecture(CreateArchitecture("llama anidada", com.bitlakelab.cavstudio.testing.Samples.specLlama.copy(name = "llama anidada"), "user")) }
             }.onFailure { println("browse: nested architecture refused: ${it.message}") }.getOrNull()
-            if (llama != null && nested == null) {
-                ui(studio, UiState(Screen.Architectures), height = 1300) {
+            if (llama != null) {
+                rig.ui(studio, UiState(Screen.Architectures), height = 1300) {
                     waitFor("arch-${llama.id}", 20_000)
                     onNodeWithTag("arch-${llama.id}").performClick()
                     waitFor("block-1.0.1", 10_000)
-                    waitUntil(timeoutMillis = 15_000) { exists("analysis-params") || exists("analysis-issue") }
+                    waitUntil(timeoutMillis = 20_000) { exists("analysis-params") || exists("analysis-issue") }
                     Thread.sleep(1000)
                     shoot("browse-10-nested-architecture")
                 }
             }
 
             // ── the long run: bounded charts, and the checkpoint picker ──
-            ui(studio, UiState(Screen.RunDetail(run.id)), height = 2300) {
+            rig.ui(studio, UiState(Screen.RunDetail(run.id)), height = 2300) {
                 waitFor("chart-train-loss", 20_000)
                 waitUntil(timeoutMillis = 20_000) { api.series.isNotEmpty() }
                 Thread.sleep(2000)
                 assertTrue(api.series.all { it <= 600 }, "charts ask for bounded series: ${api.series}")
                 shoot("browse-11-run-detail")
             }
-            ui(studio, UiState(Screen.Panel).apply { openPlayground(run.id, null) }) {
+            rig.ui(studio, UiState(Screen.Panel).apply { openPlayground(run.id, null) }) {
                 waitFor("play-checkpoint", 20_000)
                 onNodeWithTag("play-checkpoint").performClick()
                 waitFor("checkpoint-picker-list", 10_000)
@@ -336,7 +308,7 @@ class LiveBrowseTest {
             }
 
             // ── Panel: the activity feed, and a new line arriving live ──
-            ui(studio, UiState(Screen.Panel)) {
+            rig.ui(studio, UiState(Screen.Panel)) {
                 waitFor("activity", 20_000)
                 val row = SemanticsMatcher("an activity row") { n -> n.config.getOrElse(SemanticsProperties.TestTag) { "" }.matches(Regex("activity-\\d+")) }
                 waitUntil(timeoutMillis = 10_000) { onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -353,32 +325,5 @@ class LiveBrowseTest {
             launcher.stopProcess()
             println("browse: logs and data under $root")
         }
-    }
-
-    private fun ComposeUiTest.text(tag: String): String =
-        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString("") { it.text }
-
-    private fun join(root: File, i: Int, server: String, code: String): Process {
-        val dir = File(root, "agent-$i")
-        val agent = File(bins, "cav-studio-agent$exe").path
-        val joined = ProcessBuilder(agent, "--data-dir", dir.path, "join", "--server", server, "--code", code, "--name", "agent-$i", "--labels", "cpu")
-            .redirectErrorStream(true).redirectOutput(File(root, "agent-$i-join.log")).start()
-        assertTrue(joined.waitFor(60, TimeUnit.SECONDS) && joined.exitValue() == 0, File(root, "agent-$i-join.log").readText())
-        return ProcessBuilder(agent, "--data-dir", dir.path, "run")
-            .apply { environment()["RAYON_NUM_THREADS"] = "2" }
-            .redirectErrorStream(true).redirectOutput(File(root, "agent-$i.log")).start()
-    }
-
-    private fun await(what: String, seconds: Long, check: () -> Boolean) = runBlocking {
-        withTimeout(seconds * 1000) { while (!check()) delay(200) }
-        println("browse: $what")
-    }
-
-    private fun ui(studio: Studio, ui: UiState, height: Int = 920, block: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(1440, height) {
-        var now by mutableLongStateOf(System.currentTimeMillis())
-        setContent { TestStudio(studio, ui, now = now, connection = connection ?: com.bitlakelab.cavstudio.ui.testConnection) }
-        waitForIdle()
-        now = System.currentTimeMillis()
-        block()
     }
 }

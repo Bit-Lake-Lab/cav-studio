@@ -166,7 +166,7 @@
     <string name="kind_pairs">Pares</string>
     <string name="kind_pairs_desc">Registros {&quot;a&quot;, &quot;b&quot;} donde b es un positivo de a: para codificadores de frases.</string>
     <string name="kind_text">Texto</string>
-    <string name="kind_text_desc">Una frase por registro: para embeddings de palabras (word2vec).</string>
+    <string name="kind_text_desc">Texto libre: frases para embeddings de palabras (word2vec) o prosa para entrenar un modelo de lenguaje.</string>
     <string name="layer_activation">Activación</string>
     <string name="layer_activation_desc">No linealidad elemento a elemento.</string>
     <string name="layer_dropout">Dropout</string>

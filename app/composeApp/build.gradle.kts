@@ -91,6 +91,8 @@ tasks.withType<Test>().configureEach {
     providers.gradleProperty("cavstudio.live").orNull?.let { systemProperty("cavstudio.live", file(it).absolutePath) }
     // -Pcavstudio.live.docker=<agent image> adds an agent in a container to LiveBrowseTest
     providers.gradleProperty("cavstudio.live.docker").orNull?.let { systemProperty("cavstudio.live.docker", it) }
+    // -Pcavstudio.live.rounds=<n>: the rounds of LiveLmTest's run
+    providers.gradleProperty("cavstudio.live.rounds").orNull?.let { systemProperty("cavstudio.live.rounds", it) }
     doFirst { home.get().asFile.mkdirs() }
     maxHeapSize = "2g"
 }

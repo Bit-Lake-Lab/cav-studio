@@ -93,6 +93,7 @@ import com.bitlakelab.cavstudio.model.SgnsParams
 import com.bitlakelab.cavstudio.model.Task
 import com.bitlakelab.cavstudio.model.VersionId
 import com.bitlakelab.cavstudio.resources.*
+import com.bitlakelab.cavstudio.resources.arch_group_blocks
 import com.bitlakelab.cavstudio.ui.LocalExpert
 import com.bitlakelab.cavstudio.ui.LocalNotifier
 import com.bitlakelab.cavstudio.ui.LocalNow
@@ -705,7 +706,7 @@ private fun ReviewStep(
     Field(name, onName, stringResource(Res.string.field_name), Modifier.fillMaxWidth().testTag("run-name"), placeholder = defaultName)
     Field(hypothesis, onHypothesis, stringResource(Res.string.wizard_hypothesis), Modifier.fillMaxWidth().testTag("run-hypothesis"), placeholder = stringResource(Res.string.wizard_hypothesis_hint))
     Panel(Modifier.fillMaxWidth()) {
-        com.bitlakelab.cavstudio.ui.components.KeyValue(stringResource(Res.string.wizard_architecture), choice?.spec?.let { "${it.name} · ${it.task.label()} · ${ArchitectureEditor.allLayers(it.layers).size} blocks" } ?: "—")
+        com.bitlakelab.cavstudio.ui.components.KeyValue(stringResource(Res.string.wizard_architecture), choice?.spec?.let { "${it.name} · ${it.task.label()} · " + stringResource(Res.string.arch_group_blocks, ArchitectureEditor.allLayers(it.layers).size.toString()) } ?: "—")
         com.bitlakelab.cavstudio.ui.components.KeyValue(stringResource(Res.string.wizard_dataset_version), version?.text() ?: "—")
         com.bitlakelab.cavstudio.ui.components.KeyValue(stringResource(Res.string.recipe_rounds), "${recipe.rounds} × ${recipe.innerSteps} · batch ${recipe.globalBatch}")
         com.bitlakelab.cavstudio.ui.components.KeyValue(stringResource(Res.string.recipe_inner_lr), Fmt.num(recipe.innerLr) + " · " + scheduleName(recipe.schedule))

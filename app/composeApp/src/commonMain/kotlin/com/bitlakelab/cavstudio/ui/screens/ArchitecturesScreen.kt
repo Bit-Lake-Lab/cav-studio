@@ -188,7 +188,12 @@ class ArchitectureEditor {
     val collapsed = mutableStateMapOf<Long, Boolean>()
     private var nextId = 1L
 
+    /** Counts [load]s: each one is another architecture, whose analysis is not the last one's. */
+    var loads by mutableIntStateOf(0)
+        private set
+
     fun load(spec: ArchitectureSpec, source: String?, baseId: String? = null) {
+        loads++
         name = spec.name
         task = spec.task
         input = spec.input
@@ -348,6 +353,8 @@ fun ArchitecturesScreen(studio: Studio) {
         }
     }
 
+    // another architecture loaded: the last analysis is not about it (an edit keeps it until the next one)
+    LaunchedEffect(editor.loads) { analysis = null }
     val spec = editor.spec()
     LaunchedEffect(spec, vocabSize, numLabels) {
         if (spec.layers.isEmpty()) { analysis = null; return@LaunchedEffect }
