@@ -14,10 +14,10 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use cav_studio_proto::{
-    API_VERSION, AgentEngines, AnalyzeRequest, Calibration, CreateArchitecture, CreateDataset,
-    CreateEnrollCode, CreateRun, CreateVersion, EnrollRequest, Heartbeat, InferRequest,
-    MembershipChange, NodeState, Promote, RunState, SeriesSet, Status, UpdateNode, WorkFailure,
-    WorkLeaseResponse, WorkMetrics, WorkResultMeta,
+    API_VERSION, AgentEngines, AnalyzeRequest, Calibration, CreateArchitecture, CreateBase,
+    CreateDataset, CreateEnrollCode, CreateRun, CreateVersion, EnrollRequest, Heartbeat,
+    InferRequest, MembershipChange, NodeState, Promote, RunState, SeriesSet, Status, UpdateNode,
+    WorkFailure, WorkLeaseResponse, WorkMetrics, WorkResultMeta,
 };
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
@@ -28,12 +28,12 @@ use crate::engine::Lang;
 use crate::error::{ApiErr, ApiResult, Body};
 use crate::page::ListParams;
 use crate::state::SharedApp;
-use crate::{data, lists, nodes, runs, series};
+use crate::{bases, data, lists, nodes, runs, series};
 
 use axum::Json as J;
 
 /// Largest result upload.
-pub const MAX_RESULT_BYTES: usize = 2 << 30;
+pub const MAX_RESULT_BYTES: usize = 4 << 30;
 /// Largest admin request, but for dataset creation.
 pub const MAX_ADMIN_BODY: usize = 16 << 20;
 /// Largest `POST /v1/datasets` (datasets pasted as text, JSONL or files).
@@ -65,6 +65,8 @@ pub fn router(app: SharedApp) -> Router {
             "/v1/architectures/{id}",
             get(get_architecture).delete(delete_architecture),
         )
+        .route("/v1/bases", get(list_bases).post(create_base))
+        .route("/v1/bases/{id}", get(get_base).delete(delete_base))
         .route(
             "/v1/datasets",
             get(list_datasets).post(create_dataset.layer(DefaultBodyLimit::max(MAX_DATASET_BODY))),
@@ -286,6 +288,34 @@ async fn node_system(
     Query(q): Query<SinceQuery>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(J(nodes::system(&app, &id, q.since.unwrap_or(0))?))
+}
+
+// ───────────────────────────── pretrained bases ─────────────────────────────
+
+async fn list_bases(State(app): State<SharedApp>, List(p): List) -> ApiResult<impl IntoResponse> {
+    Ok(J(lists::bases(&app, &p)?))
+}
+
+async fn create_base(
+    State(app): State<SharedApp>,
+    Body(req): Body<CreateBase>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(bases::create(&app, req).await?))
+}
+
+async fn get_base(
+    State(app): State<SharedApp>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(J(bases::get(&app, &id)?))
+}
+
+async fn delete_base(
+    State(app): State<SharedApp>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    bases::delete(&app, &id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ───────────────────────────── architectures ─────────────────────────────

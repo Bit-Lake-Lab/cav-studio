@@ -1,5 +1,7 @@
 package com.bitlakelab.cavstudio.api
 
+import com.bitlakelab.cavstudio.model.BaseSource
+import com.bitlakelab.cavstudio.model.CreateBase
 import com.bitlakelab.cavstudio.model.AnalyzeRequest
 import com.bitlakelab.cavstudio.model.CreateArchitecture
 import com.bitlakelab.cavstudio.model.CreateDataset
@@ -94,6 +96,8 @@ class KtorStudioApiTest {
             path == "/v1/architectures/analyze" -> json(one("Analysis"))
             path == "/v1/architectures" && method == "GET" -> json(page("Architecture"))
             path.startsWith("/v1/architectures") -> json(one("Architecture"))
+            path == "/v1/bases" && method == "GET" -> json(page("PretrainedBase"))
+            path.startsWith("/v1/bases") -> json(one("PretrainedBase"))
             path == "/v1/datasets" && method == "GET" -> json(page("Dataset"))
             path.endsWith("/versions") && method == "GET" -> json(page("DatasetVersion"))
             path.endsWith("/versions") || path.contains("/versions/") && !path.endsWith("/preview") -> json(one("DatasetVersion"))
@@ -135,6 +139,10 @@ class KtorStudioApiTest {
         api.architecture("a_1")
         api.deleteArchitecture("a_1")
         api.analyze(AnalyzeRequest(Samples.specSgns, 5000, null, recipe))
+        api.bases(ListQuery(filters = mapOf("task" to listOf("classifier")), sort = "name"))
+        api.createBase(CreateBase("mmBERT", BaseSource.Path("/models/mmbert")))
+        api.base("ba_1")
+        api.deleteBase("ba_1")
         api.datasets(ListQuery(filters = mapOf("kind" to listOf("text"))))
         api.createDataset(CreateDataset("toy", DatasetKind.Text, DatasetSource.Synthetic("semantic_toy", 1000, 7)))
         api.dataset("d_1")
@@ -168,7 +176,9 @@ class KtorStudioApiTest {
             "GET /v1/labels?q=la&limit=50",
             "GET /v1/templates?family=llm%2Cmoe&trainable=true&sort=params&limit=50", "GET /v1/templates/llama-tiny",
             "GET /v1/architectures?source=template&sort=-created&limit=50", "POST /v1/architectures", "GET /v1/architectures/a_1", "DELETE /v1/architectures/a_1",
-            "POST /v1/architectures/analyze", "GET /v1/datasets?kind=text&limit=50", "POST /v1/datasets", "GET /v1/datasets/d_1", "DELETE /v1/datasets/d_1",
+            "POST /v1/architectures/analyze",
+            "GET /v1/bases?task=classifier&sort=name&limit=50", "POST /v1/bases", "GET /v1/bases/ba_1", "DELETE /v1/bases/ba_1",
+            "GET /v1/datasets?kind=text&limit=50", "POST /v1/datasets", "GET /v1/datasets/d_1", "DELETE /v1/datasets/d_1",
             "GET /v1/datasets/d_1/versions?q=clean&sort=-created&limit=50", "GET /v1/datasets/d_1/versions/v_1",
             "POST /v1/datasets/d_1/versions", "GET /v1/datasets/d_1/versions/v_1/preview?split=holdout&q=cat&cursor=40&limit=20",
             "GET /v1/runs?state=running&task=causal_lm&sort=-updated&limit=6", "POST /v1/runs",

@@ -41,6 +41,9 @@ const INFONCE_CHUNK: usize = 256;
 const CLASSIFIER_CHUNK: usize = 1_024;
 /// Predicted tokens a language model is evaluated on, at most.
 pub const MAX_EVAL_TOKENS: usize = 65_536;
+/// Tokens a pretrained encoder is evaluated on: about a minute of CPU for one
+/// of 140M parameters. A larger held-out split is sampled (see [`sample`]).
+pub const MAX_EVAL_ENCODER_TOKENS: usize = 131_072;
 /// Windows per forward pass when evaluating a language model.
 const LM_CHUNK: usize = 16;
 /// Neighbors scored per word.
@@ -104,14 +107,21 @@ pub fn evaluate(
             if recs.len() < 2 {
                 return Err(invalid("InfoNCE needs at least two pairs to evaluate on"));
             }
-            let field = |k: &str, r: &&crate::data::Record| {
-                vocab.encode(r.value.get(k).and_then(|v| v.as_str()).unwrap_or(""))
+            let max = net::max_tokens(spec, vocab);
+            let field = |k: &str, r: &crate::data::Record| {
+                vocab.encode_max(r.value.get(k).and_then(|v| v.as_str()).unwrap_or(""), max)
             };
-            let a: Vec<Vec<u32>> = recs.iter().map(|r| field("a", r)).collect();
-            let b: Vec<Vec<u32>> = recs.iter().map(|r| field("b", r)).collect();
+            let mut pairs: Vec<[Vec<u32>; 2]> = recs
+                .iter()
+                .map(|r| [field("a", r), field("b", r)])
+                .collect();
+            if vocab.is_pretrained() {
+                pairs = sample(pairs, |[a, b]| a.len() + b.len(), MAX_EVAL_ENCODER_TOKENS);
+            }
+            let (a, b): (Vec<_>, Vec<_>) = pairs.into_iter().map(|[a, b]| (a, b)).unzip();
             let za = view.encode_seqs(&a)?;
             let zb = view.encode_seqs(&b)?;
-            let n = recs.len();
+            let n = a.len();
             let chunks = n.div_ceil(INFONCE_CHUNK);
             let temp = temperature(recipe);
             let (mut start, mut sum) = (0usize, 0.0f64);
@@ -129,15 +139,18 @@ pub fn evaluate(
             if data.kind != DatasetKind::Labeled {
                 return Err(invalid("a classifier is evaluated on labeled data"));
             }
-            let mut x = Vec::new();
-            let mut y = Vec::new();
+            let max = net::max_tokens(spec, vocab);
+            let mut rows = Vec::new();
             for r in &records {
                 let label = r.value.get("label").and_then(|v| v.as_str()).unwrap_or("");
                 if let Some(i) = vocab.label_index(label) {
-                    x.push(vocab.encode(&text_of(&r.value)));
-                    y.push(i as u32);
+                    rows.push((vocab.encode_max(&text_of(&r.value), max), i as u32));
                 }
             }
+            if vocab.is_pretrained() {
+                rows = sample(rows, |(x, _)| x.len(), MAX_EVAL_ENCODER_TOKENS);
+            }
+            let (x, y): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
             if x.is_empty() {
                 return Err(invalid("no labeled record to evaluate on"));
             }
@@ -202,6 +215,28 @@ pub fn evaluate(
     Ok(report)
 }
 
+/// `items` when their tokens fit in `cap`; else as many as fit on average (at
+/// least two), evenly spaced over the whole list: the same ones every round,
+/// so that rounds compare.
+fn sample<T>(items: Vec<T>, tokens: impl Fn(&T) -> usize, cap: usize) -> Vec<T> {
+    let (n, total) = (items.len(), items.iter().map(tokens).sum::<usize>());
+    if total <= cap {
+        return items;
+    }
+    let keep = (n as u128 * cap as u128 / total as u128).max(2) as usize;
+    let mut next = 0;
+    items
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let take = next < keep && *i == next * n / keep;
+            next += usize::from(take);
+            take
+        })
+        .map(|(_, x)| x)
+        .collect()
+}
+
 /// Non-overlapping windows of `seq` predicted tokens from position 0 (each
 /// `seq + 1` tokens long, the last one shorter), at most `cap` predicted
 /// tokens in all.
@@ -257,4 +292,21 @@ fn category_accuracy(view: &View, data: &DatasetContent) -> Result<Option<f64>> 
     }
     let vecs = view.word_vectors(&ids)?;
     Ok(neighbor_accuracy(&vecs, &groups, NEIGHBORS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample;
+
+    #[test]
+    fn a_large_split_is_sampled_evenly_and_always_alike() {
+        let items: Vec<usize> = (0..1_000).collect();
+        assert_eq!(sample(items.clone(), |_| 10, 10_000), items);
+        let some = sample(items.clone(), |_| 10, 2_500);
+        assert_eq!(some.len(), 250);
+        assert!(some.windows(2).all(|w| w[1] - w[0] == 4));
+        assert_eq!(some, sample(items.clone(), |_| 10, 2_500));
+        assert_eq!(sample(items, |_| 10, 1).len(), 2);
+        assert_eq!(sample(vec![7], |_| 10, 1), [7]);
+    }
 }

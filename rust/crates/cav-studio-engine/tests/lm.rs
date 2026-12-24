@@ -135,6 +135,7 @@ fn tiny_llama(dim: u32, blocks: u32) -> ArchitectureSpec {
                     qk_norm: false,
                     bias: false,
                     window: None,
+                    window_ahead: None,
                 },
             ],
         },

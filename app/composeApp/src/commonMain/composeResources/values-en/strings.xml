@@ -60,6 +60,19 @@
     <string name="arch_templates">Templates</string>
     <string name="arch_valid">✓ Ready to train</string>
     <string name="arch_vocab_size">Vocabulary</string>
+    <string name="arch_window_ahead">Window ahead</string>
+    <string name="base_delete_body">Its weights are removed from the control. Runs that started from it are not affected.</string>
+    <string name="base_import">Import model</string>
+    <string name="base_import_intro">A folder in Hugging Face format: config.json, tokenizer.json and the weights (safetensors or pytorch_model.bin).</string>
+    <string name="base_import_note">The control downloads nothing: put the model in that folder first. Supported families: ModernBERT, BERT, RoBERTa, XLM-RoBERTa, CamemBERT, Llama, Mistral, Qwen2 and Qwen3. Check the model's license.</string>
+    <string name="base_imported">Imported: %1$s</string>
+    <string name="base_importing">Reading and converting the weights…</string>
+    <string name="base_labels">Labels it already knows: %1$s</string>
+    <string name="base_max_len">Tokens per text</string>
+    <string name="base_max_len_note">The model reads up to %1$s; more tokens take longer.</string>
+    <string name="base_path">Folder on the control's machine</string>
+    <string name="base_subtitle">Start from a model that already reads text: it learns from much less data.</string>
+    <string name="base_title">Pretrained models</string>
     <string name="chart_accuracy">Accuracy per round</string>
     <string name="chart_accuracy_note">Correct answers on the held-out split.</string>
     <string name="chart_cpu">CPU per instance</string>
@@ -169,6 +182,8 @@
     <string name="kind_text_desc">Plain text: sentences for word embeddings (word2vec), or prose to train a language model.</string>
     <string name="layer_activation">Activation</string>
     <string name="layer_activation_desc">Element-wise non-linearity.</string>
+    <string name="layer_cls_pool">First token (ClsPool)</string>
+    <string name="layer_cls_pool_desc">Takes the first token's vector: [n, dim] → [dim].</string>
     <string name="layer_dropout">Dropout</string>
     <string name="layer_dropout_desc">Zeroes random activations, only while training.</string>
     <string name="layer_embedding">Embedding</string>
@@ -342,6 +357,7 @@
     <string name="run_export">Export</string>
     <string name="run_exported">Saved to %1$s</string>
     <string name="run_fork">Branch</string>
+    <string name="run_from_base">from %1$s</string>
     <string name="run_how_body">Each round, every instance takes %1$s local steps with its share of the global batch (%2$s) from the same weights. Then the control averages everyone's changes (the pseudo-gradient) and applies the outer optimizer with Nesterov momentum. So machines sync only once per round.</string>
     <string name="run_how_title">How it trains (DiLoCo rounds)</string>
     <string name="run_members_count">%1$s instances</string>
@@ -402,6 +418,7 @@
     <string name="task_classifier">Classifier</string>
     <string name="task_contrastive">Sentence encoder</string>
     <string name="task_sgns">Word embeddings</string>
+    <string name="tokenizer_pretrained">the pretrained model's</string>
     <string name="ttl_10m">10 minutes</string>
     <string name="ttl_1h">1 hour</string>
     <string name="ttl_24h">24 hours</string>
@@ -415,6 +432,7 @@
     <string name="wizard_architecture">Architecture</string>
     <string name="wizard_auto">Every free instance</string>
     <string name="wizard_auto_note">Uses those online and idle when it starts.</string>
+    <string name="wizard_bases">Pretrained models</string>
     <string name="wizard_batch_split">The global batch of %1$s is split among %2$s instances: ~%3$s examples per step each.</string>
     <string name="wizard_data_question">With which data? (kind: %1$s)</string>
     <string name="wizard_dataset_version">Dataset version</string>
@@ -436,12 +454,16 @@
     <string name="wizard_no_nodes">No instances online: the run waits until one joins.</string>
     <string name="wizard_nodes_question">Where does it train?</string>
     <string name="wizard_or_saved">Or one of your architectures</string>
+    <string name="wizard_pretrained">pretrained</string>
     <string name="wizard_recipe_question">How much to train?</string>
+    <string name="wizard_reset_head">New output layer</string>
+    <string name="wizard_reset_head_note">Keeps what it learned and starts only the output anew: needed for other labels or another task.</string>
     <string name="wizard_start">Start run</string>
     <string name="wizard_step_data">Data</string>
     <string name="wizard_step_goal">Goal</string>
     <string name="wizard_step_instances">Instances</string>
     <string name="wizard_step_recipe">Recipe</string>
     <string name="wizard_step_review">Review</string>
+    <string name="wizard_task">What it will learn</string>
     <string name="wizard_template">template</string>
 </resources>

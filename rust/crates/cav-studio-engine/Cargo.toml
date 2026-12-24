@@ -18,3 +18,5 @@ blake3 = "1"
 rand_chacha = "0.9"
 thiserror = "2"
 regex = "1"
+half = "2"
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }

@@ -28,7 +28,7 @@ use std::time::Instant;
 
 use candle_core::Tensor;
 use cav_studio_proto::{
-    ArchitectureSpec, DatasetKind, InferOp, InferResponse, Point2, Scored, Task,
+    ArchitectureSpec, DatasetKind, InferOp, InferResponse, Point2, Scored, Task, TokenizerKind,
 };
 
 use crate::data::{DatasetContent, Record};
@@ -40,6 +40,8 @@ use crate::{Result, invalid};
 
 const MAX_CANDIDATE_TEXTS: usize = 5_000;
 const ENCODE_CHUNK: usize = 512;
+/// Tokens (padding included) of one forward pass of a pretrained encoder.
+const ENCODE_TOKENS: usize = 8_192;
 /// Context of generation when nothing bounds the positions.
 pub const MAX_CONTEXT: usize = 2_048;
 /// Tokens a `generate` writes at most (0 asks for 64).
@@ -215,7 +217,7 @@ pub fn infer_with(
             if spec.task != Task::Classifier {
                 return Err(invalid("classify needs a classifier"));
             }
-            let seq = vocab.encode(text);
+            let seq = vocab.encode_max(text, net::max_tokens(spec, vocab));
             let logits = view.encode_seqs(&[seq])?.pop().expect("one row");
             let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let exps: Vec<f64> = logits.iter().map(|&l| f64::from(l - max).exp()).collect();
@@ -288,7 +290,13 @@ pub(crate) fn generate(
         let mut f = Fwd::new(None);
         f.last_only = true;
         let logits: Vec<f32> = model.forward(&batch, &mut f)?.flatten_all()?.to_vec1()?;
-        let next = pick(&logits, specials.then_some(pad), temperature, top_k, &mut r);
+        let next = pick(
+            &logits,
+            (specials && pad != eos).then_some(pad),
+            temperature,
+            top_k,
+            &mut r,
+        );
         if specials && next == eos {
             break;
         }
@@ -296,6 +304,25 @@ pub(crate) fn generate(
         ctx.push(next);
     }
     Ok(out)
+}
+
+/// Logits of the token after `ids`, read as they are (no `eos` added).
+pub fn next_token_logits(
+    spec: &ArchitectureSpec,
+    tok: &Tokenizer,
+    weights: &Weights,
+    ids: &[u32],
+) -> Result<Vec<f32>> {
+    if ids.is_empty() {
+        return Err(invalid("nothing to read"));
+    }
+    let view = View::new(spec, tok, weights)?;
+    let n = ids.len();
+    let batch = net::lm_batch(ids.to_vec(), 1, n, vec![n])?;
+    let mut f = Fwd::new(None);
+    f.last_only = true;
+    let model = Net::new(spec, view.tensors())?;
+    Ok(model.forward(&batch, &mut f)?.flatten_all()?.to_vec1()?)
 }
 
 /// The next token: the most likely (ties to the lower id) at temperature 0,
@@ -410,11 +437,49 @@ impl<'a> View<'a> {
     /// Outputs of a pooled model for token sequences.
     pub(crate) fn encode_seqs(&self, seqs: &[Vec<u32>]) -> Result<Vec<Vec<f32>>> {
         let model = Net::new(self.spec, &self.tensors)?;
+        let max = net::max_tokens(self.spec, self.tok);
+        if self.tok.kind() == TokenizerKind::Pretrained {
+            return self.encode_by_length(&model, seqs, max);
+        }
         let mut out = Vec::with_capacity(seqs.len());
         for chunk in seqs.chunks(ENCODE_CHUNK) {
             let refs: Vec<&[u32]> = chunk.iter().map(Vec::as_slice).collect();
-            let batch = net::token_batch(&refs, net::max_tokens(self.spec))?;
+            let batch = net::token_batch(&refs, max)?;
             out.extend(net::rows(&model.encode(&batch, None)?)?);
+        }
+        Ok(out)
+    }
+
+    /// Texts of similar length together, few enough at a time that long ones
+    /// fit in memory (attention holds `texts · heads · length²` scores).
+    fn encode_by_length(
+        &self,
+        model: &Net,
+        seqs: &[Vec<u32>],
+        max: usize,
+    ) -> Result<Vec<Vec<f32>>> {
+        let len = |i: usize| seqs[i].len().min(max).max(1);
+        let mut order: Vec<usize> = (0..seqs.len()).collect();
+        order.sort_by_key(|&i| len(i));
+        let mut out = vec![Vec::new(); seqs.len()];
+        let mut start = 0;
+        while start < order.len() {
+            let mut end = start + 1;
+            while end < order.len()
+                && (end + 1 - start) * len(order[end]) <= ENCODE_TOKENS
+                && end - start < ENCODE_CHUNK
+            {
+                end += 1;
+            }
+            let refs: Vec<&[u32]> = order[start..end]
+                .iter()
+                .map(|&i| seqs[i].as_slice())
+                .collect();
+            let rows = net::rows(&model.encode(&net::token_batch(&refs, max)?, None)?)?;
+            for (&i, row) in order[start..end].iter().zip(rows) {
+                out[i] = row;
+            }
+            start = end;
         }
         Ok(out)
     }
@@ -422,7 +487,7 @@ impl<'a> View<'a> {
     /// One vector per word id.
     pub(crate) fn word_vectors(&self, ids: &[u32]) -> Result<Vec<Vec<f32>>> {
         if self.spec.task == Task::EmbeddingContrastive {
-            let seqs: Vec<Vec<u32>> = ids.iter().map(|&i| vec![i]).collect();
+            let seqs: Vec<Vec<u32>> = ids.iter().map(|&i| self.tok.as_text(i)).collect();
             self.encode_seqs(&seqs)
         } else {
             Ok(ids.iter().map(|&i| self.row(i).to_vec()).collect())
@@ -431,8 +496,12 @@ impl<'a> View<'a> {
 
     /// One vector per text; `None` for a text with no known word.
     pub(crate) fn text_vectors(&self, texts: &[&str]) -> Result<Vec<Option<Vec<f32>>>> {
-        let seqs: Vec<Vec<u32>> = texts.iter().map(|t| self.tok.encode(t)).collect();
-        let known = |s: &Vec<u32>| s.iter().any(|&i| i != 0);
+        let max = match self.spec.task {
+            Task::EmbeddingContrastive => net::max_tokens(self.spec, self.tok),
+            _ => usize::MAX,
+        };
+        let seqs: Vec<Vec<u32>> = texts.iter().map(|t| self.tok.encode_max(t, max)).collect();
+        let known = |s: &Vec<u32>| s.iter().any(|&i| self.tok.is_known(i));
         if self.spec.task == Task::EmbeddingContrastive {
             let enc = self.encode_seqs(&seqs)?;
             return Ok(enc
@@ -444,7 +513,11 @@ impl<'a> View<'a> {
         Ok(seqs
             .iter()
             .map(|s| {
-                let ids: Vec<u32> = s.iter().copied().filter(|&i| i != 0).collect();
+                let ids: Vec<u32> = s
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.tok.is_known(i))
+                    .collect();
                 if ids.is_empty() {
                     return None;
                 }

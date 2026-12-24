@@ -143,7 +143,7 @@
               "scale_by_sqrt_dim": false
             },
             {
-              "type": "mean_pool"
+              "type": "cls_pool"
             },
             {
               "type": "linear",
@@ -234,7 +234,7 @@
               "scale_by_sqrt_dim": false
             },
             {
-              "type": "mean_pool"
+              "type": "cls_pool"
             },
             {
               "type": "linear",
@@ -325,7 +325,7 @@
               "scale_by_sqrt_dim": false
             },
             {
-              "type": "mean_pool"
+              "type": "cls_pool"
             },
             {
               "type": "linear",
@@ -382,6 +382,10 @@
         "members": [],
         "round": 0,
         "parent": null,
+        "base": {
+          "id": "ba_1",
+          "name": "mmBERT"
+        },
         "hypothesis": null,
         "champion": null,
         "best": null,
@@ -416,7 +420,7 @@
               "scale_by_sqrt_dim": false
             },
             {
-              "type": "mean_pool"
+              "type": "cls_pool"
             },
             {
               "type": "linear",
@@ -507,7 +511,7 @@
               "scale_by_sqrt_dim": false
             },
             {
-              "type": "mean_pool"
+              "type": "cls_pool"
             },
             {
               "type": "linear",

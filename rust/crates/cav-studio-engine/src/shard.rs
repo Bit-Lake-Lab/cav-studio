@@ -19,12 +19,12 @@
 
 use std::collections::HashMap;
 
-use cav_studio_proto::{DatasetKind, Recipe, Shard, Task};
+use cav_studio_proto::{ArchitectureSpec, DatasetKind, Recipe, Shard, Task, TokenizerKind};
 use safetensors::tensor::{Dtype, TensorView};
 
 use crate::analyze::seq_len;
 use crate::data::{DatasetContent, Record, text_of};
-use crate::net::MAX_TOKENS;
+use crate::net::{MAX_TOKENS, max_tokens};
 use crate::tokenizer::Tokenizer;
 use crate::train::shard_records;
 use crate::{Result, invalid};
@@ -61,13 +61,14 @@ fn le<T: Copy, const N: usize>(xs: &[T], f: impl Fn(T) -> [u8; N]) -> Vec<u8> {
 
 /// The shard file of `shard` (see the module docs).
 pub fn export(
-    task: Task,
+    spec: &ArchitectureSpec,
     recipe: &Recipe,
     tok: &Tokenizer,
     data: &DatasetContent,
     shard: Shard,
     num_labels: Option<u32>,
 ) -> Result<Vec<u8>> {
+    let task = spec.task;
     if shard.count == 0 || shard.index >= shard.count {
         return Err(invalid(format!(
             "bad shard {}/{}",
@@ -90,16 +91,31 @@ pub fn export(
             .unwrap_or("")
             .to_string()
     };
+    // A pooled model with a pretrained tokenizer: the texts are cut here,
+    // which keeps the special token that ends them.
+    let pretrained = tok.kind() == TokenizerKind::Pretrained;
+    let max_tokens = if pretrained {
+        max_tokens(spec, tok)
+    } else {
+        MAX_TOKENS
+    };
+    let encode = |text: &str| {
+        if pretrained && task != Task::CausalLm {
+            tok.encode_max(text, max_tokens)
+        } else {
+            tok.encode(text)
+        }
+    };
     let mut a = Ragged::new();
     let mut b = Ragged::new();
     let mut labels: Vec<i64> = Vec::new();
     for r in &records {
         if pairs {
-            a.push(tok.encode(&field(r, "a")));
-            b.push(tok.encode(&field(r, "b")));
+            a.push(encode(&field(r, "a")));
+            b.push(encode(&field(r, "b")));
             continue;
         }
-        let ids = tok.encode(&text_of(&r.value));
+        let ids = encode(&text_of(&r.value));
         if task == Task::EmbeddingSgns {
             a.push(ids.into_iter().filter(|&i| i != 0));
         } else {
@@ -185,7 +201,7 @@ pub fn export(
         "seq_len": if task == Task::CausalLm { seq_len(recipe) } else { None },
         "num_labels": labels_n,
         "records": records.len(),
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": max_tokens,
     });
     let metadata = HashMap::from([(SHARD_KEY.to_string(), meta.to_string())]);
     Ok(safetensors::serialize(views, Some(metadata))?)
@@ -216,6 +232,16 @@ mod tests {
                 .map(|c| i64::from_le_bytes(*c))
                 .collect(),
             d => panic!("{d:?}"),
+        }
+    }
+
+    fn arch(task: Task) -> ArchitectureSpec {
+        ArchitectureSpec {
+            schema: 2,
+            name: "t".into(),
+            task,
+            input: None,
+            layers: vec![],
         }
     }
 
@@ -251,10 +277,18 @@ mod tests {
         let tok = Tokenizer::build(&d, &spec, &vp(), Task::CausalLm).unwrap();
         let recipe = cav_studio_proto::defaults::recipe(Task::CausalLm);
         let shard = Shard { index: 0, count: 2 };
-        let bytes = export(Task::CausalLm, &recipe, &tok, &d, shard.clone(), None).unwrap();
+        let bytes = export(
+            &arch(Task::CausalLm),
+            &recipe,
+            &tok,
+            &d,
+            shard.clone(),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             bytes,
-            export(Task::CausalLm, &recipe, &tok, &d, shard, None).unwrap()
+            export(&arch(Task::CausalLm), &recipe, &tok, &d, shard, None).unwrap()
         );
         let st = SafeTensors::deserialize(&bytes).unwrap();
         let tokens = ints(&st, "tokens");
@@ -293,7 +327,7 @@ mod tests {
         )
         .unwrap();
         let bytes = export(
-            Task::CausalLm,
+            &arch(Task::CausalLm),
             &recipe,
             &tok,
             &p,
@@ -322,7 +356,7 @@ mod tests {
         .unwrap();
         let recipe = cav_studio_proto::defaults::recipe(Task::Classifier);
         let bytes = export(
-            Task::Classifier,
+            &arch(Task::Classifier),
             &recipe,
             &tok,
             &l,

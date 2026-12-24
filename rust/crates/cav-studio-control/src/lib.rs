@@ -2,6 +2,7 @@
 //! scheduler and the elastic DiLoCo coordinator (docs/ARCHITECTURE.md).
 
 pub mod api;
+pub mod bases;
 pub mod coord;
 pub mod data;
 pub mod engine;

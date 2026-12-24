@@ -18,6 +18,9 @@
 //!   lower second id) becomes the next token, until `vocab_size` tokens or
 //!   until no pair is seen twice.
 //!
+//! - `pretrained`: the tokenizer of a pretrained base ([`Pretrained`]), with
+//!   the ids its weights were trained with.
+//!
 //! Without specials (`word`/`char` outside language models) `pad_id` and
 //! `eos_id` are `0`.
 
@@ -30,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::data::{DatasetContent, text_of, tokenize};
+use crate::pretrained::Pretrained;
 use crate::vocab::{UNK, Vocab};
 use crate::{Result, invalid};
 
@@ -47,6 +51,7 @@ pub enum Tokenizer {
     Word(Words),
     Char(Chars),
     ByteBpe(Bpe),
+    Pretrained(Pretrained),
 }
 
 /// The word tokenizer: a v1 [`Vocab`] (with `<pad>`, `<eos>` at 1 and 2 in
@@ -92,6 +97,7 @@ enum Wire {
         counts: Vec<u64>,
         labels: Vec<String>,
     },
+    Pretrained(crate::pretrained::TokenizerWire),
 }
 
 impl std::fmt::Debug for Tokenizer {
@@ -108,13 +114,16 @@ impl PartialEq for Tokenizer {
 
 impl Clone for Tokenizer {
     fn clone(&self) -> Tokenizer {
+        if let Tokenizer::Pretrained(p) = self {
+            return Tokenizer::Pretrained(p.clone());
+        }
         Tokenizer::from_json(&self.to_json()).expect("a tokenizer's own JSON parses")
     }
 }
 
 /// Labels of a labeled dataset, sorted (from every record, so a label seen
 /// only in the held-out split still has an index).
-fn labels_of(data: &DatasetContent) -> Vec<String> {
+pub(crate) fn labels_of(data: &DatasetContent) -> Vec<String> {
     if data.kind != DatasetKind::Labeled {
         return Vec::new();
     }
@@ -221,7 +230,32 @@ impl Tokenizer {
                 bpe.counts = counts;
                 Tokenizer::ByteBpe(bpe)
             }
+            TokenizerKind::Pretrained => {
+                return Err(invalid(
+                    "a pretrained tokenizer comes with a pretrained base: start the run from one",
+                ));
+            }
         })
+    }
+
+    /// Whether it came with a pretrained model (such models read long texts
+    /// and are large).
+    pub(crate) fn is_pretrained(&self) -> bool {
+        matches!(self, Tokenizer::Pretrained(_))
+    }
+
+    /// This tokenizer (same ids) for a run of `task` on `data`: the labels
+    /// become the data's.
+    pub fn retarget(&self, data: &DatasetContent, task: Task) -> Tokenizer {
+        let labels = labels_of(data);
+        let mut t = self.clone();
+        match &mut t {
+            Tokenizer::Word(w) => w.vocab.labels = labels,
+            Tokenizer::Char(c) => c.labels = labels,
+            Tokenizer::ByteBpe(b) => b.labels = labels,
+            Tokenizer::Pretrained(p) => p.retarget(labels, task),
+        }
+        t
     }
 
     /// The word tokenizer of a v1 vocabulary (specials when it has
@@ -289,6 +323,9 @@ impl Tokenizer {
                 labels: b.labels.clone(),
             })
             .expect("serializes"),
+            Tokenizer::Pretrained(p) => {
+                serde_json::to_vec(&Wire::Pretrained(p.wire())).expect("serializes")
+            }
         }
     }
 
@@ -318,6 +355,7 @@ impl Tokenizer {
                 }
                 Ok(Tokenizer::ByteBpe(b))
             }
+            Wire::Pretrained(w) => Ok(Tokenizer::Pretrained(Pretrained::from_wire(w)?)),
         }
     }
 
@@ -331,6 +369,7 @@ impl Tokenizer {
             Tokenizer::Word(_) => TokenizerKind::Word,
             Tokenizer::Char(_) => TokenizerKind::Char,
             Tokenizer::ByteBpe(_) => TokenizerKind::ByteBpe,
+            Tokenizer::Pretrained(_) => TokenizerKind::Pretrained,
         }
     }
 
@@ -340,6 +379,7 @@ impl Tokenizer {
             Tokenizer::Word(w) => w.vocab.len(),
             Tokenizer::Char(c) => c.tokens.len(),
             Tokenizer::ByteBpe(b) => b.len(),
+            Tokenizer::Pretrained(p) => p.len(),
         }
     }
 
@@ -352,13 +392,14 @@ impl Tokenizer {
         match self {
             Tokenizer::Word(w) => w.specials,
             Tokenizer::Char(c) => c.specials,
-            Tokenizer::ByteBpe(_) => true,
+            Tokenizer::ByteBpe(_) | Tokenizer::Pretrained(_) => true,
         }
     }
 
     pub fn pad_id(&self) -> u32 {
         match self {
             Tokenizer::ByteBpe(_) => 0,
+            Tokenizer::Pretrained(p) => p.pad_id(),
             _ if self.has_specials() => 1,
             _ => 0,
         }
@@ -367,6 +408,7 @@ impl Tokenizer {
     pub fn eos_id(&self) -> u32 {
         match self {
             Tokenizer::ByteBpe(_) => 1,
+            Tokenizer::Pretrained(p) => p.eos_id(),
             _ if self.has_specials() => 2,
             _ => 0,
         }
@@ -376,12 +418,15 @@ impl Tokenizer {
     pub fn first_regular_id(&self) -> u32 {
         match self {
             Tokenizer::ByteBpe(_) => 2,
+            Tokenizer::Pretrained(_) => 0,
             _ if self.has_specials() => 3,
             _ => 1,
         }
     }
 
-    /// Ids of a text; unknown words or characters are `0` (`<unk>`).
+    /// Ids of a text; unknown words or characters are `0` (`<unk>`). A
+    /// pretrained tokenizer adds its special tokens, except for a language
+    /// model.
     pub fn encode(&self, text: &str) -> Vec<u32> {
         match self {
             Tokenizer::Word(w) => tokenize(text)
@@ -397,6 +442,35 @@ impl Tokenizer {
                 b.encode_cached(text, &mut out);
                 out
             }
+            Tokenizer::Pretrained(p) => p.encode(text),
+        }
+    }
+
+    /// [`Tokenizer::encode`] cut to `max` tokens. A pretrained tokenizer
+    /// drops the end of the text and keeps the special tokens after it.
+    pub fn encode_max(&self, text: &str, max: usize) -> Vec<u32> {
+        let mut ids = self.encode(text);
+        if let Tokenizer::Pretrained(p) = self {
+            p.truncate(&mut ids, max);
+        } else {
+            ids.truncate(max);
+        }
+        ids
+    }
+
+    /// What a pooled model reads for the token `id` alone.
+    pub(crate) fn as_text(&self, id: u32) -> Vec<u32> {
+        match self {
+            Tokenizer::Pretrained(p) => p.wrap(id),
+            _ => vec![id],
+        }
+    }
+
+    /// True for the id of a piece of text: not `<unk>` nor a special token.
+    pub(crate) fn is_known(&self, id: u32) -> bool {
+        match self {
+            Tokenizer::Pretrained(p) => !p.is_special(id),
+            _ => id != 0,
         }
     }
 
@@ -427,6 +501,7 @@ impl Tokenizer {
                 }
                 String::from_utf8_lossy(&bytes).into_owned()
             }
+            Tokenizer::Pretrained(p) => p.decode(ids),
         }
     }
 
@@ -449,6 +524,7 @@ impl Tokenizer {
                     .map(|bs| String::from_utf8_lossy(bs).into_owned())
                     .unwrap_or_default(),
             },
+            Tokenizer::Pretrained(p) => p.token(id),
         }
     }
 
@@ -456,11 +532,12 @@ impl Tokenizer {
     /// the word tokenizer).
     pub fn word_id(&self, word: &str) -> Option<u32> {
         let ids = match self {
+            Tokenizer::Pretrained(p) => p.encode_raw(word),
             Tokenizer::Word(w) => return w.lookup.get(word.to_lowercase().as_str()).copied(),
             _ => self.encode(word),
         };
         match ids.as_slice() {
-            [i] if *i != 0 => Some(*i),
+            [i] if self.is_known(*i) => Some(*i),
             _ => None,
         }
     }
@@ -480,6 +557,8 @@ impl Tokenizer {
             Tokenizer::Word(w) => &w.vocab.counts,
             Tokenizer::Char(c) => &c.counts,
             Tokenizer::ByteBpe(b) => &b.counts,
+            // SGNS is the only user of the counts, and it takes no base.
+            Tokenizer::Pretrained(_) => &[],
         }
     }
 
@@ -489,6 +568,7 @@ impl Tokenizer {
             Tokenizer::Word(w) => &w.vocab.labels,
             Tokenizer::Char(c) => &c.labels,
             Tokenizer::ByteBpe(b) => &b.labels,
+            Tokenizer::Pretrained(p) => &p.labels,
         }
     }
 

@@ -80,7 +80,7 @@
         "scale_by_sqrt_dim": false
       },
       {
-        "type": "mean_pool"
+        "type": "cls_pool"
       },
       {
         "type": "linear",
@@ -191,7 +191,8 @@
         "rope": null,
         "qk_norm": true,
         "bias": true,
-        "window": 64
+        "window": 64,
+        "window_ahead": 64
       },
       {
         "type": "mlp",
@@ -215,6 +216,12 @@
         "type": "mlp",
         "hidden": 256,
         "activation": "geglu",
+        "bias": false
+      },
+      {
+        "type": "mlp",
+        "hidden": 256,
+        "activation": "geglu_exact",
         "bias": false
       },
       {

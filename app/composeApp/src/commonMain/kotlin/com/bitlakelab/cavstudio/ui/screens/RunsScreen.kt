@@ -54,6 +54,7 @@ import com.bitlakelab.cavstudio.model.EngineChoice
 import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.LmParams
 import com.bitlakelab.cavstudio.model.Precision
+import com.bitlakelab.cavstudio.model.PretrainedBase
 import com.bitlakelab.cavstudio.model.RunState
 import com.bitlakelab.cavstudio.model.Template
 import com.bitlakelab.cavstudio.model.TokenizerKind
@@ -243,16 +244,25 @@ sealed interface ArchChoice {
     val spec: ArchitectureSpec
     data class FromTemplate(val template: com.bitlakelab.cavstudio.model.Template) : ArchChoice { override val spec get() = template.spec }
     data class FromSaved(val architecture: com.bitlakelab.cavstudio.model.Architecture) : ArchChoice { override val spec get() = architecture.spec }
-    data class FromParent(override val spec: ArchitectureSpec) : ArchChoice
+
+    /** The parent's architecture, or its body with the head of another [task]. */
+    data class FromParent(val parent: ArchitectureSpec, val task: Task = parent.task) : ArchChoice { override val spec get() = parent.copy(task = task) }
+
+    /** A pretrained base with the head of [task], reading up to [maxLen] tokens of a text. */
+    data class FromBase(val base: PretrainedBase, val task: Task, val maxLen: Int) : ArchChoice {
+        override val spec get() = base.specs.first { it.task == task }
+    }
 
     fun ref(): ArchitectureRef = when (this) {
         is FromTemplate -> ArchitectureRef.Template(template.id)
         is FromSaved -> ArchitectureRef.Saved(architecture.id)
-        is FromParent -> ArchitectureRef.Inline(spec)
+        is FromParent -> if (task == parent.task) ArchitectureRef.Inline(parent) else ArchitectureRef.Parent(task)
+        is FromBase -> ArchitectureRef.Pretrained(base.id, task, maxLen)
     }
 
     fun presets(): Map<String, Recipe> = when (this) {
         is FromTemplate -> template.presets.ifEmpty { Recipes.presets(spec.task) }
+        is FromBase -> Recipes.pretrainedPresets(task, maxLen)
         else -> Recipes.presets(spec.task)
     }
 }
@@ -279,6 +289,7 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
     var tab by remember { mutableStateOf(if (expertMode) WizardTab.Expert else WizardTab.Guided) }
     var step by remember { mutableStateOf(if (parentRun != null) Step.Data else Step.Goal) }
     var choice by remember { mutableStateOf<ArchChoice?>(parentRun?.let { ArchChoice.FromParent(it.architecture) }) }
+    var resetHead by remember { mutableStateOf(false) }
     var preset by remember { mutableStateOf(Recipes.BALANCED) }
     var recipe by remember { mutableStateOf(parentRun?.recipe ?: Recipes.default(Task.EmbeddingSgns)) }
     var version by remember { mutableStateOf(parentRun?.let { VersionChoice(it.datasetVersion, null, studio.catalog.versions[it.datasetVersion]) }) }
@@ -327,6 +338,15 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
         if (version?.dataset?.kind != Recipes.datasetKind(c.spec.task)) version = null
     }
 
+    // a branch: the same task as it was, or the body of the parent with a new output for another one
+    fun continueAs(task: Task) {
+        val c = choice as? ArchChoice.FromParent ?: return
+        choice = c.copy(task = task)
+        recipe = Recipes.fitTask(recipe, task)
+        resetHead = task != c.parent.task
+        if (version?.dataset?.kind != Recipes.datasetKind(task)) version = null
+    }
+
     fun create() {
         val v = version?.takeIf { fits } ?: return
         val c = choice ?: return
@@ -340,7 +360,7 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
                         architecture = c.ref(),
                         recipe = Recipes.fitTask(recipe, c.spec.task),
                         nodes = NodeSelection(ids = if (auto) emptyList() else chosen.map { it.id }, auto = auto, max = maxNodes),
-                        parent = seed.parent,
+                        parent = seed.parent?.copy(resetHead = resetHead),
                         hypothesis = hypothesis.ifBlank { null },
                     ),
                 )
@@ -375,8 +395,11 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
         if (tab == WizardTab.Guided) {
             Stepper(step, parentRun != null)
             when (step) {
-                Step.Goal -> GoalStep(featured, choice, ::pickChoice, onCatalog = { picker = WizardPicker.Catalog }, onSaved = { picker = WizardPicker.Saved })
-                Step.Data -> DataStep(version, fits, kind, { picker = WizardPicker.Dataset }, { picker = WizardPicker.Version })
+                Step.Goal -> GoalStep(featured, choice, ::pickChoice, onCatalog = { picker = WizardPicker.Catalog }, onSaved = { picker = WizardPicker.Saved }, onBases = { picker = WizardPicker.Bases })
+                Step.Data -> {
+                    ParentHead(choice, resetHead, ::continueAs) { resetHead = it }
+                    DataStep(version, fits, kind, { picker = WizardPicker.Dataset }, { picker = WizardPicker.Version })
+                }
                 Step.Recipe -> PresetStep(choice, preset, recipe, { key, r -> preset = key; recipe = r }, { recipe = it })
                 Step.Instances -> NodesStep(auto, { auto = it }, chosen, { chosen = it }, { picker = WizardPicker.Nodes }, maxNodes, { maxNodes = it }, recipe)
                 Step.Review -> ReviewStep(name, { name = it }, defaultName, hypothesis, { hypothesis = it }, choice, version, recipe, auto, chosen)
@@ -391,14 +414,18 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
                                 is ArchChoice.FromTemplate -> c.template.title + " · " + stringResource(Res.string.wizard_template)
                                 is ArchChoice.FromSaved -> c.architecture.name
                                 is ArchChoice.FromParent -> c.spec.name
+                                is ArchChoice.FromBase -> c.base.name + " · " + stringResource(Res.string.wizard_pretrained)
                             }
                         },
                         { picker = WizardPicker.Catalog }, Modifier.weight(1f), tag = "wizard-arch",
                     )
                     FieldSlot { SecondaryButton(stringResource(Res.string.wizard_saved_arch), { picker = WizardPicker.Saved }, Modifier.testTag("wizard-saved")) }
+                    FieldSlot { SecondaryButton(stringResource(Res.string.wizard_bases), { picker = WizardPicker.Bases }, Modifier.testTag("wizard-bases")) }
                 }
+                (choice as? ArchChoice.FromBase)?.let { BaseFields(it, ::pickChoice) }
             } else {
                 InfoNote(stringResource(Res.string.wizard_fork_note))
+                ParentHead(choice, resetHead, ::continueAs) { resetHead = it }
             }
             DataPickers(version, fits, kind, { picker = WizardPicker.Dataset }, { picker = WizardPicker.Version })
             FormRow {
@@ -424,6 +451,9 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
             sorts = listOf("-created" to stringResource(Res.string.sort_newest), "name" to stringResource(Res.string.sort_name)),
             initial = ListQuery(sort = "-created"),
         )
+        WizardPicker.Bases -> BasePickerDialog(studio, onDismiss = { picker = null }) { b ->
+            pickChoice(ArchChoice.FromBase(b, b.specs.first().task, minOf(DEFAULT_MAX_LEN, b.maxLen)))
+        }
         WizardPicker.Dataset -> DatasetPickerDialog(studio, kind, onDismiss = { picker = null }) { d ->
             version = d.latest?.let { VersionChoice(it.id, d, it) } ?: d.first?.let { VersionChoice(it.id, d, it) }
             if (version == null) picker = WizardPicker.Version
@@ -443,7 +473,7 @@ fun RunWizard(studio: Studio, seed: WizardSeed, onDismiss: () -> Unit, onCreated
 
 private const val FEATURED = 6
 
-private enum class WizardPicker { Catalog, Saved, Dataset, Version, Nodes }
+private enum class WizardPicker { Catalog, Saved, Bases, Dataset, Version, Nodes }
 
 /** Datasets of [kind] (or all), searched and paged by the control. */
 @Composable
@@ -557,6 +587,7 @@ private fun GoalStep(
     onPick: (ArchChoice) -> Unit,
     onCatalog: () -> Unit,
     onSaved: () -> Unit,
+    onBases: () -> Unit,
 ) {
     Text(stringResource(Res.string.wizard_goal_question), style = MaterialTheme.typography.titleMedium, color = Brand.Text)
     val picked = (choice as? ArchChoice.FromTemplate)?.template
@@ -584,12 +615,63 @@ private fun GoalStep(
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         SecondaryButton(stringResource(Res.string.wizard_all_templates), onCatalog, Modifier.testTag("wizard-catalog"), icon = Icons.Outlined.AutoAwesome)
         SecondaryButton(stringResource(Res.string.wizard_saved_arch), onSaved, Modifier.testTag("wizard-saved"))
+        SecondaryButton(stringResource(Res.string.wizard_bases), onBases, Modifier.testTag("wizard-bases"))
+        (choice as? ArchChoice.FromBase)?.let { c ->
+            Text(stringResource(Res.string.wizard_chosen, c.base.name), style = MaterialTheme.typography.bodyMedium, color = Brand.Accent, modifier = Modifier.testTag("wizard-chosen-base"))
+        }
         (choice as? ArchChoice.FromSaved)?.let { c ->
             Text(stringResource(Res.string.wizard_chosen, c.architecture.name), style = MaterialTheme.typography.bodyMedium, color = Brand.Accent, modifier = Modifier.testTag("wizard-chosen-saved"))
         }
     }
+    (choice as? ArchChoice.FromBase)?.let { BaseFields(it, onPick) }
     if (choice != null && !choice.spec.task.trainable) InfoNote(stringResource(Res.string.wizard_design_only), color = Brand.Warn)
 }
+
+/** What a pretrained base will learn, and how much of each text it reads. */
+@Composable
+private fun BaseFields(choice: ArchChoice.FromBase, onChange: (ArchChoice) -> Unit) {
+    FormRow {
+        Select(
+            stringResource(Res.string.wizard_task), choice.base.specs.map { it.task }, choice.task,
+            { onChange(choice.copy(task = it)) }, { it.label() }, Modifier.weight(1f), tag = "base-task",
+        )
+        NumberField(
+            choice.maxLen, { onChange(choice.copy(maxLen = it)) }, stringResource(Res.string.base_max_len), parseInt(1, choice.base.maxLen),
+            Modifier.weight(1f).testTag("base-max-len"), supporting = stringResource(Res.string.base_max_len_note, choice.base.maxLen.toString()),
+        )
+    }
+    if (choice.task == Task.Classifier && choice.base.labels.isNotEmpty()) InfoNote(stringResource(Res.string.base_labels, choice.base.labels.joinToString(", ")))
+}
+
+/** What a branch goes on as: its parent's task or another one, with its output layers or new ones. */
+@Composable
+private fun ParentHead(choice: ArchChoice?, reset: Boolean, onTask: (Task) -> Unit, onReset: (Boolean) -> Unit) {
+    val c = choice as? ArchChoice.FromParent ?: return
+    if (c.parent.task == Task.EmbeddingSgns) return
+    FormRow {
+        Select(
+            stringResource(Res.string.wizard_task), (listOf(c.parent.task) + HEAD_TASKS).distinct(), c.task,
+            onTask, { it.label() }, Modifier.weight(1f), tag = "parent-task",
+        )
+        if (c.task in HEAD_TASKS) {
+            // another task has no output layers to keep
+            FieldSlot(Modifier.weight(1f)) {
+                LabeledSwitch(stringResource(Res.string.wizard_reset_head), reset, { if (c.task == c.parent.task) onReset(it) }, Modifier.fillMaxWidth(), tag = "parent-reset-head")
+            }
+        }
+    }
+    if (c.task in HEAD_TASKS) Text(stringResource(Res.string.wizard_reset_head_note), style = MaterialTheme.typography.bodySmall, color = Brand.TextDim)
+}
+
+/** The tasks a new head can be put on a trained body for. */
+private val HEAD_TASKS = listOf(Task.Classifier, Task.EmbeddingContrastive)
+
+/** The control's default: longer texts are cut. */
+private const val DEFAULT_MAX_LEN = 512
+
+/** The tokenizers a recipe can choose: a pretrained model brings its own. */
+private fun tokenizerChoices(kind: TokenizerKind, own: List<TokenizerKind>) =
+    if (kind == TokenizerKind.Pretrained) listOf(kind) else own - TokenizerKind.Pretrained
 
 /** The dataset and version fields of the wizard (pickers). */
 @Composable
@@ -826,7 +908,7 @@ private fun LmFields(recipe: Recipe, onChange: (Recipe) -> Unit, showAll: Boolea
     FormRow(spacing = 10, modifier = Modifier.testTag("recipe-lm-row")) {
         NumberField(lm.seqLen, { onChange(recipe.copy(lm = lm.copy(seqLen = it))) }, stringResource(Res.string.recipe_seq_len), parseInt(8, 1_048_576), Modifier.weight(1f).testTag("recipe-seq-len"))
         Select(
-            stringResource(Res.string.recipe_tokenizer), TokenizerKind.entries, recipe.tokenizer.kind,
+            stringResource(Res.string.recipe_tokenizer), tokenizerChoices(recipe.tokenizer.kind, TokenizerKind.entries), recipe.tokenizer.kind,
             { onChange(recipe.copy(tokenizer = recipe.tokenizer.copy(kind = it))) }, { it.label() }, Modifier.weight(1f), tag = "recipe-tokenizer",
         )
         NumberField(
@@ -856,7 +938,7 @@ private fun EngineFields(recipe: Recipe, onChange: (Recipe) -> Unit) {
         Select(stringResource(Res.string.recipe_precision), Precision.entries, recipe.precision, { onChange(recipe.copy(precision = it)) }, { it.label() }, Modifier.weight(1f))
         NumberField(recipe.gradClip, { onChange(recipe.copy(gradClip = it)) }, stringResource(Res.string.recipe_grad_clip), parseDouble(0.0, 1000.0), Modifier.weight(1f))
         Select(
-            stringResource(Res.string.recipe_tokenizer), listOf(TokenizerKind.Word, TokenizerKind.Char), recipe.tokenizer.kind,
+            stringResource(Res.string.recipe_tokenizer), tokenizerChoices(recipe.tokenizer.kind, listOf(TokenizerKind.Word, TokenizerKind.Char)), recipe.tokenizer.kind,
             { onChange(recipe.copy(tokenizer = recipe.tokenizer.copy(kind = it))) }, { it.label() }, Modifier.weight(1f),
         )
     }

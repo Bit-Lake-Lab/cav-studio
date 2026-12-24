@@ -7,10 +7,13 @@
 use std::collections::{BTreeMap, HashMap};
 
 use candle_core::{D, DType, Device, Tensor, Var};
-use cav_studio_proto::{Activation, ArchitectureSpec, Layer, MlpActivation, NormKind, RnnCell};
+use cav_studio_proto::{
+    Activation, ArchitectureSpec, Layer, MlpActivation, NormKind, RnnCell, TokenizerKind,
+};
 
 use crate::model::{EMBEDDING, Weights};
 use crate::rnd;
+use crate::tokenizer::Tokenizer;
 use crate::{Result, invalid};
 
 /// Tokens of a text beyond this are ignored by pooled models.
@@ -77,6 +80,7 @@ struct Attn {
     rope: Option<f32>,
     norms: Option<(Tensor, Tensor)>,
     window: Option<usize>,
+    ahead: Option<usize>,
 }
 
 struct Ffn {
@@ -119,6 +123,7 @@ enum Op {
     Embedding { table: Tensor, scale: Option<f64> },
     Positional(Tensor),
     MeanPool,
+    ClsPool,
     Linear(Lin),
     Act(Activation),
     LayerNorm(Tensor, Tensor, f64),
@@ -148,6 +153,18 @@ pub(crate) struct TokenBatch {
     b: usize,
     l: usize,
     lens: Vec<usize>,
+}
+
+impl TokenBatch {
+    /// `[B, 1]`: 1 for the rows with a token, 0 for the empty ones.
+    fn present(&self) -> Result<Tensor> {
+        let p: Vec<f32> = self
+            .lens
+            .iter()
+            .map(|&n| if n > 0 { 1.0 } else { 0.0 })
+            .collect();
+        Ok(Tensor::from_vec(p, (self.b, 1), &device())?)
+    }
 }
 
 /// Pooled models: at most `max_tokens` tokens per text, padded with id 0.
@@ -192,6 +209,9 @@ pub(crate) fn lm_batch(ids: Vec<u32>, b: usize, l: usize, lens: Vec<usize>) -> R
     })
 }
 
+/// `(causal, window, window_ahead)`.
+type MaskKey = (bool, Option<usize>, Option<usize>);
+
 /// State of one forward pass.
 pub(crate) struct Fwd<'a> {
     /// Dropout is active only with a generator (training).
@@ -201,7 +221,7 @@ pub(crate) struct Fwd<'a> {
     pub aux: Option<Tensor>,
     /// The LM head computes only the last position (generation).
     pub last_only: bool,
-    masks: HashMap<(bool, Option<usize>), Tensor>,
+    masks: HashMap<MaskKey, Tensor>,
     ropes: HashMap<(usize, u32), (Tensor, Tensor)>,
 }
 
@@ -218,31 +238,40 @@ impl<'a> Fwd<'a> {
     }
 
     /// Additive mask `[B or 1, 1, L, L]`: −∞ on future keys (`causal`), on
-    /// keys `window` or more positions back, on padding keys. A row with no
-    /// real token keeps key 0 visible so its softmax stays finite.
-    fn mask(&mut self, batch: &TokenBatch, causal: bool, window: Option<usize>) -> Result<Tensor> {
-        if let Some(m) = self.masks.get(&(causal, window)) {
+    /// keys `window` or more positions back or more than `ahead` positions
+    /// ahead, on padding keys. A position
+    /// left with no key at all (padding past the window, a row with no real
+    /// token) sees key 0, so its softmax stays finite: its output is never
+    /// used.
+    fn mask(&mut self, batch: &TokenBatch, key: MaskKey) -> Result<Tensor> {
+        let (causal, window, ahead) = key;
+        if let Some(m) = self.masks.get(&key) {
             return Ok(m.clone());
         }
         let (b, l) = (batch.b, batch.l);
         let padded = batch.lens.iter().any(|&n| n < l);
         let rows = if padded { b } else { 1 };
         let mut m = vec![0f32; rows * l * l];
-        for r in 0..rows {
-            let len = if padded { batch.lens[r] } else { l };
+        for (r, &real) in batch.lens.iter().take(rows).enumerate() {
+            let len = if padded { real } else { l };
             for i in 0..l {
+                let row = (r * l + i) * l;
                 for j in 0..l {
                     let hidden = (causal && j > i)
                         || window.is_some_and(|w| j + w <= i)
-                        || (j >= len && !(len == 0 && j == 0));
+                        || ahead.is_some_and(|a| j > i + a)
+                        || j >= len;
                     if hidden {
-                        m[(r * l + i) * l + j] = f32::NEG_INFINITY;
+                        m[row + j] = f32::NEG_INFINITY;
                     }
+                }
+                if m[row..row + l].iter().all(|x| *x != 0.0) {
+                    m[row] = 0.0;
                 }
             }
         }
         let t = Tensor::from_vec(m, (rows, 1, l, l), &device())?;
-        self.masks.insert((causal, window), t.clone());
+        self.masks.insert(key, t.clone());
         Ok(t)
     }
 
@@ -304,9 +333,8 @@ fn lin(t: &BTreeMap<String, Tensor>, prefix: &str, bias: bool) -> Result<Lin> {
 }
 
 fn ffn(t: &BTreeMap<String, Tensor>, prefix: &str, act: MlpActivation, bias: bool) -> Result<Ffn> {
-    let gated = matches!(act, MlpActivation::Swiglu | MlpActivation::Geglu);
     Ok(Ffn {
-        gate: if gated {
+        gate: if crate::plan::gated(act) {
             Some(lin(t, &format!("{prefix}gate"), bias)?)
         } else {
             None
@@ -335,6 +363,7 @@ fn build(
             },
             Layer::PositionalEmbedding { .. } => Op::Positional(get(t, &format!("{p}.weight"))?),
             Layer::MeanPool => Op::MeanPool,
+            Layer::ClsPool => Op::ClsPool,
             Layer::Linear { bias, .. } => Op::Linear(lin(t, &p, *bias)?),
             Layer::Activation { function } => Op::Act(*function),
             Layer::LayerNorm => Op::LayerNorm(
@@ -364,6 +393,7 @@ fn build(
                 qk_norm,
                 bias,
                 window,
+                window_ahead,
                 ..
             } => {
                 let q = lin(t, &format!("{p}.q"), *bias)?;
@@ -387,6 +417,7 @@ fn build(
                         None
                     },
                     window: window.map(|w| w as usize),
+                    ahead: window_ahead.map(|w| w as usize),
                 }))
             }
             Layer::Mlp {
@@ -548,6 +579,10 @@ impl Ffn {
                 let g = self.gate.as_ref().expect("gated").fwd(x)?;
                 (g.gelu()? * up)?
             }
+            MlpActivation::GegluExact => {
+                let g = self.gate.as_ref().expect("gated").fwd(x)?;
+                (g.gelu_erf()? * up)?
+            }
         };
         self.down.fwd(&h)
     }
@@ -597,7 +632,7 @@ impl Attn {
             .contiguous()?
             .matmul(&k.t()?.contiguous()?)?
             .affine(1.0 / (hd as f64).sqrt(), 0.0)?;
-        let mask = f.mask(batch, self.causal, self.window)?;
+        let mask = f.mask(batch, (self.causal, self.window, self.ahead))?;
         let p = softmax_last(&scores.broadcast_add(&mask)?)?;
         let out = p
             .matmul(&v.contiguous()?)?
@@ -811,6 +846,11 @@ fn run(ops: &[Op], mut x: Tensor, batch: &TokenBatch, f: &mut Fwd) -> Result<Ten
                 x.broadcast_add(&p.narrow(0, 0, l)?)?
             }
             Op::MeanPool => x.broadcast_mul(&batch.pool.unsqueeze(2)?)?.sum(1)?,
+            // A text with no token reads as a zero vector, as in MeanPool.
+            Op::ClsPool => x
+                .narrow(1, 0, 1)?
+                .squeeze(1)?
+                .broadcast_mul(&batch.present()?)?,
             Op::Linear(l) => l.fwd(&x)?,
             Op::Act(a) => act(&x, *a)?,
             Op::LayerNorm(g, b, eps) => layer_norm(&x, g, b, *eps)?,
@@ -884,9 +924,15 @@ impl Net {
 }
 
 /// The most tokens a pooled model reads per text: 256, or fewer when the
-/// input or a positional table holds fewer positions.
-pub(crate) fn max_tokens(spec: &ArchitectureSpec) -> usize {
-    max_positions(spec).map_or(MAX_TOKENS, |m| m.min(MAX_TOKENS))
+/// input or a positional table holds fewer positions. A model with the
+/// tokenizer of a pretrained base reads as many as its positions allow.
+pub(crate) fn max_tokens(spec: &ArchitectureSpec, tok: &Tokenizer) -> usize {
+    let m = max_positions(spec);
+    if tok.kind() == TokenizerKind::Pretrained {
+        m.unwrap_or(crate::pretrained::DEFAULT_MAX_LEN as usize)
+    } else {
+        m.map_or(MAX_TOKENS, |m| m.min(MAX_TOKENS))
+    }
 }
 
 /// The most positions a model takes (input `max_len`, positional tables);
@@ -973,8 +1019,35 @@ pub(crate) fn rows(t: &Tensor) -> Result<Vec<Vec<f32>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Padding past the window sees no real key; it used to turn the whole
+    /// batch into NaN.
+    #[test]
+    fn windowed_attention_with_padding_stays_finite() {
+        let ids: [&[u32]; 3] = [&[1, 2], &[1, 2, 3, 1, 2, 3, 1, 2], &[]];
+        let batch = token_batch(&ids, 8).unwrap();
+        for key in [
+            (false, Some(3), Some(2)),
+            (true, Some(3), None),
+            (false, None, Some(0)),
+        ] {
+            let m = Fwd::new(None).mask(&batch, key).unwrap();
+            let rows: Vec<f32> = m.flatten_all().unwrap().to_vec1().unwrap();
+            for (i, r) in rows.chunks(8).enumerate() {
+                assert!(r.contains(&0.0), "{key:?}: position {i} sees nothing");
+            }
+            // Position 3 of the long text.
+            let seen: Vec<usize> = (0..8).filter(|j| rows[(8 + 3) * 8 + j] == 0.0).collect();
+            let want: &[usize] = match key {
+                (true, ..) => &[1, 2, 3],
+                (_, Some(_), _) => &[1, 2, 3, 4, 5],
+                _ => &[0, 1, 2, 3],
+            };
+            assert_eq!(seen, want, "{key:?}");
+        }
+    }
+
     use crate::model;
-    use crate::tokenizer::Tokenizer;
     use crate::vocab::Vocab;
     use cav_studio_proto::{InputSpec, Rope, Task};
 
@@ -1088,6 +1161,7 @@ mod tests {
             qk_norm: false,
             bias: false,
             window: None,
+            window_ahead: None,
         };
         let ts: Vec<(&str, &[f32], &[usize])> = ["q", "k", "v", "o"]
             .iter()
@@ -1129,6 +1203,7 @@ mod tests {
             qk_norm,
             bias,
             window: Some(1),
+            window_ahead: None,
         };
         let out = run_layers(vec![w], &[&[1.0, 0.0], &[0.0, 1.0]], &ts);
         close(&out, &[1.0, 0.0, 0.0, 1.0], 1e-6);
@@ -1147,6 +1222,7 @@ mod tests {
             qk_norm: true,
             bias: false,
             window: None,
+            window_ahead: None,
         };
         let out = run_layers(
             vec![a],
@@ -1321,6 +1397,7 @@ mod tests {
                             qk_norm: true,
                             bias: false,
                             window: Some(3),
+                            window_ahead: None,
                         },
                     ],
                 },
@@ -1372,6 +1449,7 @@ mod tests {
                             qk_norm: true,
                             bias: true,
                             window: Some(3),
+                            window_ahead: None,
                         },
                     ],
                 },

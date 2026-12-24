@@ -414,6 +414,7 @@ impl Engine for ToyEngine {
                 let corpus: usize = train.map(|r| text_of(r).len()).sum();
                 json!({"kind": "byte_bpe", "size": tokenizer.vocab_size, "corpus_bytes": corpus})
             }
+            TokenizerKind::Pretrained => return err("the toy engine has no pretrained bases"),
         };
         self.vocab_parse(json.to_string().as_bytes())
     }
@@ -435,6 +436,7 @@ impl Engine for ToyEngine {
             })
             .unwrap_or_default();
         Ok(VocabInfo {
+            kind: TokenizerKind::Word,
             json: json.to_vec(),
             id: blake3::hash(json).to_hex().to_string(),
             size,

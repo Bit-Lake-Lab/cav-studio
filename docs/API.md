@@ -76,6 +76,10 @@ catalog showed it; saved and inline architectures keep their own names.
 | `GET /v1/architectures/{id}` | — | `Architecture` |
 | `DELETE /v1/architectures/{id}` | — | 204 |
 | `POST /v1/architectures/analyze` | `AnalyzeRequest` | `Analysis` (always 200; `valid=false` lists errors) |
+| `GET /v1/bases?q=&task=&sort=-created\|name\|params` | — | `Page<PretrainedBase>` (default `-created`) |
+| `POST /v1/bases` | `CreateBase` | `PretrainedBase`: a model folder of the control's machine, read and converted (seconds; 400 says what is not supported) |
+| `GET /v1/bases/{id}` | — | `PretrainedBase` |
+| `DELETE /v1/bases/{id}` | — | 204; runs that started from it are not affected |
 | `GET /v1/datasets?q=&kind=text,pairs,labeled&sort=-created\|name` | — | `Page<Dataset>` |
 | `POST /v1/datasets` | `CreateDataset` | `Dataset` (with its `v1`). Bodies up to 1 GiB; for bigger data use a `path` source on a local control |
 | `GET /v1/datasets/{id}` | — | `Dataset` |
@@ -97,7 +101,7 @@ catalog showed it; saved and inline architectures keep their own names.
 | `GET /v1/runs/{id}/checkpoints?sort=-round\|round\|-score` | — | `Page<Checkpoint>` |
 | `POST /v1/runs/{id}/promote` | `Promote` | `Run` |
 | `POST /v1/runs/{id}/infer` | `InferRequest` | `InferResponse` |
-| `GET /v1/runs/{id}/export?round=` | — | `application/zip`: `model.safetensors`, `vocab.json`, `architecture.json`, `recipe.json`, `embeddings.tsv` + `metadata.tsv` (SGNS) |
+| `GET /v1/runs/{id}/export?round=` | — | `application/zip`: `model.safetensors`, `vocab.json`, `architecture.json`, `recipe.json`, `embeddings.tsv` + `metadata.tsv` (SGNS), `tokenizer.json` (runs from a pretrained base) |
 | `GET /v1/activity?run=<id>&node=<id>&kind=a,b` | — | `Page<ActivityItem>` newest first |
 | `GET /v1/events` | — | `text/event-stream` of `Event` (`event: <type>`, `data: <json>`), keep-alive comment every 15 s |
 
@@ -105,6 +109,39 @@ A fork is `POST /v1/runs` with `parent: {run_id, round}`: the new run starts
 from that checkpoint, keeps the parent's vocabulary and architecture (the
 architecture in the body must have the same shapes, else 400), and may change
 the dataset version and the recipe.
+
+With `parent.reset_head: true` the new run keeps the parent's *body* and
+starts its output layers anew: for a dataset with other labels, or for another
+task with `architecture: {type: "parent", task}` (`classifier` or
+`embedding_contrastive`). Without it, other labels or another task are 400.
+
+## Pretrained bases
+
+A run can start from a model trained elsewhere instead of random weights:
+
+1. Put the model's folder (Hugging Face format: `config.json`,
+   `tokenizer.json` and `model.safetensors`, its shards, or
+   `pytorch_model.bin`) on the control's machine. The control downloads
+   nothing; `hf download <repo> --local-dir <folder>` does. The model's
+   license applies to what is trained from it.
+2. `POST /v1/bases` with `{"name": "mmBERT", "source": {"type": "path",
+   "path": "/models/mmbert"}}` (an absolute path).
+3. `POST /v1/runs` with `architecture: {type: "pretrained", id, task,
+   max_len}`. `task` defaults to the first of the base's `specs`; `max_len`
+   (tokens read per text) to 512, or the model's limit when lower.
+
+Supported `model_type`s: `modernbert`, `bert`, `roberta`, `xlm-roberta`,
+`camembert` (encoders: `classifier`, `embedding_contrastive`), `llama`,
+`mistral`, `qwen2`, `qwen3` (`causal_lm`). The run uses the base's tokenizer:
+the control sets `Recipe.tokenizer.kind` to `pretrained` and ignores
+`Recipe.vocab`. A base and a `parent` exclude each other. `Run.base` names the
+base a run started from.
+
+A pretrained model needs a far smaller learning rate than a new one: start
+from `inner_lr` 2e-5 to 5e-5, `weight_decay` 0.01, `outer` `{lr: 1, momentum:
+0, nesterov: false}` with one member, and a `round_timeout_secs` that leaves
+time for a large model. The defaults of the task are for new models and would
+erase what the base knows.
 
 ## Agent endpoints
 

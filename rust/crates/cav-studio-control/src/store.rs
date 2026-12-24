@@ -983,6 +983,17 @@ impl Store {
         st.query_map([run_id], |r| r.get(0))?.collect()
     }
 
+    /// `(round, bytes)` of every checkpoint, oldest first.
+    pub fn checkpoint_sizes(&self, run_id: &str) -> StoreResult<Vec<(u32, u64)>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT round, bytes FROM checkpoints WHERE run_id = ?1 ORDER BY round",
+        )?;
+        st.query_map([run_id], |r| {
+            Ok((r.get(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        })?
+        .collect()
+    }
+
     pub fn delete_checkpoint(&self, run_id: &str, round: u32) -> StoreResult<()> {
         self.conn.execute(
             "DELETE FROM checkpoints WHERE run_id = ?1 AND round = ?2",

@@ -95,6 +95,17 @@ class MeanPoolBlock(Block):
         return out
 
 
+class ClsPoolBlock(Block):
+    """The vector of the first token; a text with none gives zeros."""
+
+    def forward(self, x: Tensor, ctx: Ctx) -> Tensor:
+        out = x[:, 0]
+        if ctx.mask is not None:
+            out = out * ctx.mask[:, :1].to(x.dtype)
+        ctx.mask = None
+        return out
+
+
 class LinearBlock(Block):
     def __init__(self, reg: Registry, prefix: str, inp: int, out: int, bias: bool) -> None:
         super().__init__()
@@ -184,16 +195,21 @@ def apply_rope(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
 
 
 def attention_mask(
-    n: int, causal: bool, window: int | None, keys: Tensor | None, device: torch.device
+    n: int,
+    causal: bool,
+    window: int | None,
+    keys: Tensor | None,
+    device: torch.device,
+    ahead: int | None = None,
 ) -> Tensor | None:
     """Boolean `[B|1, 1, n, n]`, True where a query may read a key; None when nothing is masked.
 
     Masked: future keys when `causal`; keys more than `window − 1` positions
-    back with `window`; padding keys. A query row left with no key at all (a
+    back with `window`; keys more than `ahead` positions ahead; padding keys. A query row left with no key at all (a
     text with no tokens) reads every key: its output is never used, and it
     keeps the softmax finite.
     """
-    if not causal and window is None and keys is None:
+    if not causal and window is None and ahead is None and keys is None:
         return None
     i = torch.arange(n, device=device)[:, None]
     j = torch.arange(n, device=device)[None, :]
@@ -202,6 +218,8 @@ def attention_mask(
         allowed = allowed & (j <= i)
     if window is not None:
         allowed = allowed & ((i - j) <= window - 1)
+    if ahead is not None:
+        allowed = allowed & ((j - i) <= ahead)
     full = allowed[None, None]
     if keys is not None:
         full = full & keys[:, None, None, :]
@@ -223,6 +241,7 @@ class AttentionBlock(Block):
             raise InvalidInput(f"{prefix}: RoPE needs an even head_dim, not {hd}")
         self.h, self.kv, self.hd = a.heads, a.kv_heads, hd
         self.causal, self.window, self.theta = a.causal, a.window, a.rope_theta
+        self.ahead = a.window_ahead
         q_out, kv_out = a.heads * hd, a.kv_heads * hd
         self.q = reg.new(f"{prefix}.q.weight", q_out, dim)
         self.k = reg.new(f"{prefix}.k.weight", kv_out, dim)
@@ -253,7 +272,7 @@ class AttentionBlock(Block):
             v = v.repeat_interleave(rep, dim=1)
         # Norms and RoPE compute in f32; under autocast v is in low precision.
         q, k = q.to(v.dtype), k.to(v.dtype)
-        mask = attention_mask(n, self.causal, self.window, ctx.mask, x.device)
+        mask = attention_mask(n, self.causal, self.window, ctx.mask, x.device, self.ahead)
         if mask is None and self.causal:
             out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         else:
@@ -262,11 +281,12 @@ class AttentionBlock(Block):
         return F.linear(out, self.o, self.ob)
 
 
-GATED = ("swiglu", "geglu")
+GATED = ("swiglu", "geglu", "geglu_exact")
 
 
 class MlpBlock(Block):
-    """`down(act(up x))`; gated: `down(act(gate x) ⊙ up x)` (SiLU for swiglu, tanh-GELU for geglu)."""
+    """`down(act(up x))`; gated: `down(act(gate x) ⊙ up x)` (SiLU for swiglu, tanh-GELU for
+    geglu, exact GELU for geglu_exact)."""
 
     def __init__(self, reg: Registry, prefix: str, dim: int, hidden: int, act: str, bias: bool) -> None:
         super().__init__()
@@ -282,7 +302,7 @@ class MlpBlock(Block):
         up = F.linear(x, self.up, self.up_b)
         if self.gate is not None:
             g = F.linear(x, self.gate, self.gate_b)
-            g = F.silu(g) if self.act == "swiglu" else F.gelu(g, approximate="tanh")
+            g = F.silu(g) if self.act == "swiglu" else F.gelu(g, approximate="tanh" if self.act == "geglu" else "none")
             h = g * up
         else:
             h = activation(self.act, up)
@@ -504,16 +524,18 @@ def _build(
         if isinstance(layer, S.Embedding):
             raise InvalidInput(f"{where}: Embedding is only allowed as the first layer")
         if w.pooled and not isinstance(layer, POOLED_OK):
-            raise InvalidInput(f"{where}: {type(layer).__name__} cannot follow MeanPool")
+            raise InvalidInput(f"{where}: {type(layer).__name__} cannot follow the pooling layer")
         if isinstance(layer, S.PositionalEmbedding):
             if width != w.embed_dim:
                 raise InvalidInput(f"{where}: PositionalEmbedding needs width {w.embed_dim}, gets {width}")
             blocks.append(PositionalBlock(w.reg, p, layer.max_len, width))
-        elif isinstance(layer, S.MeanPool):
+        elif isinstance(layer, S.MeanPool | S.ClsPool):
             if w.task not in ("embedding_contrastive", "classifier") or not top or w.seen_pool:
-                raise InvalidInput(f"{where}: MeanPool is only allowed once, at the top level of an encoder")
+                raise InvalidInput(
+                    f"{where}: {type(layer).__name__} is only allowed once, at the top level of an encoder"
+                )
             w.pooled = w.seen_pool = True
-            blocks.append(MeanPoolBlock())
+            blocks.append(MeanPoolBlock() if isinstance(layer, S.MeanPool) else ClsPoolBlock())
         elif isinstance(layer, S.Linear):
             out = layer.out
             if out == 0:
@@ -591,7 +613,7 @@ def build(spec: S.Spec, vocab_size: int, num_labels: int | None, device: torch.d
     rest = spec.layers[1:]
     blocks, _ = _build(rest, [f"layers.{i + 1}" for i in range(len(rest))], first.dim, w, True)
     if spec.task in ("embedding_contrastive", "classifier") and not w.seen_pool:
-        raise InvalidInput(f"a {spec.task} model needs a MeanPool layer")
+        raise InvalidInput(f"a {spec.task} model needs a MeanPool or ClsPool layer")
     if spec.task == "classifier" and not isinstance(spec.layers[-1], S.Linear):
         raise InvalidInput("a classifier ends in a Linear layer")
     if spec.task == "causal_lm" and not isinstance(spec.layers[-1], S.LmHead):

@@ -9,7 +9,10 @@ import com.bitlakelab.cavstudio.model.AnalyzeRequest
 import com.bitlakelab.cavstudio.model.Architecture
 import com.bitlakelab.cavstudio.model.ArchitectureRef
 import com.bitlakelab.cavstudio.model.Checkpoint
+import com.bitlakelab.cavstudio.model.BaseRef
 import com.bitlakelab.cavstudio.model.CreateArchitecture
+import com.bitlakelab.cavstudio.model.CreateBase
+import com.bitlakelab.cavstudio.model.PretrainedBase
 import com.bitlakelab.cavstudio.model.CreateDataset
 import com.bitlakelab.cavstudio.model.CreateEnrollCode
 import com.bitlakelab.cavstudio.model.CreateRun
@@ -70,6 +73,7 @@ class FakeStudioApi(
     var datasets: List<Dataset> = Samples.datasets,
     var architectures: List<Architecture> = Samples.architectures,
     val templateList: List<Template> = Samples.templates,
+    var bases: List<PretrainedBase> = Samples.bases,
     val versionsByDataset: MutableMap<String, List<DatasetVersion>> = Samples.versions.toMutableMap(),
     val roundsByRun: MutableMap<String, List<RoundRecord>> = mutableMapOf("r_embed" to Samples.rounds, "r_lm" to Samples.lmRounds),
     val checkpointsByRun: MutableMap<String, List<Checkpoint>> = mutableMapOf("r_embed" to Samples.checkpoints, "r_lm" to Samples.lmCheckpoints),
@@ -281,6 +285,7 @@ class FakeStudioApi(
                     }
                     is Layer.PositionalEmbedding -> "positional_embedding" to layer.maxLen.toLong() * width
                     Layer.MeanPool -> { pooled = true; "mean_pool" to 0L }
+                    Layer.ClsPool -> { pooled = true; "cls_pool" to 0L }
                     is Layer.Linear -> {
                         val out = if (layer.out == 0) request.numLabels ?: 2 else layer.out
                         val p = width.toLong() * out + if (layer.bias) out else 0
@@ -366,6 +371,27 @@ class FakeStudioApi(
             is Layer.Repeat -> allLayers(l.layers)
             else -> emptyList()
         }
+    }
+
+    // ───────────── pretrained bases ─────────────
+
+    override suspend fun bases(query: ListQuery): Page<PretrainedBase> = page(
+        "bases", query, bases, { it.name + " " + it.modelType },
+        mapOf("created" to compareBy { it.createdAt }, "name" to compareBy { it.name }, "params" to compareBy { it.params }),
+    ) { b, k, v -> if (k == "task") b.specs.any { wire(it.task) in v } else true }
+
+    override suspend fun createBase(request: CreateBase): PretrainedBase {
+        record("POST bases", request)
+        val b = Samples.bases.first().copy(id = "ba_new${nextId++}", name = request.name, source = request.source, createdAt = Samples.NOW)
+        bases = bases + b
+        return b
+    }
+
+    override suspend fun base(id: String): PretrainedBase = (bases.firstOrNull { it.id == id } ?: notFound(id)).also { record("GET bases/$id") }
+
+    override suspend fun deleteBase(id: String) {
+        record("DELETE bases/$id")
+        bases = bases.filterNot { it.id == id }
     }
 
     // ───────────── data ─────────────
@@ -454,10 +480,13 @@ class FakeStudioApi(
             is ArchitectureRef.Inline -> a.spec
             is ArchitectureRef.Saved -> architectures.first { it.id == a.id }.spec
             is ArchitectureRef.Template -> templateList.first { it.id == a.id }.spec
+            is ArchitectureRef.Pretrained -> bases.first { it.id == a.id }.let { b -> b.specs.first { a.task == null || it.task == a.task } }
+            is ArchitectureRef.Parent -> runs.first { it.id == request.parent!!.runId }.architecture.let { it.copy(task = a.task ?: it.task) }
         }
         val run = Run(
             "r_new${nextId++}", request.name, RunState.Queued, Samples.NOW, datasetVersion = request.datasetVersion, architecture = spec,
             recipe = request.recipe, members = request.nodes.ids.map { Member(it, 1) }, round = 0, parent = request.parent, hypothesis = request.hypothesis,
+            base = (request.architecture as? ArchitectureRef.Pretrained)?.let { a -> BaseRef(a.id, bases.first { it.id == a.id }.name) },
         )
         runs = listOf(run) + runs
         return run

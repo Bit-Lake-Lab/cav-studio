@@ -362,12 +362,14 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "cav-studio-proto",
+ "half",
  "rand_chacha",
  "regex",
  "safetensors 0.6.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokenizers",
 ]
 
 [[package]]

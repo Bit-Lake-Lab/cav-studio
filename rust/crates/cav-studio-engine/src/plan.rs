@@ -267,6 +267,7 @@ pub(crate) fn layer_name(l: &Layer) -> &'static str {
         Layer::Embedding { .. } => "Embedding",
         Layer::PositionalEmbedding { .. } => "PositionalEmbedding",
         Layer::MeanPool => "MeanPool",
+        Layer::ClsPool => "ClsPool",
         Layer::Linear { .. } => "Linear",
         Layer::Activation { .. } => "Activation",
         Layer::LayerNorm => "LayerNorm",
@@ -524,11 +525,11 @@ impl Planner<'_> {
                     "Embedding solo puede ser la capa 0".into(),
                 );
             }
-            Layer::MeanPool if nested => {
+            Layer::MeanPool | Layer::ClsPool if nested => {
                 return fail(
                     self,
-                    "MeanPool goes at the top level, not inside a block".into(),
-                    "MeanPool va en el nivel superior, no dentro de un bloque".into(),
+                    format!("{name} goes at the top level, not inside a block"),
+                    format!("{name} va en el nivel superior, no dentro de un bloque"),
                 );
             }
             Layer::PositionalEmbedding { .. } if nested => {
@@ -602,15 +603,15 @@ impl Planner<'_> {
                 ok || fail(
                     self,
                     format!(
-                        "{name} cannot come after MeanPool (only Linear, Activation, Norm, LayerNorm, Dropout)"
+                        "{name} cannot come after the pooling layer (only Linear, Activation, Norm, LayerNorm, Dropout)"
                     ),
                     format!(
-                        "{name} no puede ir después de MeanPool (solo Linear, Activation, Norm, LayerNorm o Dropout)"
+                        "{name} no puede ir después de la capa de pooling (solo Linear, Activation, Norm, LayerNorm o Dropout)"
                     ),
                 )
             }
             Task::CausalLm => {
-                let ok = !matches!(l, Layer::MeanPool | Layer::L2Normalize);
+                let ok = !matches!(l, Layer::MeanPool | Layer::ClsPool | Layer::L2Normalize);
                 ok || fail(
                     self,
                     format!("{name} has no place in a language model"),
@@ -708,12 +709,17 @@ impl Planner<'_> {
                 n.t(at.name("weight"), vec![m, d], init);
                 Some(n)
             }
-            Layer::MeanPool => {
+            Layer::MeanPool | Layer::ClsPool => {
                 let Some((_, d)) = sh.as_seq() else {
                     return shape_error(self, "a sequence", "una secuencia");
                 };
                 self.pooled = true;
-                Some(PNode::new("mean_pool", at, Sh::Vec(d)))
+                let k = if matches!(l, Layer::ClsPool) {
+                    "cls_pool"
+                } else {
+                    "mean_pool"
+                };
+                Some(PNode::new(k, at, Sh::Vec(d)))
             }
             Layer::Linear { out, bias } => {
                 let (len, d, vec) = match sh {
@@ -875,6 +881,7 @@ impl Planner<'_> {
                 qk_norm,
                 bias,
                 window,
+                window_ahead,
             } => {
                 let Some((len, d)) = sh.as_seq() else {
                     return shape_error(self, "a sequence", "una secuencia");
@@ -944,6 +951,14 @@ impl Planner<'_> {
                     );
                     return None;
                 }
+                if window_ahead.is_some() && *causal {
+                    self.at_error(
+                        at,
+                        "window_ahead is for non-causal attention (a causal one never looks ahead)",
+                        "window_ahead es para atención no causal (una causal nunca mira hacia delante)",
+                    );
+                    return None;
+                }
                 if lm && !causal {
                     self.at_error(
                         at,
@@ -984,7 +999,10 @@ impl Planner<'_> {
                     width: (h * hd) as u64,
                     heads: h as u64,
                     kv: (2 * kv * hd) as u64,
-                    window: window.map(u64::from),
+                    window: match (window, window_ahead) {
+                        (Some(w), Some(a)) => Some(u64::from(*w) + u64::from(*a)),
+                        _ => window.map(u64::from),
+                    },
                     len: len.map(|x| x as u64),
                 });
                 n.inner = ((2 * h + 2 * kv) * hd) as u64;
@@ -1583,8 +1601,8 @@ impl Planner<'_> {
             Task::EmbeddingContrastive | Task::Classifier => {
                 if !self.pooled {
                     self.error(
-                        "a sentence encoder or a classifier needs a MeanPool layer that turns the sequence into one vector",
-                        "un codificador de frases o un clasificador necesita una capa MeanPool que convierta la secuencia en un vector",
+                        "a sentence encoder or a classifier needs a MeanPool or ClsPool layer that turns the sequence into one vector",
+                        "un codificador de frases o un clasificador necesita una capa MeanPool o ClsPool que convierta la secuencia en un vector",
                     );
                 }
                 if self.spec.task == Task::Classifier && !matches!(last, Layer::Linear { .. }) {
@@ -1615,8 +1633,11 @@ impl Planner<'_> {
     }
 }
 
-fn gated(a: MlpActivation) -> bool {
-    matches!(a, MlpActivation::Swiglu | MlpActivation::Geglu)
+pub(crate) fn gated(a: MlpActivation) -> bool {
+    matches!(
+        a,
+        MlpActivation::Swiglu | MlpActivation::Geglu | MlpActivation::GegluExact
+    )
 }
 
 fn conv_out(n: usize, k: usize, s: usize, pad: usize) -> Option<usize> {

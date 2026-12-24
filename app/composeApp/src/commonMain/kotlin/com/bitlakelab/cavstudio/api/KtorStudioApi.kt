@@ -1,5 +1,7 @@
 package com.bitlakelab.cavstudio.api
 
+import com.bitlakelab.cavstudio.model.PretrainedBase
+import com.bitlakelab.cavstudio.model.CreateBase
 import com.bitlakelab.cavstudio.model.ActivityItem
 import com.bitlakelab.cavstudio.model.Analysis
 import com.bitlakelab.cavstudio.model.AnalyzeRequest
@@ -61,6 +63,9 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+
+/** Large weights take a while to read and convert. */
+private const val IMPORT_TIMEOUT_MS = 30 * 60_000L
 
 /**
  * [StudioApi] over HTTP with ktor. [baseUrl] is the control's address (`http://host:7700`),
@@ -205,6 +210,23 @@ class KtorStudioApi(
 
     override suspend fun analyze(request: AnalyzeRequest): Analysis =
         send(HttpMethod.Post, url("architectures", "analyze"), AnalyzeRequest.serializer(), request, Analysis.serializer())
+
+    // ───────────── pretrained bases ─────────────
+
+    override suspend fun bases(query: ListQuery): Page<PretrainedBase> = page(url("bases"), PretrainedBase.serializer(), query)
+
+    override suspend fun createBase(request: CreateBase): PretrainedBase {
+        val body = json.encodeToString(CreateBase.serializer(), request)
+        // the answer comes once every weight is read and written
+        val response = call(HttpMethod.Post, url("bases"), body) {
+            timeout { requestTimeoutMillis = IMPORT_TIMEOUT_MS; socketTimeoutMillis = IMPORT_TIMEOUT_MS }
+        }
+        return decode(response, PretrainedBase.serializer())
+    }
+
+    override suspend fun base(id: String): PretrainedBase = get(url("bases", id), PretrainedBase.serializer())
+
+    override suspend fun deleteBase(id: String) = delete(url("bases", id))
 
     // ───────────── datasets ─────────────
 

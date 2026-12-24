@@ -14,7 +14,7 @@ from .errors import InvalidInput
 
 TOKEN_TASKS = ("embedding_sgns", "embedding_contrastive", "classifier", "causal_lm")
 ACTIVATIONS = ("relu", "gelu", "tanh", "silu", "sigmoid")
-MLP_ACTIVATIONS = ("gelu", "relu", "silu", "swiglu", "geglu")
+MLP_ACTIVATIONS = ("gelu", "relu", "silu", "swiglu", "geglu", "geglu_exact")
 #: Layers that exist in the contract for design and analysis only.
 DESIGN_ONLY = (
     "patch_embed",
@@ -42,6 +42,11 @@ class PositionalEmbedding:
 
 @dataclass(frozen=True)
 class MeanPool:
+    pass
+
+
+@dataclass(frozen=True)
+class ClsPool:
     pass
 
 
@@ -84,6 +89,7 @@ class Attention:
     qk_norm: bool = False
     bias: bool = False
     window: int | None = None
+    window_ahead: int | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +141,7 @@ Layer = (
     Embedding
     | PositionalEmbedding
     | MeanPool
+    | ClsPool
     | Linear
     | Activation
     | Norm
@@ -211,6 +218,8 @@ def parse_layer(d: Any, path: str) -> Layer:
         return PositionalEmbedding(_positive(_get(d, "max_len", int, w), f"{w} max_len"))
     if t == "mean_pool":
         return MeanPool()
+    if t == "cls_pool":
+        return ClsPool()
     if t == "linear":
         out = _get(d, "out", int, w)
         if out < 0:
@@ -249,6 +258,9 @@ def parse_layer(d: Any, path: str) -> Layer:
                 raise InvalidInput(f"{w}: rope theta must be > 0")
         head_dim = d.get("head_dim")
         window = d.get("window")
+        ahead = None if d.get("window_ahead") is None else _get(d, "window_ahead", int, w)
+        if ahead is not None and (ahead < 0 or _get(d, "causal", bool, w, True)):
+            raise InvalidInput(f"{w}: window_ahead must be ≥ 0 and needs non-causal attention")
         return Attention(
             heads=_positive(_get(d, "heads", int, w), f"{w} heads"),
             kv_heads=_positive(_get(d, "kv_heads", int, w), f"{w} kv_heads"),
@@ -258,6 +270,7 @@ def parse_layer(d: Any, path: str) -> Layer:
             qk_norm=_get(d, "qk_norm", bool, w, False),
             bias=_get(d, "bias", bool, w, False),
             window=None if window is None else _positive(_get(d, "window", int, w), f"{w} window"),
+            window_ahead=ahead,
         )
     if t == "mlp":
         act = _get(d, "activation", str, w)

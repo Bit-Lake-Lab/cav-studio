@@ -11,6 +11,9 @@
 //! runs/<id>/rounds/<r>.safetensors  global weights after round r (0 = initial)
 //! runs/<id>/outer.safetensors     outer optimizer state after the last round
 //! runs/<id>/work/<work>.safetensors  uploaded results of the open round
+//! bases/<id>/base.json            a pretrained base (`PretrainedBase`)
+//! bases/<id>/weights.safetensors  its weights, under the engine's names
+//! bases/<id>/vocab.json           its tokenizer
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -45,6 +48,21 @@ impl Paths {
         self.root
             .join("datasets")
             .join(format!("{vid}.categories.json"))
+    }
+    pub fn bases_dir(&self) -> PathBuf {
+        self.root.join("bases")
+    }
+    pub fn base_dir(&self, base: &str) -> PathBuf {
+        self.bases_dir().join(base)
+    }
+    pub fn base(&self, base: &str) -> PathBuf {
+        self.base_dir(base).join("base.json")
+    }
+    pub fn base_weights(&self, base: &str) -> PathBuf {
+        self.base_dir(base).join("weights.safetensors")
+    }
+    pub fn base_vocab(&self, base: &str) -> PathBuf {
+        self.base_dir(base).join("vocab.json")
     }
     pub fn run_dir(&self, run: &str) -> PathBuf {
         self.root.join("runs").join(run)

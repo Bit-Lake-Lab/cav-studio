@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use cav_studio_proto::{
     ActivityItem, Architecture, Checkpoint, Dataset, DatasetVersion, EngineKind, EnrollCode, Node,
-    Page, RoundRecord, Run, Template,
+    Page, PretrainedBase, RoundRecord, Run, Template,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value as SqlValue;
@@ -316,6 +316,32 @@ pub fn templates(app: &App, p: &ListParams, lang: Lang) -> ApiResult<Page<Templa
                 _ => Key::Int(i as i64),
             };
             (key, Key::Text(t.id.clone()), t)
+        })
+        .collect();
+    Ok(page_in_memory(items, &sort, after.as_ref(), p.limit))
+}
+
+// ───────────────────────────── pretrained bases ─────────────────────────────
+
+/// `task` keeps the bases that can start that task.
+pub fn bases(app: &App, p: &ListParams) -> ApiResult<Page<PretrainedBase>> {
+    let tasks = p.list_of("task", TASKS)?;
+    let sort = p.sort(&["created", "name", "params"], "-created")?;
+    let after = p.after(&sort)?;
+    let items = crate::bases::all(app)
+        .into_iter()
+        .filter(|b| tasks.is_empty() || b.specs.iter().any(|s| tasks.contains(&enum_text(&s.task))))
+        .filter(|b| {
+            p.q.as_ref()
+                .is_none_or(|q| text_matches(q, &[&b.id, &b.name, &b.model_type]))
+        })
+        .map(|b| {
+            let key = match sort.name.as_str() {
+                "params" => Key::Int(b.params.min(i64::MAX as u64) as i64),
+                "name" => Key::Text(b.name.to_lowercase()),
+                _ => Key::Int(b.created_at),
+            };
+            (key, Key::Text(b.id.clone()), b)
         })
         .collect();
     Ok(page_in_memory(items, &sort, after.as_ref(), p.limit))
@@ -1029,6 +1055,10 @@ mod tests {
             ),
             (
                 "SELECT round FROM checkpoints WHERE run_id = ?1 AND round % 5 != 0 ORDER BY round",
+                vec![text("r")],
+            ),
+            (
+                "SELECT round, bytes FROM checkpoints WHERE run_id = ?1 ORDER BY round",
                 vec![text("r")],
             ),
             ("SELECT id FROM dataset_versions WHERE dataset_id = ?1", vec![text("d")]),

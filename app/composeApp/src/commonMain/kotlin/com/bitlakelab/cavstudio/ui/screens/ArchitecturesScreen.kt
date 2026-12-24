@@ -298,7 +298,7 @@ class ArchitectureEditor {
 /** The palette: one default block of each kind, in sections. */
 val paletteSections: List<Pair<org.jetbrains.compose.resources.StringResource, List<Layer>>> = listOf(
     Res.string.palette_basic to listOf(
-        Layer.Embedding(64), Layer.PositionalEmbedding(512), Layer.MeanPool, Layer.Linear(64), Layer.Activation(ActivationFunction.Gelu),
+        Layer.Embedding(64), Layer.PositionalEmbedding(512), Layer.MeanPool, Layer.ClsPool, Layer.Linear(64), Layer.Activation(ActivationFunction.Gelu),
         Layer.LayerNorm, Layer.Norm(NormKind.Rms), Layer.Dropout(0.1f), Layer.L2Normalize,
     ),
     Res.string.palette_transformer to listOf(
@@ -606,6 +606,7 @@ fun layerKind(layer: Layer) = when (layer) {
     is Layer.Embedding -> "embedding"
     is Layer.PositionalEmbedding -> "positional_embedding"
     Layer.MeanPool -> "mean_pool"
+    Layer.ClsPool -> "cls_pool"
     is Layer.Linear -> "linear"
     is Layer.Activation -> "activation"
     Layer.LayerNorm -> "layer_norm"
@@ -633,7 +634,7 @@ fun layerKind(layer: Layer) = when (layer) {
 
 fun layerColor(layer: Layer): Color = when (layer) {
     is Layer.Embedding, is Layer.PositionalEmbedding -> Brand.Violet.copy(red = 0.55f, green = 0.35f)
-    Layer.MeanPool, Layer.GlobalPool, is Layer.Pool2d, Layer.Flatten -> Brand.Blue
+    Layer.MeanPool, Layer.ClsPool, Layer.GlobalPool, is Layer.Pool2d, Layer.Flatten -> Brand.Blue
     is Layer.Linear, is Layer.LmHead -> Brand.Azure
     is Layer.Activation -> Brand.Cyan
     Layer.LayerNorm, is Layer.Norm, is Layer.Norm2d -> Color(0xFF7FDBFF)
@@ -924,6 +925,7 @@ private fun BlockParams(layer: Layer, lastOfClassifier: Boolean, path: String, o
                     if (expert) NumberField(r.theta.toDouble(), { onChange(layer.copy(rope = Rope(it.toFloat()))) }, "θ", parseDouble(1.0, 1e9), F)
                 }
                 if (expert || layer.window != null) OptionalIntField(layer.window, { onChange(layer.copy(window = it)) }, stringResource(Res.string.arch_window), 1, 1_048_576, F)
+                if (layer.window != null && (expert || layer.windowAhead != null)) OptionalIntField(layer.windowAhead, { onChange(layer.copy(windowAhead = it)) }, stringResource(Res.string.arch_window_ahead), 0, 1_048_576, F)
                 if (expert || layer.qkNorm) Toggle("QK-norm", layer.qkNorm, "qk-norm") { onChange(layer.copy(qkNorm = it)) }
                 if (expert || layer.bias) Toggle(stringResource(Res.string.arch_bias), layer.bias, "attn-bias") { onChange(layer.copy(bias = it)) }
             }
@@ -988,11 +990,11 @@ private fun BlockParams(layer: Layer, lastOfClassifier: Boolean, path: String, o
                     onChange(layer.copy(attentionLevels = levels))
                 }, stringResource(Res.string.arch_attention_levels), Modifier.width(160.dp), mono = true, placeholder = "1, 2")
             }
-            Layer.MeanPool, Layer.LayerNorm, Layer.L2Normalize, Layer.GlobalPool, Layer.Flatten, is Layer.Residual, is Layer.Repeat -> Unit
+            Layer.MeanPool, Layer.ClsPool, Layer.LayerNorm, Layer.L2Normalize, Layer.GlobalPool, Layer.Flatten, is Layer.Residual, is Layer.Repeat -> Unit
         }
     }
     val hasFields = when (layer) {
-        Layer.MeanPool, Layer.LayerNorm, Layer.L2Normalize, Layer.GlobalPool, Layer.Flatten, is Layer.Residual, is Layer.Repeat -> false
+        Layer.MeanPool, Layer.ClsPool, Layer.LayerNorm, Layer.L2Normalize, Layer.GlobalPool, Layer.Flatten, is Layer.Residual, is Layer.Repeat -> false
         else -> true
     }
     if (hasFields) {

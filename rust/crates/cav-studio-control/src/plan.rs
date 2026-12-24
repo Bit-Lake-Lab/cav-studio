@@ -91,6 +91,35 @@ pub fn prune_checkpoints(rounds: &[u32], keep: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+/// Checkpoints this large are also kept within [`LARGE_BUDGET`] per run.
+pub const LARGE_CHECKPOINT: u64 = 100 << 20;
+/// Disk the checkpoints of a run of large ones take, about.
+pub const LARGE_BUDGET: u64 = 10 << 30;
+
+/// Rounds of `(round, bytes)`, oldest first, to delete so that a run of large
+/// checkpoints stays within the budget: the oldest ones but `keep`. None for
+/// a run of small ones.
+pub fn over_budget(checkpoints: &[(u32, u64)], keep: &[u32]) -> Vec<u32> {
+    if checkpoints
+        .iter()
+        .all(|(_, bytes)| *bytes < LARGE_CHECKPOINT)
+    {
+        return vec![];
+    }
+    let mut total: u64 = checkpoints.iter().map(|(_, b)| b).sum();
+    let mut gone = Vec::new();
+    for (round, bytes) in checkpoints {
+        if total <= LARGE_BUDGET {
+            break;
+        }
+        if !keep.contains(round) {
+            gone.push(*round);
+            total -= bytes;
+        }
+    }
+    gone
+}
+
 /// Whether round `round` (1-based) of a run of `total` rounds is evaluated.
 pub fn eval_due(round: u32, every: u32, total: u32) -> bool {
     round == total || (every > 0 && round.is_multiple_of(every))
@@ -144,6 +173,17 @@ pub fn better(candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_checkpoints_stay_within_the_budget() {
+        let gb = 1u64 << 30;
+        let ck: Vec<(u32, u64)> = (0..=14).map(|r| (r, gb)).collect();
+        assert_eq!(over_budget(&ck, &[1, 14]), [0, 2, 3, 4, 5]);
+        assert!(over_budget(&ck[..10], &[9]).is_empty());
+        // Small ones are only thinned.
+        let small: Vec<(u32, u64)> = (0..2000).map(|r| (r, 50 << 20)).collect();
+        assert!(over_budget(&small, &[]).is_empty());
+    }
 
     #[test]
     fn language_models_keep_the_lowest_holdout_loss() {

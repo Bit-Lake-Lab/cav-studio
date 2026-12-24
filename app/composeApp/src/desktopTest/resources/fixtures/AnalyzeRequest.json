@@ -12,7 +12,7 @@
           "scale_by_sqrt_dim": false
         },
         {
-          "type": "mean_pool"
+          "type": "cls_pool"
         },
         {
           "type": "linear",

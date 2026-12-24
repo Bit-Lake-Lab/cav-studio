@@ -8,12 +8,13 @@
 //! weights and the outer optimizer state as safetensors.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use cav_studio_proto::{
     Aggregation, Analysis, AnalyzeRequest, ArchitectureSpec, DatasetKind, DatasetOp, DatasetSource,
     DatasetStats, EvalReport, InferOp, InferResponse, OuterOptimizer, Recipe, Rejection, Task,
-    Template, TokenizerSpec, VersionId, VocabParams,
+    Template, TokenizerKind, TokenizerSpec, VersionId, VocabParams,
 };
 
 /// Language of the texts the engine writes for people: template titles and
@@ -106,9 +107,36 @@ pub struct VocabInfo {
     /// BLAKE3 hex of `json`.
     pub id: String,
     pub size: u32,
+    pub kind: TokenizerKind,
     /// Classifier labels (empty otherwise).
     pub labels: Vec<String>,
 }
+
+/// A model folder converted by the engine.
+pub struct ImportedBase {
+    pub model_type: String,
+    /// One architecture per task it can start, its own first.
+    pub specs: Vec<ArchitectureSpec>,
+    pub weights: Vec<u8>,
+    /// Its tokenizer, as vocabulary JSON.
+    pub vocab: Vec<u8>,
+    pub vocab_size: u32,
+    pub params: u64,
+    pub max_len: u32,
+    pub labels: Vec<String>,
+}
+
+/// Weights a run starts from when they were trained for something else.
+pub struct WarmSource<'a> {
+    pub spec: &'a ArchitectureSpec,
+    pub weights: &'a [u8],
+    /// Labels of its classifier, in the order of its outputs.
+    pub labels: &'a [String],
+    /// Whether its head may be reused where it fits.
+    pub reuse_head: bool,
+}
+
+const NO_BASES: &str = "this engine has no pretrained bases";
 
 #[derive(Debug, Clone)]
 pub struct OuterStep {
@@ -168,6 +196,53 @@ pub trait Engine: Send + Sync + 'static {
         params: &VocabParams,
     ) -> EngineResult<VocabInfo>;
     fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo>;
+
+    /// Reads a model folder in Hugging Face format.
+    fn import_base(&self, _dir: &Path, _name: &str) -> EngineResult<ImportedBase> {
+        err(NO_BASES)
+    }
+    /// The architecture a run of `task` starts with, out of a base's specs.
+    fn base_spec(
+        &self,
+        _specs: &[ArchitectureSpec],
+        _task: Option<Task>,
+        _max_len: Option<u32>,
+    ) -> EngineResult<ArchitectureSpec> {
+        err(NO_BASES)
+    }
+    /// The body of `parent` with the usual head of `task`.
+    fn spec_with_head(
+        &self,
+        _parent: &ArchitectureSpec,
+        _task: Task,
+    ) -> EngineResult<ArchitectureSpec> {
+        err(NO_BASES)
+    }
+    /// The vocabulary (same ids) for a run of `task` on other data.
+    fn vocab_retarget(
+        &self,
+        _json: &[u8],
+        _data: &DatasetRef,
+        _task: Task,
+    ) -> EngineResult<VocabInfo> {
+        err(NO_BASES)
+    }
+    /// First weights of a run: the body of `source`, and its head where it
+    /// fits or a new one.
+    fn warm_start(
+        &self,
+        _source: &WarmSource,
+        _spec: &ArchitectureSpec,
+        _vocab: &VocabRef,
+        _num_labels: Option<u32>,
+        _seed: u64,
+    ) -> EngineResult<Vec<u8>> {
+        err(NO_BASES)
+    }
+    /// The `tokenizer.json` of a pretrained tokenizer.
+    fn tokenizer_json(&self, _vocab: &VocabRef) -> EngineResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
 
     fn init_weights(
         &self,
