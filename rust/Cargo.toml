@@ -12,7 +12,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-repository = "https://github.com/orelvis15/cav-studio"
+repository = "https://github.com/Bit-Lake-Lab/cav-studio"
 
 [workspace.dependencies]
 cav-studio-proto = { path = "crates/cav-studio-proto" }
