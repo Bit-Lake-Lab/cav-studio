@@ -26,3 +26,7 @@ docs/      architecture and API contract
 ## Status
 
 Private. Not to be published: see the IP note in the company reports.
+
+## Licence
+
+CavStudio is free software under the Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
