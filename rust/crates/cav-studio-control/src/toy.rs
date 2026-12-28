@@ -578,7 +578,7 @@ impl Engine for ToyEngine {
         Ok(EvalReport {
             round,
             holdout_loss: l,
-            neighbor_accuracy: (!lm && !data.categories.is_empty()).then(|| 1.0 / (1.0 + l)),
+            neighbor_accuracy: (!lm && !data.categories.is_empty()).then_some(1.0 / (1.0 + l)),
             accuracy: None,
             perplexity: lm.then(|| l.exp()),
         })
