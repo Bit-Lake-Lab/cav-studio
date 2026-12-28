@@ -1,5 +1,7 @@
 package com.bitlakelab.cavstudio.api
 
+import com.bitlakelab.cavstudio.model.PretrainedBase
+import com.bitlakelab.cavstudio.model.CreateBase
 import com.bitlakelab.cavstudio.model.ActivityItem
 import com.bitlakelab.cavstudio.model.Analysis
 import com.bitlakelab.cavstudio.model.AnalyzeRequest
@@ -97,6 +99,13 @@ interface StudioApi {
     suspend fun architecture(id: String): Architecture
     suspend fun deleteArchitecture(id: String)
     suspend fun analyze(request: AnalyzeRequest): Analysis
+
+    /** Pretrained models. Filters: `task`; sort `-created|name|params`. */
+    suspend fun bases(query: ListQuery = ListQuery()): Page<PretrainedBase>
+    /** Reads and converts a model of the control's disk: seconds to minutes. */
+    suspend fun createBase(request: CreateBase): PretrainedBase
+    suspend fun base(id: String): PretrainedBase
+    suspend fun deleteBase(id: String)
 
     /** Filters: `kind`; sort `-created|name`. */
     suspend fun datasets(query: ListQuery = ListQuery()): Page<Dataset>

@@ -1,5 +1,7 @@
 package com.bitlakelab.cavstudio.testing
 
+import com.bitlakelab.cavstudio.model.BaseSource
+import com.bitlakelab.cavstudio.model.PretrainedBase
 import com.bitlakelab.cavstudio.model.ActivationFunction
 import com.bitlakelab.cavstudio.model.ActivityItem
 import com.bitlakelab.cavstudio.model.Architecture
@@ -246,6 +248,14 @@ object Samples {
         Architecture("a_w128", "word2vec 128", specSgns.copy(name = "word2vec 128", layers = listOf(Layer.Embedding(128))), T0 - 600_000, "template", 105_472),
         Architecture("a_enc", "encoder deep", specEncoder.copy(name = "encoder deep"), T0 - 300_000, "user", 30_784),
         Architecture("a_llama", "llama 4×256", specLlama, T0 - 200_000, "template", 3_412_224),
+    )
+
+    val bases = listOf(
+        PretrainedBase(
+            "ba_mm", "mmBERT small", T0 - 250_000, BaseSource.Path("/models/mmbert"), "modernbert",
+            listOf(Task.Classifier, Task.EmbeddingContrastive).map { specEncoder.copy(name = "mmBERT small", task = it) },
+            256_000, 140_659_970, 8_192, 562_662_880, listOf("drop", "keep"),
+        ),
     )
 
     private fun stats(records: Long, holdout: Double = 0.1, words: Long = 412) = DatasetStats(

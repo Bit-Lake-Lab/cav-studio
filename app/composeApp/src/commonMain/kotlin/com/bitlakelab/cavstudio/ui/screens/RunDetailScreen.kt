@@ -215,6 +215,10 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                         Tag(stringResource(Res.string.run_branch_of, parentName, parent.round.toString()), Modifier.testTag("parent-link"), color = Brand.Accent, onClick = { ui.go(Screen.RunDetail(parent.runId)) })
                         Spacer(Modifier.width(10.dp))
                     }
+                    run.base?.let { b ->
+                        Tag(stringResource(Res.string.run_from_base, b.name), Modifier.testTag("run-base"), color = Brand.Cyan)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Mono("${run.architecture.name} · ${run.architecture.task.label()} · ${run.datasetVersion}", color = Brand.TextFaint, size = 11.5f)
                 }
                 Spacer(Modifier.height(10.dp))

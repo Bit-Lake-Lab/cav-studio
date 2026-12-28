@@ -23,6 +23,7 @@ pub mod infer;
 pub mod lang;
 pub mod model;
 pub mod outer;
+pub mod pretrained;
 pub mod schedule;
 pub mod shard;
 pub mod templates;

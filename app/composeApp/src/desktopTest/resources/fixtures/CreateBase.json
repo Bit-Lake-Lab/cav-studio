@@ -1,0 +1,9 @@
+[
+  {
+    "name": "mmBERT",
+    "source": {
+      "type": "path",
+      "path": "/models/mmbert"
+    }
+  }
+]

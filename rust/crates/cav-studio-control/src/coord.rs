@@ -873,6 +873,12 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
         s.insert_round(id, &record)?;
         s.insert_checkpoint(id, &checkpoint, score)?;
         s.insert_metrics(&mut points)?;
+        if closed.checkpoint_bytes >= plan::LARGE_CHECKPOINT {
+            for gone in plan::over_budget(&s.checkpoint_sizes(id)?, &keep) {
+                s.delete_checkpoint(id, gone)?;
+                let _ = std::fs::remove_file(app.paths.checkpoint(id, gone));
+            }
+        }
         if s.count_checkpoints(id)? as usize > plan::KEEP_ALL_UP_TO {
             for gone in s.thinnable_checkpoints(id)? {
                 if !keep.contains(&gone) {

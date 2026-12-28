@@ -117,7 +117,7 @@ fn spec_classifier() -> ArchitectureSpec {
         name: "bow".into(),
         task: Task::Classifier,
         input: None,
-        layers: vec![emb(32), Layer::MeanPool, Layer::Linear { out: 0, bias: true }],
+        layers: vec![emb(32), Layer::ClsPool, Layer::Linear { out: 0, bias: true }],
     }
 }
 
@@ -140,7 +140,7 @@ fn spec_llama() -> ArchitectureSpec {
                     Layer::Residual {
                         layers: vec![
                             rms(),
-                            Layer::Attention { heads: 8, kv_heads: 2, head_dim: None, causal: true, rope: Some(Rope { theta: 10000.0 }), qk_norm: false, bias: false, window: None },
+                            Layer::Attention { heads: 8, kv_heads: 2, head_dim: None, causal: true, rope: Some(Rope { theta: 10000.0 }), qk_norm: false, bias: false, window: None, window_ahead: None },
                         ],
                     },
                     Layer::Residual { layers: vec![rms(), Layer::Mlp { hidden: 688, activation: MlpActivation::Swiglu, bias: false }] },
@@ -163,11 +163,12 @@ fn spec_lm_blocks() -> ArchitectureSpec {
             Layer::Embedding { dim: 64, scale_by_sqrt_dim: true },
             Layer::PositionalEmbedding { max_len: 128 },
             Layer::Norm { kind: NormKind::Layer, eps: 1e-6 },
-            Layer::Attention { heads: 4, kv_heads: 4, head_dim: Some(16), causal: false, rope: None, qk_norm: true, bias: true, window: Some(64) },
+            Layer::Attention { heads: 4, kv_heads: 4, head_dim: Some(16), causal: false, rope: None, qk_norm: true, bias: true, window: Some(64), window_ahead: Some(64) },
             Layer::Mlp { hidden: 256, activation: MlpActivation::Gelu, bias: true },
             Layer::Mlp { hidden: 256, activation: MlpActivation::Relu, bias: false },
             Layer::Mlp { hidden: 256, activation: MlpActivation::Silu, bias: false },
             Layer::Mlp { hidden: 256, activation: MlpActivation::Geglu, bias: false },
+            Layer::Mlp { hidden: 256, activation: MlpActivation::GegluExact, bias: false },
             Layer::Moe { experts: 8, top_k: 2, hidden: 128, activation: MlpActivation::Swiglu, shared_experts: 1 },
             Layer::Recurrent { cell: RnnCell::Lstm, hidden: 64 },
             Layer::Recurrent { cell: RnnCell::Gru, hidden: 64 },
@@ -283,6 +284,10 @@ fn eval_lm(round: u32) -> EvalReport {
     EvalReport { round, holdout_loss: 3.25, neighbor_accuracy: None, accuracy: None, perplexity: Some(25.79) }
 }
 
+fn recipe_pretrained() -> Recipe {
+    Recipe { inner_lr: 3e-5, tokenizer: TokenizerSpec { kind: TokenizerKind::Pretrained, vocab_size: 4096 }, ..defaults::recipe(Task::Classifier) }
+}
+
 fn run() -> Run {
     Run {
         id: "r_1".into(),
@@ -302,7 +307,7 @@ fn run() -> Run {
             Member { node_id: "n_4".into(), joined_round: 0, left_round: Some(3), pending: None },
         ],
         round: 5,
-        parent: Some(ParentRef { run_id: "r_0".into(), round: 8 }),
+        parent: Some(ParentRef { run_id: "r_0".into(), round: 8, reset_head: false }),
         hypothesis: Some("Two nodes reach the same loss".into()),
         champion: Some(4),
         best: Some(eval(4)),
@@ -310,6 +315,7 @@ fn run() -> Run {
         vocab_size: Some(812),
         params: Some(103_936),
         error: None,
+        base: None,
     }
 }
 
@@ -333,6 +339,7 @@ fn run_states() -> Vec<Run> {
             last_eval: Some(eval_cls(0)),
             vocab_size: None,
             params: None,
+            base: if state == RunState::Completed { Some(BaseRef { id: "ba_1".into(), name: "mmBERT".into() }) } else { None },
             error: if state == RunState::Failed { Some("no data".into()) } else { None },
             ..run()
         });
@@ -581,6 +588,20 @@ fn main() {
         Template { id: "audio-cnn".into(), family: TemplateFamily::Audio, spec: spec_audio(), ..tpl_design("audio-cnn") },
         Template { id: "ddpm-unet".into(), family: TemplateFamily::Diffusion, spec: spec_diffusion(), ..tpl_design("ddpm-unet") },
     ]);
+    write(dir, "CreateBase", &[CreateBase { name: "mmBERT".into(), source: BaseSource::Path { path: "/models/mmbert".into() } }]);
+    write(dir, "PretrainedBase", &[PretrainedBase {
+        id: "ba_1".into(),
+        name: "mmBERT".into(),
+        created_at: 1_766_300_000_000,
+        source: BaseSource::Path { path: "/models/mmbert".into() },
+        model_type: "modernbert".into(),
+        specs: vec![spec_classifier()],
+        vocab_size: 256_000,
+        params: 140_659_970,
+        max_len: 8_192,
+        bytes: 562_662_880,
+        labels: vec!["drop".into(), "keep".into()],
+    }]);
     write(dir, "AnalyzeRequest", &[
         AnalyzeRequest { spec: spec_classifier(), vocab_size: 5000, num_labels: Some(4), recipe: Some(recipe_constant()) },
         AnalyzeRequest { spec: spec_sgns(), vocab_size: 5000, num_labels: None, recipe: None },
@@ -672,7 +693,7 @@ fn main() {
         total: Some(2000),
         categories: BTreeMap::from([("cat".to_string(), "animals".to_string()), ("red".to_string(), "colors".to_string())]),
     }]);
-    let mut recipes = vec![defaults::recipe(Task::EmbeddingSgns), recipe_contrastive_cosine(), recipe_constant(), recipe_lm(), recipe_lm_pytorch(), recipe_char_native()];
+    let mut recipes = vec![defaults::recipe(Task::EmbeddingSgns), recipe_contrastive_cosine(), recipe_constant(), recipe_lm(), recipe_lm_pytorch(), recipe_char_native(), recipe_pretrained()];
     recipes.extend(recipes_aggregation());
     write(dir, "Recipe", &recipes);
     write(dir, "Presets", &[
@@ -700,7 +721,7 @@ fn main() {
             architecture: ArchitectureRef::Inline { spec: spec_sgns() },
             recipe: recipe_constant(),
             nodes: NodeSelection { ids: vec!["n_7f3a".into(), "n_2".into()], auto: false, max: None },
-            parent: Some(ParentRef { run_id: "r_1".into(), round: 4 }),
+            parent: Some(ParentRef { run_id: "r_1".into(), round: 4, reset_head: false }),
             hypothesis: None,
         },
         CreateRun {
@@ -710,6 +731,24 @@ fn main() {
             recipe: recipe_contrastive_cosine(),
             nodes: NodeSelection::default(),
             parent: None,
+            hypothesis: None,
+        },
+        CreateRun {
+            name: "pretrained".into(),
+            dataset_version: "v_0123456789abcdef".into(),
+            architecture: ArchitectureRef::Pretrained { id: "ba_1".into(), task: Some(Task::Classifier), max_len: Some(512) },
+            recipe: recipe_pretrained(),
+            nodes: NodeSelection::default(),
+            parent: None,
+            hypothesis: None,
+        },
+        CreateRun {
+            name: "another task".into(),
+            dataset_version: "v_0123456789abcdef".into(),
+            architecture: ArchitectureRef::Parent { task: Some(Task::Classifier) },
+            recipe: recipe_pretrained(),
+            nodes: NodeSelection::default(),
+            parent: Some(ParentRef { run_id: "r_1".into(), round: 4, reset_head: true }),
             hypothesis: None,
         },
     ]);

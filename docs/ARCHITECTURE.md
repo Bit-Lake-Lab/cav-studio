@@ -284,7 +284,8 @@ control and the app for v2. Where it and older text disagree, this wins.
 
 ```rust
 pub mod tokenizer {
-    /// The run's tokenizer ("vocabulary"): `Word` (the v1 `Vocab`), `Char` or `ByteBpe`.
+    /// The run's tokenizer ("vocabulary"): `Word` (the v1 `Vocab`), `Char`, `ByteBpe`
+    /// or `Pretrained` (§ Pretrained bases).
     pub enum Tokenizer { .. }
     impl Tokenizer {
         pub fn build(&DatasetContent, &TokenizerSpec, &VocabParams, Task) -> Result<Tokenizer>;
@@ -298,7 +299,7 @@ pub mod tokenizer {
 pub mod shard {
     /// The member's part of the data, tokenized, for an engine that does not
     /// read the dataset itself (the PyTorch worker). Format below.
-    pub fn export(task: Task, recipe: &Recipe, tok: &Tokenizer, data: &DatasetContent,
+    pub fn export(spec: &ArchitectureSpec, recipe: &Recipe, tok: &Tokenizer, data: &DatasetContent,
                   shard: Shard, num_labels: Option<u32>) -> Result<Vec<u8>>;
 }
 pub mod train {
@@ -319,7 +320,7 @@ it always starts from the weights it is given.
 ### Engines and layers
 
 Both engines train every token-input layer: `Embedding`, `PositionalEmbedding`,
-`MeanPool`, `Linear`, `Activation`, `LayerNorm`, `Norm`, `Dropout`,
+`MeanPool`, `ClsPool`, `Linear`, `Activation`, `LayerNorm`, `Norm`, `Dropout`,
 `L2Normalize`, `Attention`, `Mlp`, `Moe`, `Ssm`, `Recurrent`, `Residual`,
 `Repeat`, `LmHead`, for the tasks `embedding_sgns`, `embedding_contrastive`,
 `classifier` and `causal_lm`. Image and audio layers and tasks are design and
@@ -342,18 +343,19 @@ All tensors are f32, row-major. A layer's *prefix* is its path:
 | `LayerNorm`, `Norm{layer}` | `p.weight`, `p.bias` `[d]` | `(x − μ)/√(σ² + eps) · w + b` (eps 1e-5 for `LayerNorm`) |
 | `Norm{rms}` | `p.weight` `[d]` | `x / √(mean(x²) + eps) · w` |
 | `Attention` | `p.q.weight` `[H·hd, d]`, `p.k.weight`, `p.v.weight` `[KV·hd, d]`, `p.o.weight` `[d, H·hd]`; with `bias`: `p.q.bias`, `p.k.bias`, `p.v.bias`, `p.o.bias`; with `qk_norm`: `p.q_norm.weight`, `p.k_norm.weight` `[hd]` | below |
-| `Mlp` | `p.up.weight` `[h, d]`, `p.down.weight` `[d, h]`, gated (`swiglu`, `geglu`): `p.gate.weight` `[h, d]`; with `bias`: `.bias` of each | `down(act(up x))`; gated `down(act(gate x) ⊙ up x)` |
+| `Mlp` | `p.up.weight` `[h, d]`, `p.down.weight` `[d, h]`, gated (`swiglu`, `geglu`, `geglu_exact`): `p.gate.weight` `[h, d]`; with `bias`: `.bias` of each | `down(act(up x))`; gated `down(act(gate x) ⊙ up x)` |
 | `Moe` | `p.router.weight` `[E, d]`; `p.experts.{e}.{gate,up,down}.weight`; `p.shared.{s}.{gate,up,down}.weight` (no biases; `gate` only when gated) | below |
 | `Ssm` | `p.in_proj.weight` `[2·D, d]`, `p.conv.weight` `[D, 1, k]`, `p.conv.bias` `[D]`, `p.x_proj.weight` `[R + 2N, D]`, `p.dt_proj.weight` `[D, R]`, `p.dt_proj.bias` `[D]`, `p.A_log` `[D, N]`, `p.D` `[D]`, `p.out_proj.weight` `[d, D]`; `D = expand·d`, `R = ⌈d/16⌉` | Mamba-1, below |
 | `Recurrent` | `p.weight_ih` `[G·h, in]`, `p.weight_hh` `[G·h, h]`, `p.bias_ih`, `p.bias_hh` `[G·h]`; `G` = 4 (LSTM: gates i, f, g, o) or 3 (GRU: r, z, n) | PyTorch `nn.LSTM` / `nn.GRU`, one layer, zero initial state |
 | `LmHead` | `p.weight` `[V, d]`; none when `tie_embeddings` (uses `embedding.weight`) | `logits = x Wᵀ` |
 | `MeanPool` | — | mean over the real (non-padding) tokens |
+| `ClsPool` | — | the first token's vector |
 | `L2Normalize` | — | `x / √(‖x‖² + 1e-12)` (v1) |
 | `Dropout` | — | inverted dropout while training, identity otherwise |
 | `Activation` | — | `gelu` exact (erf), `silu` = `x·σ(x)`, `relu`, `tanh`, `sigmoid` |
 
 `Mlp` activations: `gelu` exact; `geglu` uses the tanh approximation of GELU
-(Gemma); `swiglu` uses SiLU.
+(Gemma) and `geglu_exact` the exact one (ModernBERT); `swiglu` uses SiLU.
 
 **Attention.** `q = x Wqᵀ (+bq)` split into `H` heads of `hd` (default `d/H`),
 `k`, `v` into `KV` heads; query head `h` reads key/value head
@@ -363,7 +365,10 @@ over `hd` with its weight (eps 1e-6). RoPE rotates `q` and `k` by position
 `inv_freq_i = theta^(−2i/hd)` for `i < hd/2`, `(x₁, x₂) ↦ (x₁ cos − x₂ sin,
 x₂ cos + x₁ sin)` with angle `t·inv_freq_i`. Scores `q kᵀ / √hd`; masked
 (−∞ before the softmax): future keys when `causal`; keys more than
-`window − 1` positions back with `window`; padding keys. Softmax in f32,
+`window − 1` positions back with `window`; keys more than `window_ahead`
+positions ahead when it is given (the local attention of an encoder); padding
+keys. A row with no key left sees key 0, so that it stays finite (it is
+padding, never read). Softmax in f32,
 `out = softmax · v`, heads concatenated, then `Wo (+bo)`.
 
 **Mixture of experts.** `p = softmax(x Wrᵀ)` over `E`; keep the `top_k`
@@ -444,8 +449,50 @@ contrastive data.
 
 with the metadata entry `cav-studio/shard` = JSON
 `{"task", "vocab_size", "pad_id", "eos_id", "seq_len", "num_labels", "records", "max_tokens"}`
-(`max_tokens`: per text for pooled models, 256 as v1). Text for causal_lm is
+(`max_tokens`: per text for pooled models: 256 as v1, or `input.max_len` with a
+pretrained tokenizer). Text for causal_lm is
 not split into windows in the file: the worker draws them.
+
+### Pretrained bases
+
+`pretrained::import(dir, name)` reads a model folder in Hugging Face format
+and gives the same model in CavStudio's terms: an `ArchitectureSpec` per task
+it can start, the weights under the tensor names above (f32) and the
+tokenizer. Nothing of the model's repository is executed: weights come from
+`safetensors` (one file or shards) or from `pytorch_model.bin`, whose pickle
+is read as data by candle. What a config asks for and the layers cannot
+express (scaled RoPE, an unknown activation, a `model_type` outside the list
+in [API.md](API.md) § Pretrained bases) is an error, never an approximation.
+
+- *Encoders.* BERT, RoBERTa, XLM-RoBERTa and CamemBERT: learned positions and
+  post-norm blocks; ModernBERT (and mmBERT): RoPE with one θ for global and
+  one for local layers, local attention as `window` + `window_ahead`,
+  `geglu_exact`. The classification head is mapped with its labels when the
+  checkpoint has one; the pooling is the model's (`ClsPool` or `MeanPool`,
+  from sentence-transformers' `1_Pooling/config.json` when there is one).
+- *Decoders.* Llama, Mistral, Qwen2 and Qwen3, with tied or own `LmHead`.
+- *Tokenizer.* `tokenizer.json`, run by the `tokenizers` crate; pooled models
+  wrap each text in the model's special tokens, which survive the cut to
+  `max_len`. The run's `vocab.json` holds that file and the run's labels.
+
+`pretrained::warm_start` makes the first weights of a run from a base or from
+another run. The *body* (every layer before the pooling layer or the `LmHead`)
+is copied; the *head* (the rest) is copied when the task is the same and the
+shapes fit, its last `Linear` only when both have the same labels (its rows
+reordered as the run sorts them), and initialized otherwise. Checkpoint 0 is
+the result: an untouched classifier evaluates as it did where it came from.
+
+`tests/pretrained.rs` compares token ids and outputs with `transformers` on a
+tiny random model of each family (`tests/fixtures/pretrained/make.py`), and
+`torch_parity` the losses of both engines on them. On a fine-tuned
+mmBERT-small (141M parameters) class probabilities differ from
+`transformers`' by less than 1e-6; importing it takes about a second.
+
+Evaluation on the control is the slow part of a run of a large encoder
+(≈ 2,300 tokens/s for mmBERT-small on 18 cores). A held-out split of more than
+131,072 tokens is therefore sampled for pretrained encoders: records evenly
+spaced over it, the same every round. `eval_every_rounds` spaces evaluations
+further. Models with their own tokenizer are evaluated on the whole split.
 
 ### PyTorch worker
 
@@ -650,6 +697,10 @@ opening, and SFT on 8 pairs reproduces every answer.
 blobs under `<data-dir>/`: `datasets/<vid>.jsonl`, `runs/<id>/vocab.json`,
 `runs/<id>/rounds/<r>.safetensors`, `runs/<id>/outer.safetensors`. Keeps every
 checkpoint up to 50 per run, then every 5th plus the best and the champion.
+Checkpoints of 100 MB or more are also kept within about 10 GiB per run: the
+oldest go first, never the best, the champion or the latest. Pretrained bases
+live in `bases/<id>/` (`base.json`, `weights.safetensors`, `vocab.json`); a run
+copies what it needs when it is created, so deleting a base breaks none.
 Events go to every SSE subscriber through a `tokio::sync::broadcast`.
 `--data-dir` (default: the OS data dir + `CavStudio/control`), `--listen`
 (default `0.0.0.0:7700`), `--advertise <url>` (repeatable; default = LAN IPv4

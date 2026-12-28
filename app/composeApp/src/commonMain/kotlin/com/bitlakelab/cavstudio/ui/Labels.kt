@@ -127,6 +127,7 @@ fun MlpActivation.label(): String = when (this) {
     MlpActivation.Silu -> "SiLU"
     MlpActivation.Swiglu -> "SwiGLU"
     MlpActivation.Geglu -> "GeGLU"
+    MlpActivation.GegluExact -> "GeGLU (erf)"
 }
 
 fun NormKind.label(): String = when (this) {
@@ -223,6 +224,7 @@ fun TokenizerKind.label(): String = stringResource(
         TokenizerKind.Word -> Res.string.tokenizer_word
         TokenizerKind.Char -> Res.string.tokenizer_char
         TokenizerKind.ByteBpe -> Res.string.tokenizer_byte_bpe
+        TokenizerKind.Pretrained -> Res.string.tokenizer_pretrained
     },
 )
 
@@ -235,6 +237,7 @@ fun Layer.title(): String = when (this) {
             is Layer.Embedding -> Res.string.layer_embedding
             is Layer.PositionalEmbedding -> Res.string.layer_positional
             Layer.MeanPool -> Res.string.layer_mean_pool
+            Layer.ClsPool -> Res.string.layer_cls_pool
             is Layer.Linear -> Res.string.layer_linear
             is Layer.Activation -> Res.string.layer_activation
             Layer.LayerNorm -> Res.string.layer_layer_norm
@@ -268,6 +271,7 @@ fun Layer.description(): String = stringResource(
         is Layer.Embedding -> Res.string.layer_embedding_desc
         is Layer.PositionalEmbedding -> Res.string.layer_positional_desc
         Layer.MeanPool -> Res.string.layer_mean_pool_desc
+        Layer.ClsPool -> Res.string.layer_cls_pool_desc
         is Layer.Linear -> Res.string.layer_linear_desc
         is Layer.Activation -> Res.string.layer_activation_desc
         Layer.LayerNorm -> Res.string.layer_layer_norm_desc

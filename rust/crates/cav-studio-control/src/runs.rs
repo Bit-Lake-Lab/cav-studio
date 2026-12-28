@@ -2,16 +2,19 @@
 //! and the architecture catalog.
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cav_studio_proto::{
-    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, CreateArchitecture, CreateRun,
-    DatasetKind, Event, InferRequest, InferResponse, InputSpec, Layer, Member, MetricsPage,
-    Promote, Recipe, Run, RunState, Task, TokenizerKind, defaults,
+    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, BaseRef, CreateArchitecture,
+    CreateRun, DatasetKind, Event, InferRequest, InferResponse, InputSpec, Layer, Member,
+    MetricsPage, ParentRef, Promote, Recipe, Run, RunState, Task, TokenizerKind, TokenizerSpec,
+    defaults,
 };
 use serde_json::json;
 
-use crate::engine::{Lang, VocabRef};
+use crate::bases;
+use crate::engine::{Lang, VocabRef, WarmSource};
 use crate::error::{ApiErr, ApiResult};
 use crate::state::{App, Counts, Phase, RunRt};
 use crate::store::RunExtra;
@@ -153,6 +156,7 @@ pub fn validate_recipe(spec: &ArchitectureSpec, mut r: Recipe) -> Result<Recipe,
 pub fn resolve_architecture(
     app: &App,
     r: &ArchitectureRef,
+    parent: Option<&ParentRef>,
     lang: Lang,
 ) -> ApiResult<(ArchitectureSpec, Option<String>)> {
     match r {
@@ -172,6 +176,32 @@ pub fn resolve_architecture(
             .map(|t| (t.spec, None))
             .ok_or_else(|| ApiErr::invalid(format!("unknown template {id}"))),
         ArchitectureRef::Inline { spec } => Ok((spec.clone(), None)),
+        ArchitectureRef::Pretrained { id, task, max_len } => {
+            let base = bases::get(app, id)
+                .map_err(|_| ApiErr::invalid(format!("unknown pretrained base {id}")))?;
+            let spec = app
+                .engine
+                .base_spec(&base.specs, *task, *max_len)
+                .map_err(|e| ApiErr::invalid(e.0))?;
+            Ok((spec, None))
+        }
+        ArchitectureRef::Parent { task } => {
+            let p = parent.ok_or_else(|| {
+                ApiErr::invalid("the architecture of the parent needs a parent run")
+            })?;
+            let run = get(app, &p.run_id)
+                .map_err(|_| ApiErr::invalid(format!("unknown parent run {}", p.run_id)))?;
+            match task {
+                Some(t) if *t != run.architecture.task => {
+                    let spec = app
+                        .engine
+                        .spec_with_head(&run.architecture, *t)
+                        .map_err(|e| ApiErr::invalid(e.0))?;
+                    Ok((spec, None))
+                }
+                _ => Ok((run.architecture, run.architecture_id)),
+            }
+        }
     }
 }
 
@@ -180,6 +210,24 @@ pub fn get(app: &App, id: &str) -> ApiResult<Run> {
         .run_snapshot(id)?
         .map(|(r, _)| r)
         .ok_or_else(|| ApiErr::not_found(format!("run {id}")))
+}
+
+/// Where the first weights and the vocabulary of a run come from.
+enum Start {
+    Fresh,
+    /// The checkpoint of a run of the same task, as it is.
+    Fork {
+        vocab: PathBuf,
+        weights: PathBuf,
+    },
+    /// A model trained for something else.
+    Warm {
+        vocab: PathBuf,
+        weights: PathBuf,
+        spec: ArchitectureSpec,
+        labels: Vec<String>,
+        reuse_head: bool,
+    },
 }
 
 pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run> {
@@ -194,7 +242,8 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
         .ok_or_else(|| {
             ApiErr::invalid(format!("unknown dataset version {}", req.dataset_version))
         })?;
-    let (spec, architecture_id) = resolve_architecture(app, &req.architecture, lang)?;
+    let (spec, architecture_id) =
+        resolve_architecture(app, &req.architecture, req.parent.as_ref(), lang)?;
     let kinds = dataset_kinds_for(spec.task);
     if !kinds.contains(&kind) {
         return Err(ApiErr::invalid(
@@ -205,7 +254,7 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
             .to_lowercase(),
         ));
     }
-    let recipe = validate_recipe(&spec, req.recipe.clone()).map_err(ApiErr::invalid)?;
+    let mut recipe = validate_recipe(&spec, req.recipe.clone()).map_err(ApiErr::invalid)?;
     {
         let g = app.lock();
         for n in &req.nodes.ids {
@@ -221,8 +270,18 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
     let id = new_id("run");
     let data = crate::data::load(app, &version.id)?;
 
-    // Vocabulary and initial weights: built, or taken from the parent checkpoint.
-    let parent_blobs = match &req.parent {
+    // Vocabulary and initial weights: built, or taken from a pretrained base
+    // or from the parent checkpoint.
+    let base = match &req.architecture {
+        ArchitectureRef::Pretrained { .. } if req.parent.is_some() => {
+            return Err(ApiErr::invalid(
+                "a run starts from a pretrained base or from a parent run, not both",
+            ));
+        }
+        ArchitectureRef::Pretrained { id, .. } => Some(bases::get(app, id)?),
+        _ => None,
+    };
+    let start = match &req.parent {
         Some(p) => {
             let parent = get(app, &p.run_id)
                 .map_err(|_| ApiErr::invalid(format!("unknown parent run {}", p.run_id)))?;
@@ -234,23 +293,50 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
                     p.run_id, p.round
                 )));
             }
-            if parent.architecture.task != spec.task {
-                return Err(ApiErr::invalid("a fork keeps the task of its parent"));
+            let (vocab, weights) = (app.paths.vocab(&p.run_id), ckpt_path);
+            if p.reset_head {
+                if !matches!(spec.task, Task::Classifier | Task::EmbeddingContrastive) {
+                    return Err(ApiErr::invalid(
+                        "parent.reset_head is for classifiers and sentence encoders",
+                    ));
+                }
+                Start::Warm {
+                    vocab,
+                    weights,
+                    spec: parent.architecture,
+                    labels: Vec::new(),
+                    reuse_head: false,
+                }
+            } else if parent.architecture.task != spec.task {
+                return Err(ApiErr::invalid(
+                    "a fork keeps the task of its parent (parent.reset_head starts a new head for another one)",
+                ));
+            } else {
+                Start::Fork { vocab, weights }
             }
-            Some((
-                std::fs::read(app.paths.vocab(&p.run_id))?,
-                std::fs::read(ckpt_path)?,
-            ))
         }
-        None => None,
+        None => match &base {
+            Some(b) => Start::Warm {
+                vocab: app.paths.base_vocab(&b.id),
+                weights: app.paths.base_weights(&b.id),
+                spec: b.specs[0].clone(),
+                labels: b.labels.clone(),
+                reuse_head: true,
+            },
+            None => Start::Fresh,
+        },
     };
     let engine = app.engine.clone();
     let spec2 = spec.clone();
     let recipe2 = recipe.clone();
     let prepared = tokio::task::spawn_blocking(move || -> Result<_, String> {
-        let vocab = match &parent_blobs {
-            Some((v, _)) => engine.vocab_parse(v).map_err(|e| e.0)?,
-            None => engine
+        let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+        let vocab = match &start {
+            Start::Fork { vocab, .. } => engine.vocab_parse(&read(vocab)?).map_err(|e| e.0)?,
+            Start::Warm { vocab, .. } => engine
+                .vocab_retarget(&read(vocab)?, &data.view(), spec2.task)
+                .map_err(|e| e.0)?,
+            Start::Fresh => engine
                 .vocab_build(spec2.task, &data.view(), &recipe2.tokenizer, &recipe2.vocab)
                 .map_err(|e| e.0)?,
         };
@@ -278,19 +364,36 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
             id: &vocab.id,
             json: &vocab.json,
         };
-        let fresh = engine
-            .init_weights(&spec2, &vref, num_labels, recipe2.seed)
-            .map_err(|e| e.0)?;
+        let fresh = match &start {
+            Start::Warm {
+                weights,
+                spec,
+                labels,
+                reuse_head,
+                ..
+            } => {
+                let source = WarmSource {
+                    spec,
+                    weights: &read(weights)?,
+                    labels,
+                    reuse_head: *reuse_head,
+                };
+                engine.warm_start(&source, &spec2, &vref, num_labels, recipe2.seed)
+            }
+            _ => engine.init_weights(&spec2, &vref, num_labels, recipe2.seed),
+        }
+        .map_err(|e| e.0)?;
         let signature = engine.weights_signature(&fresh).map_err(|e| e.0)?;
-        let initial = match parent_blobs {
-            Some((_, ckpt)) => {
+        let initial = match &start {
+            Start::Fork { weights, .. } => {
+                let ckpt = read(weights)?;
                 let parent_sig = engine.weights_signature(&ckpt).map_err(|e| e.0)?;
                 if parent_sig != signature {
                     return Err("the architecture does not have the parent's shapes".into());
                 }
                 ckpt
             }
-            None => fresh,
+            _ => fresh,
         };
         Ok((
             vocab,
@@ -305,6 +408,13 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
     .map_err(ApiErr::invalid)?;
     let (vocab, num_labels, params, signature, initial, trainable_with) = prepared;
 
+    if vocab.kind == TokenizerKind::Pretrained {
+        // What the run uses, whatever the request said.
+        recipe.tokenizer = TokenizerSpec {
+            kind: vocab.kind,
+            vocab_size: vocab.size,
+        };
+    }
     write_atomic(&app.paths.vocab(&id), &vocab.json)?;
     write_atomic(&app.paths.checkpoint(&id, 0), &initial)?;
     let now = now_ms();
@@ -334,6 +444,10 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
         members: queued_members,
         round: 0,
         parent: req.parent.clone(),
+        base: base.map(|b| BaseRef {
+            id: b.id,
+            name: b.name,
+        }),
         hypothesis: req.hypothesis.clone(),
         champion: None,
         best: None,
@@ -524,6 +638,10 @@ pub async fn export(app: &Arc<App>, id: &str, asked: Option<u32>) -> ApiResult<(
             .engine
             .embeddings_tsv(&run.architecture, &vref, &categories, &weights)
             .map_err(|e| ApiErr::internal(e.0))?;
+        let tokenizer = app2
+            .engine
+            .tokenizer_json(&vref)
+            .map_err(|e| ApiErr::internal(e.0))?;
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let opts = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
@@ -536,6 +654,9 @@ pub async fn export(app: &Arc<App>, id: &str, asked: Option<u32>) -> ApiResult<(
             ),
             ("recipe.json", serde_json::to_vec_pretty(&run.recipe)?),
         ];
+        if let Some(t) = tokenizer {
+            files.push(("tokenizer.json", t));
+        }
         if let Some((emb, meta)) = tsv {
             files.push(("embeddings.tsv", emb.into_bytes()));
             files.push(("metadata.tsv", meta.into_bytes()));
@@ -672,10 +793,10 @@ mod tests {
         let template = ArchitectureRef::Template {
             id: "llama-tiny".into(),
         };
-        let (es, saved_id) = resolve_architecture(app, &template, Lang::Es).unwrap();
+        let (es, saved_id) = resolve_architecture(app, &template, None, Lang::Es).unwrap();
         assert_eq!(es.name, "Llama mini");
         assert_eq!(saved_id, None);
-        let (en, _) = resolve_architecture(app, &template, Lang::En).unwrap();
+        let (en, _) = resolve_architecture(app, &template, None, Lang::En).unwrap();
         assert_eq!(en.name, "Llama tiny");
         assert_eq!(es.layers, en.layers, "only the name changes");
 
@@ -695,13 +816,14 @@ mod tests {
             &ArchitectureRef::Saved {
                 id: saved.id.clone(),
             },
+            None,
             Lang::Es,
         )
         .unwrap();
         assert_eq!(from_saved.name, "my llama");
         assert_eq!(id, Some(saved.id));
         let (inline, id) =
-            resolve_architecture(app, &ArchitectureRef::Inline { spec }, Lang::Es).unwrap();
+            resolve_architecture(app, &ArchitectureRef::Inline { spec }, None, Lang::Es).unwrap();
         assert_eq!(inline.name, "my llama");
         assert_eq!(id, None);
     }

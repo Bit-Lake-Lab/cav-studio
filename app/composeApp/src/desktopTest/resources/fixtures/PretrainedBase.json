@@ -1,0 +1,43 @@
+[
+  {
+    "id": "ba_1",
+    "name": "mmBERT",
+    "created_at": 1766300000000,
+    "source": {
+      "type": "path",
+      "path": "/models/mmbert"
+    },
+    "model_type": "modernbert",
+    "specs": [
+      {
+        "schema": 1,
+        "name": "bow",
+        "task": "classifier",
+        "input": null,
+        "layers": [
+          {
+            "type": "embedding",
+            "dim": 32,
+            "scale_by_sqrt_dim": false
+          },
+          {
+            "type": "cls_pool"
+          },
+          {
+            "type": "linear",
+            "out": 0,
+            "bias": true
+          }
+        ]
+      }
+    ],
+    "vocab_size": 256000,
+    "params": 140659970,
+    "max_len": 8192,
+    "bytes": 562662880,
+    "labels": [
+      "drop",
+      "keep"
+    ]
+  }
+]

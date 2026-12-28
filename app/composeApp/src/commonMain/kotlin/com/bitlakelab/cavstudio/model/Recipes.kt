@@ -48,6 +48,23 @@ object Recipes {
     /** The balanced preset. */
     fun default(task: Task): Recipe = if (task == Task.CausalLm) lm() else base(task)
 
+    /**
+     * Fine-tuning a pretrained model: a small learning rate, so that training refines what the
+     * weights know instead of erasing it, smaller batches and time for a large model's rounds.
+     */
+    fun pretrained(task: Task, maxLen: Int): Recipe = default(task).let { r ->
+        r.copy(
+            rounds = 20, innerSteps = 50, globalBatch = 32, innerLr = 3e-5, weightDecay = 0.01, warmupRounds = 1,
+            outer = OuterOptimizer(lr = 1.0, momentum = 0.0, nesterov = false), roundTimeoutSecs = 1800,
+            tokenizer = TokenizerSpec(TokenizerKind.Pretrained), lm = r.lm?.let { LmParams(minOf(it.seqLen, maxLen)) },
+        )
+    }
+
+    fun pretrainedPresets(task: Task, maxLen: Int): Map<String, Recipe> {
+        val base = pretrained(task, maxLen)
+        return mapOf(QUICK to base.copy(rounds = 5, innerSteps = 20), BALANCED to base, QUALITY to base.copy(rounds = 60, innerSteps = 100))
+    }
+
     fun presets(task: Task): Map<String, Recipe> {
         val base = default(task)
         return mapOf(

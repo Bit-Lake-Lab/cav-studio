@@ -348,7 +348,7 @@ pub fn first_batch_loss(job: &InnerJob, weights: &Weights) -> Result<f64> {
         } => {
             let n = batch.min(a.len());
             let model = Net::new(job.spec, &t)?;
-            let max = net::max_tokens(job.spec);
+            let max = net::max_tokens(job.spec, job.vocab);
             let ba: Vec<&[u32]> = a[..n].iter().map(Vec::as_slice).collect();
             let bb: Vec<&[u32]> = b[..n].iter().map(Vec::as_slice).collect();
             let za = model.encode(&net::token_batch(&ba, max)?, None)?;
@@ -359,7 +359,10 @@ pub fn first_batch_loss(job: &InnerJob, weights: &Weights) -> Result<f64> {
             let n = batch.min(x.len());
             let model = Net::new(job.spec, &t)?;
             let bx: Vec<&[u32]> = x[..n].iter().map(Vec::as_slice).collect();
-            let logits = model.encode(&net::token_batch(&bx, net::max_tokens(job.spec))?, None)?;
+            let logits = model.encode(
+                &net::token_batch(&bx, net::max_tokens(job.spec, job.vocab))?,
+                None,
+            )?;
             net::cross_entropy(&logits, &y[..n])?
         }
         TaskData::Lm { data, seq, pad } => {
@@ -550,7 +553,7 @@ impl TaskData {
     fn new(job: &InnerJob, shard: &[&Record]) -> Result<TaskData> {
         let tok = job.vocab;
         let mut r = rnd::rng(job.seed, "inner/epochs");
-        let max = net::max_tokens(job.spec);
+        let max = net::max_tokens(job.spec, tok);
         Ok(match job.spec.task {
             Task::EmbeddingSgns => {
                 let p = sgns_params(job.recipe);
@@ -567,7 +570,7 @@ impl TaskData {
                     return Err(invalid("in-batch InfoNCE needs a batch of at least 2"));
                 }
                 let field = |rec: &Record, k: &str| {
-                    tok.encode(rec.value.get(k).and_then(|v| v.as_str()).unwrap_or(""))
+                    tok.encode_max(rec.value.get(k).and_then(|v| v.as_str()).unwrap_or(""), max)
                 };
                 TaskData::Contrastive {
                     a: shard.iter().map(|rec| field(rec, "a")).collect(),
@@ -590,7 +593,7 @@ impl TaskData {
                     let idx = tok.label_index(label).ok_or_else(|| {
                         invalid(format!("label {label:?} is not in the run's labels"))
                     })?;
-                    x.push(tok.encode(&text_of(&rec.value)));
+                    x.push(tok.encode_max(&text_of(&rec.value), max));
                     y.push(idx as u32);
                 }
                 TaskData::Classifier {

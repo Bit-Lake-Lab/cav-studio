@@ -24,6 +24,8 @@ pub type DatasetId = String;
 /// A dataset version is named by its content: `v_` + 16 hex of BLAKE3.
 pub type VersionId = String;
 pub type ArchitectureId = String;
+/// `ba_` + random.
+pub type BaseId = String;
 pub type WorkId = String;
 
 // ───────────────────────────── status ─────────────────────────────
@@ -282,6 +284,8 @@ pub enum MlpActivation {
     Swiglu,
     /// Gated: `down(gelu_tanh(gate(x)) * up(x))` (Gemma).
     Geglu,
+    /// Gated: `down(gelu(gate(x)) * up(x))`, exact GELU (ModernBERT).
+    GegluExact,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -342,6 +346,8 @@ pub enum Layer {
     },
     /// Mean over the tokens (or positions) of a sequence: `[n, dim] → [dim]`.
     MeanPool,
+    /// The vector of the first token (`[CLS]`, `<s>`), placed like `MeanPool`.
+    ClsPool,
     /// `out = 0` in the last layer of a classifier means "number of labels".
     Linear {
         out: u32,
@@ -382,9 +388,14 @@ pub enum Layer {
         qk_norm: bool,
         #[serde(default)]
         bias: bool,
-        /// Sliding-window attention: each token sees the last `window` tokens.
+        /// Sliding-window attention: each token sees the last `window` tokens
+        /// (itself included).
         #[serde(default)]
         window: Option<u32>,
+        /// Encoders only: each token sees at most this many tokens after
+        /// itself (`None`: all of them).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_ahead: Option<u32>,
     },
     /// Position-wise feed-forward, `[n, dim] → [n, dim]`.
     Mlp {
@@ -524,7 +535,7 @@ pub enum InputSpec {
 /// - `embedding_sgns`: exactly `[Embedding]`; the context table is implicit.
 /// - `embedding_contrastive`: `Embedding`, optional token mixers
 ///   (`PositionalEmbedding`, `Residual`, `Repeat`, `Attention` non-causal, `Mlp`,
-///   `Norm`, `Recurrent`, `Dropout`), `MeanPool`, then `Linear | Activation | Norm | LayerNorm | Dropout`,
+///   `Norm`, `Recurrent`, `Dropout`), `MeanPool` or `ClsPool`, then `Linear | Activation | Norm | LayerNorm | Dropout`,
 ///   optionally ending in `L2Normalize`.
 /// - `classifier`: like the encoder above, ending in `Linear`.
 /// - `causal_lm`: `Embedding`, optional `PositionalEmbedding`, any of
@@ -562,6 +573,56 @@ pub struct CreateArchitecture {
     pub name: String,
     pub spec: ArchitectureSpec,
     pub source: Option<String>,
+}
+
+// ───────────────────────────── pretrained bases ─────────────────────────────
+
+/// Where a base is imported from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BaseSource {
+    /// A model folder in Hugging Face format on the control's machine:
+    /// `config.json`, `tokenizer.json` and `model.safetensors` (or its shards
+    /// and `model.safetensors.index.json`).
+    Path { path: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreateBase {
+    pub name: String,
+    pub source: BaseSource,
+}
+
+/// A pretrained model runs can start from: weights and tokenizer converted to
+/// CavStudio's formats.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PretrainedBase {
+    pub id: BaseId,
+    pub name: String,
+    pub created_at: i64,
+    pub source: BaseSource,
+    /// `model_type` of its `config.json`: `modernbert`, `xlm-roberta`, `llama`…
+    pub model_type: String,
+    /// Its architecture for every task it can start, the one it was trained
+    /// for first.
+    pub specs: Vec<ArchitectureSpec>,
+    pub vocab_size: u32,
+    /// Parameters of the imported weights.
+    pub params: u64,
+    /// Most tokens it reads per text.
+    pub max_len: u32,
+    /// Size of the converted weights.
+    pub bytes: u64,
+    /// Labels of its classification head, when it has one.
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+/// A base as a run remembers it (the base may be deleted later).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BaseRef {
+    pub id: BaseId,
+    pub name: String,
 }
 
 /// Families of the template catalog (a filter of `GET /v1/templates`).
@@ -888,6 +949,9 @@ pub enum TokenizerKind {
     /// Byte-level BPE trained on the training split up to `vocab_size`
     /// (256 byte tokens + merges + specials). Language models.
     ByteBpe,
+    /// The tokenizer of a pretrained base, which comes with its weights. Set by
+    /// the control for runs started from a base (or from a run that has one).
+    Pretrained,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1088,9 +1152,33 @@ pub enum RunState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ArchitectureRef {
-    Saved { id: ArchitectureId },
-    Template { id: String },
-    Inline { spec: ArchitectureSpec },
+    Saved {
+        id: ArchitectureId,
+    },
+    Template {
+        id: String,
+    },
+    Inline {
+        spec: ArchitectureSpec,
+    },
+    /// A pretrained base (`/v1/bases`): its architecture with the head of
+    /// `task`, its weights and its tokenizer.
+    Pretrained {
+        id: BaseId,
+        /// Defaults to the base's first spec's task.
+        #[serde(default)]
+        task: Option<Task>,
+        /// Tokens read per text. Defaults to 512 (or the base's limit if
+        /// lower) for encoders and to the base's limit for language models.
+        #[serde(default)]
+        max_len: Option<u32>,
+    },
+    /// The architecture of the parent run; with `task` (and
+    /// `parent.reset_head`), its body with the head of another task.
+    Parent {
+        #[serde(default)]
+        task: Option<Task>,
+    },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1108,6 +1196,11 @@ pub struct NodeSelection {
 pub struct ParentRef {
     pub run_id: RunId,
     pub round: u32,
+    /// Keeps the parent's body (everything before the pooling layer) and its
+    /// tokenizer, and starts a new head for this run's task and labels. False:
+    /// the run continues the parent's task with all of its weights.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset_head: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1168,6 +1261,9 @@ pub struct Run {
     /// Rounds completed.
     pub round: u32,
     pub parent: Option<ParentRef>,
+    /// The pretrained base it started from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<BaseRef>,
     pub hypothesis: Option<String>,
     /// Round promoted as champion of this run, if any.
     pub champion: Option<u32>,
@@ -1696,6 +1792,7 @@ mod tests {
                                     qk_norm: false,
                                     bias: false,
                                     window: None,
+                                    window_ahead: None,
                                 },
                             ],
                         },

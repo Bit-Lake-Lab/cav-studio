@@ -23,6 +23,10 @@ import com.bitlakelab.cavstudio.app.LocalPlatform
 import com.bitlakelab.cavstudio.app.MemorySettingsStore
 import com.bitlakelab.cavstudio.app.PickedFile
 import com.bitlakelab.cavstudio.model.ArchitectureRef
+import com.bitlakelab.cavstudio.model.TokenizerKind
+import com.bitlakelab.cavstudio.model.Task
+import com.bitlakelab.cavstudio.model.CreateBase
+import com.bitlakelab.cavstudio.model.BaseSource
 import com.bitlakelab.cavstudio.model.CreateArchitecture
 import com.bitlakelab.cavstudio.model.CreateDataset
 import com.bitlakelab.cavstudio.model.CreateEnrollCode
@@ -383,6 +387,74 @@ class FlowsUiTest {
         waitFor("run-wizard")
         assertEquals(WizardSeed(ParentRef("r_embed", 7)), ui.wizard)
         assertTrue(hasTextNode("checkpoint de la ronda 7"))
+    }
+
+    @Test
+    fun aRunStartsFromAnImportedModel() = runDesktopComposeUiTest(1440, 920) {
+        val api = FakeStudioApi()
+        val studio = loadedStudio(api)
+        val ui = UiState(Screen.Runs)
+        setContent { TestStudio(studio, ui) }
+        onNodeWithTag("new-run").performClick()
+        waitFor("wizard-bases")
+        onNodeWithTag("wizard-bases").performClick()
+        waitFor("base-picker-item-ba_mm")
+        // import another one from a folder, delete the old one, choose the new one
+        onNodeWithTag("base-import").performClick()
+        waitFor("import-base")
+        onNodeWithTag("import-base-ok").assertIsNotEnabled()
+        onNodeWithTag("base-path").performTextInput("/models/xlm-roberta")
+        onNodeWithTag("import-base-ok").performClick()
+        waitUntil { api.bases.size == 2 && !exists("import-base") }
+        assertEquals(CreateBase("xlm-roberta", BaseSource.Path("/models/xlm-roberta")), api.bodies.filterIsInstance<CreateBase>().single())
+        val imported = api.bases.last().id
+        waitFor("base-picker-item-$imported")
+        onNodeWithTag("base-delete-ba_mm").performClick()
+        waitFor("confirm")
+        onNodeWithTag("confirm").performClick()
+        waitUntil { api.bases.size == 1 && !exists("base-picker-item-ba_mm") }
+        onNodeWithTag("base-picker-item-$imported").performClick()
+        waitFor("wizard-chosen-base")
+        assertTrue(hasTextNode("drop, keep"))
+        // it will be a sentence encoder
+        onNodeWithTag("base-task").performClick()
+        waitFor("base-task-1")
+        onNodeWithTag("base-task-1").performClick()
+        onNodeWithTag("wizard-next").performClick()
+        waitFor("wizard-dataset")
+        waitUntil { runCatching { onNodeWithTag("wizard-next").assertIsEnabled() }.isSuccess }
+        repeat(3) { onNodeWithTag("wizard-next").performClick() }
+        onNodeWithTag("wizard-create").performClick()
+        waitUntil { api.bodies.any { it is CreateRun } }
+        val run = api.bodies.filterIsInstance<CreateRun>().single()
+        assertEquals(ArchitectureRef.Pretrained(imported, Task.EmbeddingContrastive, 512), run.architecture)
+        assertEquals(TokenizerKind.Pretrained, run.recipe.tokenizer.kind)
+        assertEquals(3e-5, run.recipe.innerLr)
+        waitFor("run-base")
+        assertTrue(hasTextNode("desde xlm-roberta"))
+    }
+
+    @Test
+    fun aBranchGoesOnAsAnotherTask() = runDesktopComposeUiTest(1440, 920) {
+        val encoder = Samples.running.copy(architecture = Samples.specEncoder.copy(task = Task.EmbeddingContrastive))
+        val api = FakeStudioApi(runs = listOf(encoder))
+        runBlocking { api.createDataset(CreateDataset("labeled", DatasetKind.Labeled, DatasetSource.Jsonl("{}"))) }
+        val studio = loadedStudio(api)
+        val ui = UiState(Screen.RunDetail("r_embed"))
+        setContent { TestStudio(studio, ui) }
+        waitFor("fork-7")
+        onNodeWithTag("fork-7").performScrollTo().performClick()
+        waitFor("parent-task")
+        onNodeWithTag("parent-task").performClick()
+        waitFor("parent-task-1")
+        onNodeWithTag("parent-task-1").performClick()
+        waitUntil { runCatching { onNodeWithTag("wizard-next").assertIsEnabled() }.isSuccess }
+        repeat(3) { onNodeWithTag("wizard-next").performClick() }
+        onNodeWithTag("wizard-create").performClick()
+        waitUntil { api.bodies.any { it is CreateRun } }
+        val run = api.bodies.filterIsInstance<CreateRun>().single()
+        assertEquals(ArchitectureRef.Parent(Task.Classifier), run.architecture)
+        assertEquals(ParentRef("r_embed", 7, resetHead = true), run.parent)
     }
 
     @Test

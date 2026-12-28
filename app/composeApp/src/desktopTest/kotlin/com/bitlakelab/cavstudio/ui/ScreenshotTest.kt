@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import com.bitlakelab.cavstudio.ui.theme.Brand
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -160,6 +162,24 @@ class ScreenshotTest {
         onNodeWithTag("wizard-tab-Expert").performClick()
         waitFor("recipe-form")
         shoot("08d-wizard-expert")
+    }
+
+    @Test
+    fun wizardFromAPretrainedModel() = runDesktopComposeUiTest(w, h) {
+        val studio = loadedStudio(FakeStudioApi(), live = true)
+        setContent { TestStudio(studio, UiState(Screen.Runs)) }
+        onNodeWithTag("new-run").performClick()
+        waitFor("wizard-bases")
+        onNodeWithTag("wizard-bases").performClick()
+        waitFor("base-picker-item-ba_mm")
+        shoot("08e-wizard-bases")
+        onNodeWithTag("base-import").performClick()
+        waitFor("import-base")
+        shoot("08f-wizard-import-base")
+        onAllNodesWithTag("dialog-close").onLast().performClick()
+        onNodeWithTag("base-picker-item-ba_mm").performClick()
+        waitFor("wizard-chosen-base")
+        shoot("08g-wizard-from-base")
     }
 
     @Test

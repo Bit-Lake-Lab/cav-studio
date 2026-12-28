@@ -1,6 +1,7 @@
 //! [`Engine`] on `cav-studio-engine`: the adapter the control uses.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use cav_studio_engine as eng;
@@ -15,8 +16,8 @@ use cav_studio_proto::{
 };
 
 use crate::engine::{
-    DatasetRef, Engine, EngineError, EngineResult, JoinedStep, Lang, Materialized, MemberResult,
-    MemberVerdict, OuterStep, VocabInfo, VocabRef,
+    DatasetRef, Engine, EngineError, EngineResult, ImportedBase, JoinedStep, Lang, Materialized,
+    MemberResult, MemberVerdict, OuterStep, VocabInfo, VocabRef, WarmSource,
 };
 
 /// Parsed datasets and vocabularies kept between calls (evaluation every
@@ -91,6 +92,7 @@ fn info(v: &Tokenizer) -> VocabInfo {
         json: v.to_json(),
         id: v.id(),
         size: v.len() as u32,
+        kind: v.kind(),
         labels: v.labels().to_vec(),
     }
 }
@@ -142,6 +144,77 @@ impl Engine for RealEngine {
 
     fn vocab_parse(&self, json: &[u8]) -> EngineResult<VocabInfo> {
         Ok(info(&Tokenizer::from_json(json).map_err(e)?))
+    }
+
+    fn import_base(&self, dir: &Path, name: &str) -> EngineResult<ImportedBase> {
+        let m = eng::pretrained::import(dir, name).map_err(e)?;
+        Ok(ImportedBase {
+            model_type: m.model_type,
+            specs: m.specs,
+            vocab: m.tokenizer.to_json(),
+            vocab_size: m.tokenizer.len() as u32,
+            params: m.weights.param_count(),
+            weights: m.weights.to_safetensors(),
+            max_len: m.max_len,
+            labels: m.labels,
+        })
+    }
+
+    fn base_spec(
+        &self,
+        specs: &[ArchitectureSpec],
+        task: Option<Task>,
+        max_len: Option<u32>,
+    ) -> EngineResult<ArchitectureSpec> {
+        eng::pretrained::spec_for(specs, task, max_len).map_err(e)
+    }
+
+    fn spec_with_head(
+        &self,
+        parent: &ArchitectureSpec,
+        task: Task,
+    ) -> EngineResult<ArchitectureSpec> {
+        eng::pretrained::spec_with_head(parent, task).map_err(e)
+    }
+
+    fn vocab_retarget(
+        &self,
+        json: &[u8],
+        data: &DatasetRef,
+        task: Task,
+    ) -> EngineResult<VocabInfo> {
+        let tok = Tokenizer::from_json(json).map_err(e)?;
+        Ok(info(&tok.retarget(&*self.content(data)?, task)))
+    }
+
+    fn warm_start(
+        &self,
+        source: &WarmSource,
+        spec: &ArchitectureSpec,
+        vocab: &VocabRef,
+        num_labels: Option<u32>,
+        seed: u64,
+    ) -> EngineResult<Vec<u8>> {
+        let w = weights(source.weights)?;
+        let from = eng::pretrained::Source {
+            spec: source.spec,
+            weights: &w,
+            labels: source.labels,
+            reuse_head: source.reuse_head,
+        };
+        let v = self.vocab(vocab)?;
+        Ok(
+            eng::pretrained::warm_start(&from, spec, &v, num_labels, seed)
+                .map_err(e)?
+                .to_safetensors(),
+        )
+    }
+
+    fn tokenizer_json(&self, vocab: &VocabRef) -> EngineResult<Option<Vec<u8>>> {
+        Ok(match &*self.vocab(vocab)? {
+            Tokenizer::Pretrained(p) => Some(p.tokenizer_json().as_bytes().to_vec()),
+            _ => None,
+        })
     }
 
     fn init_weights(

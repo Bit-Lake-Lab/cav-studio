@@ -38,6 +38,8 @@ class ProtoRoundTripTest {
         "Architecture" to Architecture.serializer(),
         "CreateArchitecture" to CreateArchitecture.serializer(),
         "Template" to Template.serializer(),
+        "CreateBase" to CreateBase.serializer(),
+        "PretrainedBase" to PretrainedBase.serializer(),
         "AnalyzeRequest" to AnalyzeRequest.serializer(),
         "Analysis" to Analysis.serializer(),
         "DatasetSource" to DatasetSource.serializer(),
@@ -114,6 +116,7 @@ class ProtoRoundTripTest {
 
         val self: (JsonElement) -> List<JsonElement> = { listOf(it) }
         assertEquals(variants(DatasetOp.serializer().descriptor), tags("DatasetOp", "op", self))
+        assertEquals(variants(BaseSource.serializer().descriptor), tags("PretrainedBase", "type") { listOf(it.jsonObject["source"]!!) })
         assertEquals(variants(DatasetSource.serializer().descriptor), tags("DatasetSource", "type", self))
         assertEquals(variants(InferResponse.serializer().descriptor), tags("InferResponse", "op", self))
         assertEquals(variants(Event.serializer().descriptor), tags("Event", "type", self))

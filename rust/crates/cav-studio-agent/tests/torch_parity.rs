@@ -19,6 +19,7 @@ use std::process::Command;
 use cav_studio_agent::torch::{TorchTrainer, install_worker};
 use cav_studio_engine::data;
 use cav_studio_engine::model;
+use cav_studio_engine::pretrained::{self, Source};
 use cav_studio_engine::proto::{
     DatasetKind, DatasetSource, DeviceKind, EngineKind, Precision, Shard, Task, TextSplit,
 };
@@ -161,7 +162,7 @@ fn the_worker_computes_the_engines_first_batch_loss_for_every_template() {
         };
         let shard_path = file(
             "shard.safetensors",
-            shard::export(task, &recipe, &tok, &content, shard_id, None).unwrap(),
+            shard::export(&t.spec, &recipe, &tok, &content, shard_id, None).unwrap(),
         );
         let init_path = file("init.safetensors", init.to_safetensors());
         let trained_path = file("trained.safetensors", trained.to_safetensors());
@@ -191,5 +192,121 @@ fn the_worker_computes_the_engines_first_batch_loss_for_every_template() {
         }
     }
     assert!(checked > 0, "no template is trainable by both engines");
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The same for models imported from other people's weights, with their
+/// tokenizers (the engine's own tests compare them with `transformers`).
+#[test]
+fn the_worker_computes_the_engines_loss_for_pretrained_bases() {
+    let Some(py) = python() else {
+        eprintln!("torch_parity skipped: CAV_STUDIO_PYTHON is not set");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let probe = TorchTrainer::with_python(tmp.path(), py.clone())
+        .probe()
+        .expect("the worker's probe");
+    let devices: Vec<String> = probe.devices.iter().map(|d| d.id.clone()).collect();
+    let worker = install_worker(tmp.path()).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../cav-studio-engine/tests/fixtures/pretrained");
+    // Texts longer than the 24 tokens the runs read, and a short one.
+    let words = "the red cat runs to the house by the sea and a boat on the river at night ";
+    let rows: String = (0..8)
+        .map(|i| {
+            let long = words.repeat(1 + i % 3);
+            let text = if i == 0 { "a cat" } else { long.as_str() };
+            let label = if i % 2 == 0 { "no" } else { "yes" };
+            json!({"text": text, "label": label, "a": long, "b": format!("boat {i}")})
+        })
+        .map(|v| v.to_string() + "\n")
+        .collect();
+    let failures = std::sync::Mutex::new(Vec::new());
+    let check = |name: &str| {
+        let base = pretrained::import(&fixtures.join(name), name).unwrap();
+        // What a decoder starts besides a language model shares its body.
+        for s in base.specs.iter().take(2) {
+            let spec = pretrained::spec_for(&base.specs, Some(s.task), Some(24)).unwrap();
+            let kind = match spec.task {
+                Task::Classifier => DatasetKind::Labeled,
+                Task::EmbeddingContrastive => DatasetKind::Pairs,
+                _ => DatasetKind::Text,
+            };
+            let src = DatasetSource::Jsonl {
+                jsonl: rows.clone(),
+            };
+            let content = data::from_source(kind, &src, 0.0, 1).unwrap();
+            let tok = base.tokenizer.retarget(&content, spec.task);
+            let from = Source {
+                spec: &base.specs[0],
+                weights: &base.weights,
+                labels: &base.labels,
+                reuse_head: true,
+            };
+            let w = pretrained::warm_start(&from, &spec, &tok, None, 3).unwrap();
+            let mut recipe = cav_studio_engine::proto::defaults::recipe(spec.task);
+            recipe.precision = Precision::Fp32;
+            if let Some(lm) = &mut recipe.lm {
+                lm.seq_len = 24;
+            }
+            let shard_id = Shard { index: 0, count: 1 };
+            let job = InnerJob {
+                spec: &spec,
+                recipe: &recipe,
+                vocab: &tok,
+                data: &content,
+                shard: shard_id.clone(),
+                steps: 1,
+                batch: 4,
+                lr: 1e-3,
+                seed: 5,
+            };
+            let native = train::first_batch_loss(&job, &w).unwrap();
+            let dir = tmp.path().join(format!("{name}-{:?}", spec.task));
+            std::fs::create_dir_all(&dir).unwrap();
+            let bytes = shard::export(&spec, &recipe, &tok, &content, shard_id, None).unwrap();
+            std::fs::write(dir.join("shard.safetensors"), bytes).unwrap();
+            let weights = dir.join("w.safetensors");
+            std::fs::write(&weights, w.to_safetensors()).unwrap();
+            let worker_job = json!({
+                "spec": spec, "recipe": recipe, "steps": 1, "batch": 4, "lr": 1e-3,
+                "seed": 5, "num_labels": null, "shard": dir.join("shard.safetensors"),
+                "state_in": null, "weights_out": dir.join("out.safetensors"),
+                "state_out": dir.join("state.pt"), "threads": null,
+            });
+            for device in &devices {
+                let torch = worker_loss(&py, &worker, &dir, &worker_job, &weights, device);
+                let rel = (torch - native).abs() / native.abs().max(1e-12);
+                eprintln!(
+                    "{name:12} {:?} {device} native {native:.6} pytorch {torch:.6} rel {rel:.1e}",
+                    spec.task
+                );
+                if rel.is_nan() || rel >= TOLERANCE {
+                    failures.lock().unwrap().push(format!(
+                        "{name} {:?} on {device}: {native} vs {torch}",
+                        spec.task
+                    ));
+                }
+            }
+        }
+    };
+    let names = [
+        "modernbert",
+        "bert",
+        "xlm-roberta",
+        "llama",
+        "mistral",
+        "qwen2",
+        "qwen3",
+    ];
+    // Most of the time goes to starting Python: a few at once.
+    let check = &check;
+    std::thread::scope(|scope| {
+        for part in names.chunks(2) {
+            scope.spawn(move || part.iter().for_each(|n| check(n)));
+        }
+    });
+    let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{failures:#?}");
 }

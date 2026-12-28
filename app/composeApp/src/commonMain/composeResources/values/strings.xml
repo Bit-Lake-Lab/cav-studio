@@ -60,6 +60,19 @@
     <string name="arch_templates">Plantillas</string>
     <string name="arch_valid">✓ Se puede entrenar</string>
     <string name="arch_vocab_size">Vocabulario</string>
+    <string name="arch_window_ahead">Ventana hacia delante</string>
+    <string name="base_delete_body">Se borran sus pesos del control. Los entrenamientos que empezaron desde él no se ven afectados.</string>
+    <string name="base_import">Importar modelo</string>
+    <string name="base_import_intro">Una carpeta en formato Hugging Face: config.json, tokenizer.json y los pesos (safetensors o pytorch_model.bin).</string>
+    <string name="base_import_note">El control no descarga nada: baja antes el modelo a esa carpeta. Familias admitidas: ModernBERT, BERT, RoBERTa, XLM-RoBERTa, CamemBERT, Llama, Mistral, Qwen2 y Qwen3. Revisa la licencia del modelo.</string>
+    <string name="base_imported">Importado: %1$s</string>
+    <string name="base_importing">Leyendo y convirtiendo los pesos…</string>
+    <string name="base_labels">Etiquetas que ya conoce: %1$s</string>
+    <string name="base_max_len">Tokens por texto</string>
+    <string name="base_max_len_note">El modelo lee hasta %1$s; más tokens cuestan más tiempo.</string>
+    <string name="base_path">Carpeta en el equipo del control</string>
+    <string name="base_subtitle">Empieza desde un modelo que ya sabe leer texto: aprende con muchos menos datos.</string>
+    <string name="base_title">Modelos preentrenados</string>
     <string name="chart_accuracy">Exactitud por ronda</string>
     <string name="chart_accuracy_note">Aciertos sobre la partición de validación.</string>
     <string name="chart_cpu">CPU por instancia</string>
@@ -169,6 +182,8 @@
     <string name="kind_text_desc">Texto libre: frases para embeddings de palabras (word2vec) o prosa para entrenar un modelo de lenguaje.</string>
     <string name="layer_activation">Activación</string>
     <string name="layer_activation_desc">No linealidad elemento a elemento.</string>
+    <string name="layer_cls_pool">Primer token (ClsPool)</string>
+    <string name="layer_cls_pool_desc">Toma el vector del primer token: [n, dim] → [dim].</string>
     <string name="layer_dropout">Dropout</string>
     <string name="layer_dropout_desc">Apaga activaciones al azar solo al entrenar.</string>
     <string name="layer_embedding">Embedding</string>
@@ -342,6 +357,7 @@
     <string name="run_export">Exportar</string>
     <string name="run_exported">Guardado en %1$s</string>
     <string name="run_fork">Ramificar</string>
+    <string name="run_from_base">desde %1$s</string>
     <string name="run_how_body">Cada ronda, cada instancia da %1$s pasos locales con su parte del lote global (%2$s) desde los mismos pesos. Después el control promedia los cambios de todas (el pseudo-gradiente) y aplica el optimizador externo con momento de Nesterov. Así las máquinas solo se sincronizan una vez por ronda.</string>
     <string name="run_how_title">Cómo se entrena (rondas DiLoCo)</string>
     <string name="run_members_count">%1$s instancias</string>
@@ -402,6 +418,7 @@
     <string name="task_classifier">Clasificador</string>
     <string name="task_contrastive">Codificador de frases</string>
     <string name="task_sgns">Embeddings de palabras</string>
+    <string name="tokenizer_pretrained">del modelo preentrenado</string>
     <string name="ttl_10m">10 minutos</string>
     <string name="ttl_1h">1 hora</string>
     <string name="ttl_24h">24 horas</string>
@@ -415,6 +432,7 @@
     <string name="wizard_architecture">Arquitectura</string>
     <string name="wizard_auto">Todas las instancias libres</string>
     <string name="wizard_auto_note">Usa las que estén en línea y sin trabajo al empezar.</string>
+    <string name="wizard_bases">Modelos preentrenados</string>
     <string name="wizard_batch_split">El lote global de %1$s se reparte entre %2$s instancias: ~%3$s ejemplos por paso cada una.</string>
     <string name="wizard_data_question">¿Con qué datos? (tipo: %1$s)</string>
     <string name="wizard_dataset_version">Versión de datos</string>
@@ -436,12 +454,16 @@
     <string name="wizard_no_nodes">No hay instancias en línea: el entrenamiento esperará a que se una alguna.</string>
     <string name="wizard_nodes_question">¿Dónde se entrena?</string>
     <string name="wizard_or_saved">O una arquitectura tuya</string>
+    <string name="wizard_pretrained">preentrenado</string>
     <string name="wizard_recipe_question">¿Cuánto entrenar?</string>
+    <string name="wizard_reset_head">Capa de salida nueva</string>
+    <string name="wizard_reset_head_note">Conserva lo aprendido y empieza de cero solo la salida: necesario para otras etiquetas u otra tarea.</string>
     <string name="wizard_start">Empezar entrenamiento</string>
     <string name="wizard_step_data">Datos</string>
     <string name="wizard_step_goal">Objetivo</string>
     <string name="wizard_step_instances">Instancias</string>
     <string name="wizard_step_recipe">Receta</string>
     <string name="wizard_step_review">Resumen</string>
+    <string name="wizard_task">Qué aprenderá</string>
     <string name="wizard_template">plantilla</string>
 </resources>

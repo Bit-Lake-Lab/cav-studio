@@ -85,10 +85,13 @@ def naive_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, allowed: 
     return out
 
 
-@pytest.mark.parametrize(("causal", "window"), [(True, None), (True, 2), (False, None), (False, 2)])
-def test_gqa_heads_masks_and_windows(causal: bool, window: int | None) -> None:
+@pytest.mark.parametrize(
+    ("causal", "window", "ahead"),
+    [(True, None, None), (True, 2, None), (False, None, None), (False, 2, None), (False, 2, 1), (False, None, 0)],
+)
+def test_gqa_heads_masks_and_windows(causal: bool, window: int | None, ahead: int | None) -> None:
     d, heads, kv, hd, n = 8, 4, 2, 2, 5
-    layer = attn(heads, kv, causal=causal, window=window)
+    layer = attn(heads, kv, causal=causal, window=window, window_ahead=ahead)
     m = build(lm(layer, dim=d) if causal else enc(layer, dim=d), 11, seed=3)
     block = m.blocks[0]
     assert isinstance(block, M.AttentionBlock)
@@ -106,6 +109,8 @@ def test_gqa_heads_masks_and_windows(causal: bool, window: int | None) -> None:
             if causal and j > i:
                 allowed[i, j] = False
             if window is not None and i - j > window - 1:
+                allowed[i, j] = False
+            if ahead is not None and j - i > ahead:
                 allowed[i, j] = False
     heads_out = naive_attention(q, kk, vv, allowed)
     want = heads_out.transpose(0, 1).reshape(n, heads * hd) @ block.o.T
@@ -270,6 +275,22 @@ def test_mean_pool_skips_padding_and_l2() -> None:
     assert c.mask is None
     y = M.L2Block()(torch.tensor([[3.0, 4.0], [0.0, 0.0]]), c)
     assert torch.allclose(y, torch.tensor([[0.6, 0.8], [0.0, 0.0]]))
+
+
+def test_cls_pool_takes_the_first_token() -> None:
+    x = torch.tensor([[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [0.0, 0.0]]])
+    c = ctx(torch.tensor([[True, True], [False, False]]))
+    assert torch.equal(M.ClsPoolBlock()(x, c), torch.tensor([[1.0, 2.0], [0.0, 0.0]]))
+    assert c.mask is None
+    assert torch.equal(M.ClsPoolBlock()(x, ctx()), x[:, 0])
+
+
+def test_geglu_exact_gates_with_the_exact_gelu() -> None:
+    m = build(enc(mlp(3, "geglu_exact"), dim=4), 7, seed=4)
+    b = m.blocks[0]
+    x = torch.randn(1, 2, 4, generator=torch.Generator().manual_seed(2))
+    want = (F.gelu(x @ b.gate.T) * (x @ b.up.T)) @ b.down.T
+    assert torch.allclose(b(x, ctx()), want, atol=1e-6)
 
 
 def test_dropout_is_inverted_and_only_in_training() -> None:

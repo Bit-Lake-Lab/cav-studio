@@ -572,7 +572,7 @@ impl TorchTrainer {
             "{}\n{}\n{:?}\n{}/{}\n{:?}\n{}",
             unit.dataset_version,
             unit.vocab_id,
-            unit.architecture.task,
+            serde_json::to_string(&unit.architecture).expect("json"),
             unit.shard.index,
             unit.shard.count,
             unit.num_labels,
@@ -587,7 +587,7 @@ impl TorchTrainer {
         let (data, tok) = self.inputs.load(input)?;
         let bytes = Arc::new(
             eng::shard::export(
-                unit.architecture.task,
+                &unit.architecture,
                 &unit.recipe,
                 &tok,
                 &data,

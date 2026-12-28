@@ -1,5 +1,8 @@
 package com.bitlakelab.cavstudio.data
 
+import com.bitlakelab.cavstudio.model.BaseSource
+import com.bitlakelab.cavstudio.model.PretrainedBase
+import com.bitlakelab.cavstudio.model.CreateBase
 import com.bitlakelab.cavstudio.api.StudioApi
 import com.bitlakelab.cavstudio.model.Analysis
 import com.bitlakelab.cavstudio.model.AnalyzeRequest
@@ -46,6 +49,10 @@ class CatalogRepository(private val api: StudioApi) {
         runCatching { api.version(datasetId, versionId) }.onSuccess { versions.put(it) }
         datasets.ensure(listOf(datasetId))
     }
+
+    suspend fun createBase(name: String, path: String): PretrainedBase = api.createBase(CreateBase(name, BaseSource.Path(path)))
+
+    suspend fun deleteBase(id: String) = api.deleteBase(id)
 
     suspend fun createDataset(request: CreateDataset): Dataset =
         api.createDataset(request).also { seenDatasets(listOf(it)) }

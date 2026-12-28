@@ -150,6 +150,7 @@ fn attn(a: A) -> Layer {
         qk_norm: a.qk_norm,
         bias: a.bias,
         window: a.window,
+        window_ahead: None,
     }
 }
 

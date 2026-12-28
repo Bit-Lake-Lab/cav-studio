@@ -654,6 +654,7 @@ async fn pause_resume_stop_fork_and_drain() {
                 parent: Some(ParentRef {
                     run_id: run.id.clone(),
                     round: 3,
+                    reset_head: false,
                 }),
                 hypothesis: None,
             },

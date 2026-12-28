@@ -1,5 +1,6 @@
 package com.bitlakelab.cavstudio.model
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -237,7 +238,7 @@ enum class ActivationFunction {
     @SerialName("sigmoid") Sigmoid,
 }
 
-/** Activation of an `mlp` / `moe` feed-forward; `swiglu` and `geglu` are gated. */
+/** Activation of an `mlp` / `moe` feed-forward; `swiglu`, `geglu` and `geglu_exact` are gated. */
 @Serializable
 enum class MlpActivation {
     @SerialName("gelu") Gelu,
@@ -245,6 +246,9 @@ enum class MlpActivation {
     @SerialName("silu") Silu,
     @SerialName("swiglu") Swiglu,
     @SerialName("geglu") Geglu,
+
+    /** GeGLU with the exact (erf) GELU, as ModernBERT was trained. */
+    @SerialName("geglu_exact") GegluExact,
 }
 
 @Serializable
@@ -288,6 +292,10 @@ sealed interface Layer {
     @Serializable @SerialName("mean_pool")
     data object MeanPool : Layer
 
+    /** The first token's vector: how BERT-style classifiers read the sequence. */
+    @Serializable @SerialName("cls_pool")
+    data object ClsPool : Layer
+
     /** `out = 0` in the last layer of a classifier means "number of labels". */
     @Serializable @SerialName("linear")
     data class Linear(val out: Int, val bias: Boolean = true) : Layer
@@ -317,6 +325,8 @@ sealed interface Layer {
         val qkNorm: Boolean = false,
         val bias: Boolean = false,
         val window: Int? = null,
+        /** Tokens seen after the own one inside [window] (an encoder's local attention); left out when null. */
+        @EncodeDefault(EncodeDefault.Mode.NEVER) val windowAhead: Int? = null,
     ) : Layer
 
     @Serializable @SerialName("mlp")
@@ -419,6 +429,44 @@ data class Architecture(
 
 @Serializable
 data class CreateArchitecture(val name: String, val spec: ArchitectureSpec, val source: String? = null)
+
+// ───────────────────────────── pretrained bases ─────────────────────────────
+
+/** Where the control reads a pretrained model from. */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface BaseSource {
+    /** A folder of the control's machine in Hugging Face format (config, tokenizer and weights). */
+    @Serializable @SerialName("path")
+    data class Path(val path: String) : BaseSource
+}
+
+@Serializable
+data class CreateBase(val name: String, val source: BaseSource)
+
+/** A pretrained model runs can start from. */
+@Serializable
+data class PretrainedBase(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val source: BaseSource,
+    /** `modernbert`, `xlm-roberta`, `llama`… */
+    val modelType: String,
+    /** Its architecture for every task it can start, its own first. */
+    val specs: List<ArchitectureSpec>,
+    val vocabSize: Int,
+    val params: Long,
+    /** Most tokens it reads per text. */
+    val maxLen: Int,
+    val bytes: Long,
+    /** Labels of its classification head, when it has one. */
+    val labels: List<String> = emptyList(),
+)
+
+/** A base as a run remembers it. */
+@Serializable
+data class BaseRef(val id: String, val name: String)
 
 /** Families of the template catalog. */
 @Serializable
@@ -656,6 +704,9 @@ enum class TokenizerKind {
 
     /** Byte-level BPE trained on the training split up to `vocab_size`. Language models. */
     @SerialName("byte_bpe") ByteBpe,
+
+    /** The tokenizer of a pretrained base, which comes with its weights. Set by the control. */
+    @SerialName("pretrained") Pretrained,
 }
 
 @Serializable
@@ -800,6 +851,14 @@ sealed interface ArchitectureRef {
 
     @Serializable @SerialName("inline")
     data class Inline(val spec: ArchitectureSpec) : ArchitectureRef
+
+    /** A pretrained base with the head of [task] (by default, its own), reading up to [maxLen] tokens. */
+    @Serializable @SerialName("pretrained")
+    data class Pretrained(val id: String, val task: Task? = null, val maxLen: Int? = null) : ArchitectureRef
+
+    /** The parent run's architecture, with the head of [task] when it is another one. */
+    @Serializable @SerialName("parent")
+    data class Parent(val task: Task? = null) : ArchitectureRef
 }
 
 @Serializable
@@ -810,7 +869,12 @@ data class NodeSelection(
 )
 
 @Serializable
-data class ParentRef(val runId: RunId, val round: Int)
+data class ParentRef(
+    val runId: RunId,
+    val round: Int,
+    /** Keep the body and start the output layers anew: for another task or other labels. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val resetHead: Boolean = false,
+)
 
 @Serializable
 data class CreateRun(
@@ -870,6 +934,8 @@ data class Run(
     val vocabSize: Int? = null,
     val params: Long? = null,
     val error: String? = null,
+    /** The pretrained base it started from, if any (it may be gone by now). */
+    val base: BaseRef? = null,
 )
 
 @Serializable
