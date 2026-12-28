@@ -316,6 +316,19 @@ vocabulary outside 258–1 048 576, a negative `grad_clip`, data other than
 time when the agent counts them, else examples/s × `seq_len`;
 `eval/perplexity` is the engine's, else `exp(holdout_loss)`.
 
+**Held-out split.** A `.jsonl` record can say what it belongs to, besides the
+fields of its kind: `group` (a document, a customer; a string or a number)
+and `query` (the question whose records are ranked against each other).
+Records with the same `group`, or the same `query` when they have no group,
+stay on the same side of the split, the first one and every `holdout`
+operation: the share held out can fall a little short of the fraction. A
+source can also choose the split itself with `"split": "holdout"` (`test`,
+`dev` and `validation` mean the same) and `"split": "train"`; as soon as one
+record is marked as held out nothing is drawn, and the unmarked ones train.
+400 when a group has records in both splits. `split` is not kept in the
+record; a `holdout` operation draws again over the marks. Until this existed
+the three fields were ignored: a version that is already stored keeps its split.
+
 **Datasets.** Only `POST /v1/datasets` takes bodies up to 1 GiB; other admin
 bodies stop at 16 MiB (413, code `invalid`). A `path` source reads `.txt`, `.md` and `.jsonl` files
 (recursively for a directory, sorted by path, hidden entries skipped,

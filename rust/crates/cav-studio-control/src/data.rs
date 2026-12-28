@@ -240,7 +240,7 @@ pub async fn create(app: &Arc<App>, req: CreateDataset) -> ApiResult<Dataset> {
         label: "v1".into(),
         ops: vec![],
         stats: m.stats.clone(),
-        holdout_fraction: DEFAULT_HOLDOUT,
+        holdout_fraction: held_out_share(&m.stats),
         has_categories: !m.categories.is_empty(),
         created_at: now,
     };
@@ -270,6 +270,17 @@ pub async fn create(app: &Arc<App>, req: CreateDataset) -> ApiResult<Dataset> {
         latest: Some(version.clone()),
         first: Some(version),
     })
+}
+
+/// The share of a first version that is held out: the default, or what the
+/// source's own marks and groups made of it.
+fn held_out_share(s: &cav_studio_proto::DatasetStats) -> f64 {
+    let drawn = (s.records as f64 * DEFAULT_HOLDOUT).round().max(1.0) as u64;
+    if s.holdout_records == drawn || s.records == 0 {
+        DEFAULT_HOLDOUT
+    } else {
+        s.holdout_records as f64 / s.records as f64
+    }
 }
 
 pub async fn create_version(

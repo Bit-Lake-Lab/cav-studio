@@ -117,7 +117,7 @@
     <string name="data_empty">Aún no hay datos</string>
     <string name="data_empty_body">Crea un conjunto sintético para probar en segundos, o trae tus textos pegándolos o desde un archivo.</string>
     <string name="data_file_kind_error">Un .txt solo sirve para datos de texto; para pares o etiquetados usa .jsonl.</string>
-    <string name="data_file_note">.txt: una frase por línea. .jsonl: un registro JSON por línea con la forma del tipo.</string>
+    <string name="data_file_note">.txt: una frase por línea. .jsonl: un registro JSON por línea con la forma del tipo. Opcional: group para no separar los de un mismo documento, y split: holdout para elegir tú los de validación.</string>
     <string name="data_generator">Generador</string>
     <string name="data_jsonl_hint">Un registro JSON por línea</string>
     <string name="data_kind">Tipo</string>
@@ -255,7 +255,7 @@
     <string name="op_filter_regex">Regex</string>
     <string name="op_fraction">Fracción</string>
     <string name="op_holdout">Partición de validación</string>
-    <string name="op_holdout_desc">Vuelve a sortear la parte reservada para evaluar (la primera es 10 %).</string>
+    <string name="op_holdout_desc">Vuelve a sortear la parte reservada para evaluar (la primera es 10 %). Los registros con el mismo group o query quedan juntos.</string>
     <string name="op_lowercase">Minúsculas</string>
     <string name="op_lowercase_desc">Pasa todo el texto a minúsculas.</string>
     <string name="op_shuffle">Barajar</string>

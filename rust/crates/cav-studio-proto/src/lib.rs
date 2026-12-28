@@ -810,7 +810,9 @@ pub enum DatasetOp {
     /// Drop exact duplicate records.
     Dedup,
     Lowercase,
-    /// Re-draw the held-out split. Every version has one; the first is 10 %.
+    /// Re-draw the held-out split, whole groups when the records have a
+    /// `group` or a `query`. Every version has one; the first is 10 %, or
+    /// the records its source marks.
     Holdout {
         fraction: f64,
         seed: u64,
