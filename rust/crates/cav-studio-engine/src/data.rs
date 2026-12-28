@@ -5,7 +5,7 @@
 //! BLAKE3 of its canonical JSONL ([`to_jsonl`]). The same records with the
 //! same split always get the same id, whatever made them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cav_studio_proto::{
     DatasetKind, DatasetOp, DatasetPreview, DatasetSource, DatasetStats, PreviewRecord, SourceFile,
@@ -70,8 +70,9 @@ pub fn text_of(value: &Value) -> String {
     format!("{a} {b}")
 }
 
-/// Builds the first version of a dataset from its source and draws its
-/// held-out split (`holdout_fraction` of the records, chosen with `seed`).
+/// Builds the first version of a dataset from its source and its held-out
+/// split: the records the source marks (`"split": "holdout"`), or, when it
+/// marks none, `holdout_fraction` of them chosen with `seed`.
 pub fn from_source(
     kind: DatasetKind,
     source: &DatasetSource,
@@ -129,7 +130,11 @@ pub fn from_source(
     if content.records.is_empty() {
         return Err(invalid("the source has no records"));
     }
-    draw_holdout(&mut content.records, holdout_fraction, seed);
+    if content.records.iter().any(|r| r.holdout) {
+        check_marks(&content.records)?;
+    } else {
+        draw_holdout(&mut content.records, holdout_fraction, seed);
+    }
     Ok(content)
 }
 
@@ -201,10 +206,8 @@ fn jsonl_records(kind: DatasetKind, jsonl: &str, file: &str) -> Result<Vec<Recor
         let v: Value =
             serde_json::from_str(line).map_err(|e| invalid(format!("{}: not JSON: {e}", at(i))))?;
         let value = normalize(kind, &v).map_err(|e| invalid(format!("{}: {e}", at(i))))?;
-        records.push(Record {
-            value,
-            holdout: false,
-        });
+        let holdout = marked(&v).map_err(|e| invalid(format!("{}: {e}", at(i))))?;
+        records.push(Record { value, holdout });
     }
     Ok(records)
 }
@@ -369,7 +372,7 @@ pub fn apply(content: &DatasetContent, ops: &[DatasetOp]) -> Result<DatasetConte
                 let mut seen = HashSet::new();
                 records
                     .into_iter()
-                    .filter(|rec| seen.insert(canonical(&rec.value)))
+                    .filter(|rec| seen.insert(content_key(&rec.value)))
                     .collect()
             }
             DatasetOp::Lowercase => records
@@ -518,8 +521,78 @@ pub(crate) fn record_value(fields: &[(&str, &str)]) -> Value {
     Value::Object(m)
 }
 
-/// Checks a record against its kind and keeps only its fields.
+/// The optional fields that say which records belong together, in the order
+/// they decide the held-out split: `group` (a document, a customer), `query`
+/// (the question whose records a ranking compares).
+const TOGETHER: [&str; 2] = ["group", "query"];
+
+/// What `value` must stay with when the split is drawn.
+fn group_of(value: &Value) -> Option<(&'static str, &str)> {
+    TOGETHER
+        .iter()
+        .find_map(|k| Some((*k, value.get(*k)?.as_str()?)))
+}
+
+/// The list a record is ranked in: its `query`, else its `group`.
+pub fn list_of(value: &Value) -> Option<&str> {
+    TOGETHER.iter().rev().find_map(|k| value.get(*k)?.as_str())
+}
+
+/// Checks a record against its kind and keeps only its fields, and those of
+/// [`TOGETHER`] when it has them.
 fn normalize(kind: DatasetKind, v: &Value) -> std::result::Result<Value, String> {
+    let mut out = fields_of(kind, v)?;
+    for key in TOGETHER {
+        let id = match v.get(key) {
+            None | Some(Value::Null) => continue,
+            Some(Value::String(s)) if s.is_empty() => continue,
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            Some(_) => return Err(format!("\"{key}\" must be a string or a number")),
+        };
+        if let Value::Object(m) = &mut out {
+            m.insert(key.to_string(), Value::String(id));
+        }
+    }
+    Ok(out)
+}
+
+/// Whether a source's record is marked for the held-out split.
+fn marked(v: &Value) -> std::result::Result<bool, String> {
+    match v.get("split") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::String(s)) => match s.as_str() {
+            "train" => Ok(false),
+            "holdout" | "validation" | "dev" | "test" => Ok(true),
+            other => Err(format!(
+                "\"split\" is {other:?}: use \"train\" or \"holdout\""
+            )),
+        },
+        Some(_) => Err("\"split\" must be \"train\" or \"holdout\"".into()),
+    }
+}
+
+/// Marks that split a group measure what the model has already seen.
+fn check_marks(records: &[Record]) -> Result<()> {
+    if records.iter().all(|r| r.holdout) {
+        return Err(invalid(
+            "every record is marked as held out: none is left to train on",
+        ));
+    }
+    let mut side = HashMap::new();
+    for r in records {
+        if let Some((key, id)) = group_of(&r.value)
+            && *side.entry((key, id)).or_insert(r.holdout) != r.holdout
+        {
+            return Err(invalid(format!(
+                "{key} {id:?} has records in both splits: mark all of them alike"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn fields_of(kind: DatasetKind, v: &Value) -> std::result::Result<Value, String> {
     let s = |name: &str| -> std::result::Result<String, String> {
         match v.get(name) {
             Some(Value::String(s)) => Ok(s.clone()),
@@ -564,6 +637,9 @@ fn check_fraction(what: &str, f: f64, allow_one: bool) -> Result<()> {
 
 /// Marks exactly `round(n × fraction)` records as held out (at least one
 /// when `fraction > 0` and there are two or more records, and never all).
+/// Records of one group stay on one side: whole groups are taken while they
+/// fit in that count, so it can fall short, by less than the smallest group
+/// left; the smallest is taken when none fits, and none when there is only one.
 pub(crate) fn draw_holdout(records: &mut [Record], fraction: f64, seed: u64) {
     let n = records.len();
     let mut count = (n as f64 * fraction).round() as usize;
@@ -573,14 +649,41 @@ pub(crate) fn draw_holdout(records: &mut [Record], fraction: f64, seed: u64) {
     if n >= 1 && count >= n {
         count = n - 1;
     }
-    let mut idx: Vec<usize> = (0..n).collect();
+    // In the order they appear; a record without a group is one of its own.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    {
+        let mut known: HashMap<(&str, &str), usize> = HashMap::new();
+        for (i, rec) in records.iter().enumerate() {
+            match group_of(&rec.value) {
+                Some(id) => {
+                    let g = *known.entry(id).or_insert_with(|| {
+                        groups.push(Vec::new());
+                        groups.len() - 1
+                    });
+                    groups[g].push(i);
+                }
+                None => groups.push(vec![i]),
+            }
+        }
+    }
     let mut r = rnd::rng(seed, "holdout");
-    rnd::shuffle(&mut r, &mut idx);
+    rnd::shuffle(&mut r, &mut groups);
     for rec in records.iter_mut() {
         rec.holdout = false;
     }
-    for &i in &idx[..count] {
-        records[i].holdout = true;
+    let mut left = count;
+    for g in &groups {
+        if g.len() <= left {
+            left -= g.len();
+            g.iter().for_each(|&i| records[i].holdout = true);
+        }
+    }
+    if count > 0
+        && left == count
+        && groups.len() > 1
+        && let Some(g) = groups.iter().min_by_key(|g| g.len())
+    {
+        g.iter().for_each(|&i| records[i].holdout = true);
     }
 }
 
@@ -612,9 +715,14 @@ fn drop_words(s: &str, p: f64, r: &mut rnd::Rng) -> String {
     kept.join(" ")
 }
 
-fn canonical(v: &Value) -> String {
+/// What makes two records duplicates: their content, whatever they belong to.
+fn content_key(v: &Value) -> String {
+    let mut v = v.clone();
+    if let Value::Object(m) = &mut v {
+        m.retain(|k, _| !TOGETHER.contains(&k.as_str()));
+    }
     let mut s = String::new();
-    write_canonical(v, &mut s);
+    write_canonical(&v, &mut s);
     s
 }
 
@@ -700,6 +808,108 @@ mod tests {
         };
         let err = from_source(DatasetKind::Pairs, &bad, 0.1, 0).unwrap_err();
         assert!(err.to_string().contains("missing \"b\""), "{err}");
+    }
+
+    fn labeled(lines: &[String]) -> DatasetSource {
+        DatasetSource::Jsonl {
+            jsonl: lines.join("\n"),
+        }
+    }
+
+    #[test]
+    fn a_group_stays_on_one_side_of_the_split() {
+        let lines: Vec<String> = (0..200)
+            .map(|i| {
+                let g = i % 23;
+                format!(r#"{{"text":"t{i}","label":"a","group":{g},"query":"q{i}","other":1}}"#)
+            })
+            .collect();
+        for seed in 0..20 {
+            let c = from_source(DatasetKind::Labeled, &labeled(&lines), 0.2, seed).unwrap();
+            assert_eq!(
+                c.records[0].value,
+                serde_json::json!({"text": "t0", "label": "a", "group": "0", "query": "q0"})
+            );
+            let mut sides: HashMap<&str, HashSet<bool>> = HashMap::new();
+            for r in &c.records {
+                let g = r.value["group"].as_str().unwrap();
+                sides.entry(g).or_default().insert(r.holdout);
+            }
+            assert!(sides.values().all(|s| s.len() == 1), "seed {seed}");
+            let held = c.records.iter().filter(|r| r.holdout).count();
+            assert!((32..=40).contains(&held), "{held} of 200 at 0.2");
+            // The groups survive the wire, and a new draw respects them.
+            let back = from_jsonl(DatasetKind::Labeled, &to_jsonl(&c)).unwrap();
+            assert_eq!(version_id(&back), version_id(&c));
+        }
+    }
+
+    #[test]
+    fn records_without_groups_are_drawn_as_they_always_were() {
+        let texts: Vec<String> = (0..57).map(|i| format!("t{i}")).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let c = from_source(DatasetKind::Text, &text_source(&refs), 0.2, 5).unwrap();
+        let mut idx: Vec<usize> = (0..57).collect();
+        rnd::shuffle(&mut rnd::rng(5, "holdout"), &mut idx);
+        let mut held = idx[..11].to_vec();
+        held.sort_unstable();
+        let got: Vec<usize> = (0..57).filter(|&i| c.records[i].holdout).collect();
+        assert_eq!(got, held);
+    }
+
+    #[test]
+    fn groups_too_big_for_the_fraction_give_the_smallest_one() {
+        let line = |g: &str, i: usize| format!(r#"{{"text":"{g}{i}","query":"{g}"}}"#);
+        let two: Vec<String> = (0..12)
+            .map(|i| line(if i < 8 { "big" } else { "small" }, i))
+            .collect();
+        let c = from_source(DatasetKind::Text, &labeled(&two), 0.1, 1).unwrap();
+        let held: Vec<bool> = c.records.iter().map(|r| r.holdout).collect();
+        assert_eq!(held, (0..12).map(|i| i >= 8).collect::<Vec<_>>());
+        let one: Vec<String> = (0..5).map(|i| line("only", i)).collect();
+        let c = from_source(DatasetKind::Text, &labeled(&one), 0.5, 1).unwrap();
+        assert!(c.records.iter().all(|r| !r.holdout));
+    }
+
+    #[test]
+    fn a_source_can_mark_its_own_held_out_records() {
+        let line = |i: usize, split: &str, g: &str| {
+            format!(r#"{{"text":"t{i}","label":"a","split":"{split}","group":"{g}"}}"#)
+        };
+        let ok = labeled(&[
+            line(0, "train", "x"),
+            line(1, "holdout", "y"),
+            r#"{"text":"t2","label":"b"}"#.into(),
+            line(3, "test", "y"),
+        ]);
+        let c = from_source(DatasetKind::Labeled, &ok, 0.9, 7).unwrap();
+        let held: Vec<bool> = c.records.iter().map(|r| r.holdout).collect();
+        assert_eq!(held, [false, true, false, true]);
+        assert!(c.records[1].value.get("split").is_none());
+
+        let error = |lines: &[String]| {
+            from_source(DatasetKind::Labeled, &labeled(lines), 0.1, 7)
+                .unwrap_err()
+                .to_string()
+        };
+        let e = error(&[line(0, "train", "x"), line(1, "holdout", "x")]);
+        assert!(e.contains("group \"x\" has records in both splits"), "{e}");
+        let e = error(&[line(0, "holdout", "x")]);
+        assert!(e.contains("none is left to train on"), "{e}");
+        let e = error(&[line(0, "train", "x"), line(1, "fold3", "x")]);
+        assert!(e.starts_with("line 2") || e.contains("line 2: "), "{e}");
+    }
+
+    #[test]
+    fn duplicates_are_told_by_their_content_not_by_their_group() {
+        let src = labeled(&[
+            r#"{"text":"same","label":"a","group":"x"}"#.into(),
+            r#"{"text":"same","label":"a","group":"y"}"#.into(),
+            r#"{"text":"same","label":"b","group":"y"}"#.into(),
+        ]);
+        let c = from_source(DatasetKind::Labeled, &src, 0.0, 0).unwrap();
+        let c = apply(&c, &[DatasetOp::Dedup]).unwrap();
+        assert_eq!(c.records.len(), 2);
     }
 
     #[test]

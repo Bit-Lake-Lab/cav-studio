@@ -117,7 +117,7 @@
     <string name="data_empty">No data yet</string>
     <string name="data_empty_body">Create a synthetic set to try things in seconds, or bring your own text by pasting it or from a file.</string>
     <string name="data_file_kind_error">A .txt only fits text data; for pairs or labeled data use .jsonl.</string>
-    <string name="data_file_note">.txt: one sentence per line. .jsonl: one JSON record per line in the shape of the kind.</string>
+    <string name="data_file_note">.txt: one sentence per line. .jsonl: one JSON record per line in the shape of the kind. Optional: group keeps the records of a document together, and split: holdout chooses the held-out ones yourself.</string>
     <string name="data_generator">Generator</string>
     <string name="data_jsonl_hint">One JSON record per line</string>
     <string name="data_kind">Kind</string>
@@ -255,7 +255,7 @@
     <string name="op_filter_regex">Regex</string>
     <string name="op_fraction">Fraction</string>
     <string name="op_holdout">Held-out split</string>
-    <string name="op_holdout_desc">Re-draws the part kept for evaluation (the first is 10 %).</string>
+    <string name="op_holdout_desc">Re-draws the part kept for evaluation (the first is 10 %). Records with the same group or query stay together.</string>
     <string name="op_lowercase">Lowercase</string>
     <string name="op_lowercase_desc">Turns all text to lowercase.</string>
     <string name="op_shuffle">Shuffle</string>
