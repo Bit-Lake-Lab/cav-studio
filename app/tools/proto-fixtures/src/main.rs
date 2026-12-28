@@ -237,6 +237,16 @@ fn recipe_contrastive_cosine() -> Recipe {
     }
 }
 
+/// Every figure the best round can be chosen by, and a ranker's label.
+fn recipes_selection() -> Vec<Recipe> {
+    [BestBy::Loss, BestBy::Accuracy, BestBy::F1, BestBy::TopK]
+        .map(|best_by| Recipe {
+            selection: Selection { best_by, positive: (best_by == BestBy::TopK).then(|| "yes".into()), top_k: 8 },
+            ..defaults::recipe(Task::Classifier)
+        })
+        .into()
+}
+
 fn recipe_constant() -> Recipe {
     Recipe { schedule: Schedule::Constant, weight_decay: 0.01, ..defaults::recipe(Task::Classifier) }
 }
@@ -273,15 +283,15 @@ fn recipes_aggregation() -> Vec<Recipe> {
 }
 
 fn eval(round: u32) -> EvalReport {
-    EvalReport { round, holdout_loss: 2.5, neighbor_accuracy: Some(0.625), accuracy: None, perplexity: None }
+    EvalReport { round, holdout_loss: 2.5, neighbor_accuracy: Some(0.625), accuracy: None, f1: None, top_k: None, perplexity: None }
 }
 
 fn eval_cls(round: u32) -> EvalReport {
-    EvalReport { round, holdout_loss: 0.5, neighbor_accuracy: None, accuracy: Some(0.875), perplexity: None }
+    EvalReport { round, holdout_loss: 0.5, neighbor_accuracy: None, accuracy: Some(0.875), f1: Some(0.75), top_k: Some(0.625), perplexity: None }
 }
 
 fn eval_lm(round: u32) -> EvalReport {
-    EvalReport { round, holdout_loss: 3.25, neighbor_accuracy: None, accuracy: None, perplexity: Some(25.79) }
+    EvalReport { round, holdout_loss: 3.25, neighbor_accuracy: None, accuracy: None, f1: None, top_k: None, perplexity: Some(25.79) }
 }
 
 fn recipe_pretrained() -> Recipe {
@@ -695,6 +705,7 @@ fn main() {
     }]);
     let mut recipes = vec![defaults::recipe(Task::EmbeddingSgns), recipe_contrastive_cosine(), recipe_constant(), recipe_lm(), recipe_lm_pytorch(), recipe_char_native(), recipe_pretrained()];
     recipes.extend(recipes_aggregation());
+    recipes.extend(recipes_selection());
     write(dir, "Recipe", &recipes);
     write(dir, "Presets", &[
         defaults::presets(Task::EmbeddingSgns),

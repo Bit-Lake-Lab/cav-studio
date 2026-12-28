@@ -175,6 +175,7 @@ class RunsRepository(
         )
         val RUN_WIDE = listOf(
             MetricNames.EVAL_HOLDOUT_LOSS, MetricNames.EVAL_NEIGHBOR_ACCURACY, MetricNames.EVAL_ACCURACY,
+            MetricNames.EVAL_F1, MetricNames.EVAL_TOP_K,
             MetricNames.EVAL_PERPLEXITY, MetricNames.ROUND_TRAIN_LOSS, MetricNames.ROUND_OUTER_UPDATE_NORM,
         )
     }

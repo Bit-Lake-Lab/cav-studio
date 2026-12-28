@@ -47,6 +47,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -96,6 +101,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -145,6 +155,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -194,6 +209,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -241,6 +261,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -288,6 +313,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -335,6 +365,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -380,6 +415,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -425,6 +465,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -474,6 +519,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -521,6 +571,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -568,6 +623,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -615,6 +675,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -660,6 +725,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -705,6 +775,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -752,6 +827,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -797,6 +877,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -842,6 +927,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },
@@ -889,6 +979,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quality": {
@@ -934,6 +1029,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     },
     "quick": {
@@ -979,6 +1079,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   }

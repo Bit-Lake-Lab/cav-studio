@@ -96,6 +96,8 @@ object Recipes {
                 !lm && recipe.tokenizer.kind == TokenizerKind.ByteBpe -> d.tokenizer
                 else -> recipe.tokenizer
             },
+            // only classifiers have a label to look for, and its figures
+            selection = if (task == Task.Classifier) recipe.selection else Selection(recipe.selection.bestBy.takeIf { it == BestBy.Loss } ?: BestBy.Auto),
         )
     }
 }

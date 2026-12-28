@@ -764,6 +764,33 @@ data class Recipe(
     val lm: LmParams? = null,
     /** How a round's results are checked and joined before the outer step. */
     val aggregation: Aggregation = Aggregation(),
+    /** What the best round is chosen by. */
+    val selection: Selection = Selection(),
+)
+
+/** The figure of an evaluation that rounds are compared by. */
+@Serializable
+enum class BestBy {
+    /** Neighbor accuracy, else accuracy, else the held-out loss; only the loss for language models. */
+    @SerialName("auto") Auto,
+    @SerialName("loss") Loss,
+
+    /** This one and those below: classifiers only. */
+    @SerialName("accuracy") Accuracy,
+    @SerialName("f1") F1,
+
+    /** Needs [Selection.positive], and records with a `query` or a `group`. */
+    @SerialName("top_k") TopK,
+}
+
+/** How the best round is chosen, and what a classifier is measured for besides its accuracy. */
+@Serializable
+data class Selection(
+    val bestBy: BestBy = BestBy.Auto,
+    /** The label that is looked for: `f1` is that label's, and `top_k` is measured. */
+    val positive: String? = null,
+    /** How many records of a list are taken in [EvalReport.topK]. */
+    val topK: Int = 5,
 )
 
 // ───────────────────────────── aggregation ─────────────────────────────
@@ -907,6 +934,10 @@ data class EvalReport(
     val holdoutLoss: Double,
     val neighborAccuracy: Double? = null,
     val accuracy: Double? = null,
+    /** Classifiers: F1 of the label looked for, or the mean F1 of the labels. */
+    val f1: Double? = null,
+    /** Classifiers that rank: share of the lists with all their positives in the first [Selection.topK]. */
+    val topK: Double? = null,
     /** Language models: exp(held-out loss per token). */
     val perplexity: Double? = null,
 )
@@ -1069,6 +1100,8 @@ object MetricNames {
     const val EVAL_HOLDOUT_LOSS = "eval/holdout_loss"
     const val EVAL_NEIGHBOR_ACCURACY = "eval/neighbor_accuracy"
     const val EVAL_ACCURACY = "eval/accuracy"
+    const val EVAL_F1 = "eval/f1"
+    const val EVAL_TOP_K = "eval/top_k"
     const val EVAL_PERPLEXITY = "eval/perplexity"
     const val TRAIN_TOKENS_PER_SEC = "train/tokens_per_sec"
     const val SYS_CPU_PCT = "sys/cpu_pct"

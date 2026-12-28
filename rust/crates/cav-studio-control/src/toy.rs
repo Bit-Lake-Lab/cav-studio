@@ -580,6 +580,8 @@ impl Engine for ToyEngine {
             holdout_loss: l,
             neighbor_accuracy: (!lm && !data.categories.is_empty()).then_some(1.0 / (1.0 + l)),
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: lm.then(|| l.exp()),
         })
     }

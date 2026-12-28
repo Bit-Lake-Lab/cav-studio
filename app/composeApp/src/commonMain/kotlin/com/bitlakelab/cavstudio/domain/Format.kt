@@ -1,5 +1,8 @@
 package com.bitlakelab.cavstudio.domain
 
+import com.bitlakelab.cavstudio.model.BestBy
+import com.bitlakelab.cavstudio.model.EvalReport
+import com.bitlakelab.cavstudio.model.Selection
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.log10
@@ -103,14 +106,18 @@ object Fmt {
     fun round(round: Int): String = "r$round"
 
     /**
-     * The control's best round with the score it was picked by: neighbor accuracy or accuracy
-     * when the model has one (higher is better), the perplexity of a language model, else the
-     * held-out loss (lower is better).
+     * The control's best round with the score it was picked by: the figure the recipe asks for,
+     * or neighbor accuracy or accuracy when the model has one (higher is better), the perplexity
+     * of a language model, else the held-out loss (lower is better).
      */
-    fun bestEval(e: com.bitlakelab.cavstudio.model.EvalReport): String =
-        round(e.round) + " · " + (
-            (e.neighborAccuracy ?: e.accuracy)?.let { pct(it, 1) }
-                ?: e.perplexity?.let { "ppl " + num(it) }
-                ?: fixed(e.holdoutLoss, 4)
-            )
+    fun bestEval(e: EvalReport, by: Selection = Selection()): String {
+        val score = when (by.bestBy) {
+            BestBy.Auto -> (e.neighborAccuracy ?: e.accuracy)?.let { pct(it, 1) } ?: e.perplexity?.let { "ppl " + num(it) }
+            BestBy.Loss -> null
+            BestBy.Accuracy -> e.accuracy?.let { pct(it, 1) }
+            BestBy.F1 -> e.f1?.let { "F1 " + pct(it, 1) }
+            BestBy.TopK -> e.topK?.let { "top ${by.topK} " + pct(it, 1) }
+        }
+        return round(e.round) + " · " + (score ?: fixed(e.holdoutLoss, 4))
+    }
 }

@@ -74,7 +74,7 @@
     <string name="base_subtitle">Empieza desde un modelo que ya sabe leer texto: aprende con muchos menos datos.</string>
     <string name="base_title">Modelos preentrenados</string>
     <string name="chart_accuracy">Exactitud por ronda</string>
-    <string name="chart_accuracy_note">Aciertos sobre la partición de validación.</string>
+    <string name="chart_accuracy_note">Sobre la partición de validación. F1 y la posición dicen más cuando una etiqueta es poco frecuente.</string>
     <string name="chart_cpu">CPU por instancia</string>
     <string name="chart_cpu_note">Uso de CPU de cada nodo mientras entrena.</string>
     <string name="chart_eval_loss">Pérdida por ronda</string>

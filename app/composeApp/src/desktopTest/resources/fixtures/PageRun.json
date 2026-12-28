@@ -70,6 +70,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [
@@ -110,6 +115,8 @@
           "holdout_loss": 2.5,
           "neighbor_accuracy": 0.625,
           "accuracy": null,
+          "f1": null,
+          "top_k": null,
           "perplexity": null
         },
         "last_eval": {
@@ -117,6 +124,8 @@
           "holdout_loss": 2.5,
           "neighbor_accuracy": 0.625,
           "accuracy": null,
+          "f1": null,
+          "top_k": null,
           "perplexity": null
         },
         "vocab_size": 812,
@@ -195,6 +204,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [],
@@ -208,6 +222,8 @@
           "holdout_loss": 0.5,
           "neighbor_accuracy": null,
           "accuracy": 0.875,
+          "f1": 0.75,
+          "top_k": 0.625,
           "perplexity": null
         },
         "vocab_size": null,
@@ -286,6 +302,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [],
@@ -299,6 +320,8 @@
           "holdout_loss": 0.5,
           "neighbor_accuracy": null,
           "accuracy": 0.875,
+          "f1": 0.75,
+          "top_k": 0.625,
           "perplexity": null
         },
         "vocab_size": null,
@@ -377,6 +400,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [],
@@ -394,6 +422,8 @@
           "holdout_loss": 0.5,
           "neighbor_accuracy": null,
           "accuracy": 0.875,
+          "f1": 0.75,
+          "top_k": 0.625,
           "perplexity": null
         },
         "vocab_size": null,
@@ -472,6 +502,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [],
@@ -485,6 +520,8 @@
           "holdout_loss": 0.5,
           "neighbor_accuracy": null,
           "accuracy": 0.875,
+          "f1": 0.75,
+          "top_k": 0.625,
           "perplexity": null
         },
         "vocab_size": null,
@@ -563,6 +600,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [],
@@ -576,6 +618,8 @@
           "holdout_loss": 0.5,
           "neighbor_accuracy": null,
           "accuracy": 0.875,
+          "f1": 0.75,
+          "top_k": 0.625,
           "perplexity": null
         },
         "vocab_size": null,
@@ -706,6 +750,11 @@
             },
             "quorum": 1,
             "max_distance_ratio": 0.0
+          },
+          "selection": {
+            "best_by": "auto",
+            "positive": null,
+            "top_k": 5
           }
         },
         "members": [
@@ -746,6 +795,8 @@
           "holdout_loss": 3.25,
           "neighbor_accuracy": null,
           "accuracy": null,
+          "f1": null,
+          "top_k": null,
           "perplexity": 25.79
         },
         "last_eval": {
@@ -753,6 +804,8 @@
           "holdout_loss": 3.25,
           "neighbor_accuracy": null,
           "accuracy": null,
+          "f1": null,
+          "top_k": null,
           "perplexity": 25.79
         },
         "vocab_size": 4096,

@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.runtime.LaunchedEffect
 import com.bitlakelab.cavstudio.api.ListQuery
 import com.bitlakelab.cavstudio.data.Studio
+import com.bitlakelab.cavstudio.model.BestBy
+import com.bitlakelab.cavstudio.model.Selection
 import com.bitlakelab.cavstudio.model.Architecture
 import com.bitlakelab.cavstudio.model.Dataset
 import com.bitlakelab.cavstudio.model.DatasetKind
@@ -211,7 +213,7 @@ fun RunsScreen(studio: Studio, ui: UiState) {
                             Mono(run.architecture.task.label() + " · " + Fmt.shortId(run.datasetVersion) + (run.params?.let { " · " + Fmt.compact(it.toDouble()) } ?: ""), color = Brand.TextFaint, size = 11f, maxLines = 1)
                         }
                         Text(run.members.count { it.leftRound == null && it.pending != com.bitlakelab.cavstudio.model.Pending.Join }.toString(), Modifier.width(80.dp), style = MaterialTheme.typography.bodyMedium, color = Brand.Text)
-                        Mono(run.best?.let { Fmt.bestEval(it) } ?: "—", Modifier.width(140.dp), color = Brand.Text, size = 12.5f, maxLines = 1)
+                        Mono(run.best?.let { Fmt.bestEval(it, run.recipe.selection) } ?: "—", Modifier.width(140.dp), color = Brand.Text, size = 12.5f, maxLines = 1)
                     }
                 }
                 item {
@@ -801,6 +803,13 @@ private fun ReviewStep(
         }
         // a branch keeps its parent's aggregation: the review says so when it is not the default
         AggregationLine(recipe.aggregation)
+        val s = recipe.selection
+        if (s != Selection()) {
+            com.bitlakelab.cavstudio.ui.components.KeyValue(
+                stringResource(Res.string.recipe_best_by),
+                listOfNotNull(s.bestBy.label(), s.positive, "top ${s.topK}".takeIf { s.positive != null }).joinToString(" · "),
+            )
+        }
         com.bitlakelab.cavstudio.ui.components.KeyValue(
             stringResource(Res.string.nav_instances),
             if (auto) stringResource(Res.string.wizard_auto) else chosen.joinToString(", ") { it.name },
@@ -847,6 +856,10 @@ fun RecipeForm(recipe: Recipe, task: Task, onChange: (Recipe) -> Unit, full: Boo
         } else if (showAll) {
             Spacer(Modifier.height(8.dp))
             EngineFields(recipe, onChange)
+        }
+        if (task == Task.Classifier || showAll) {
+            Spacer(Modifier.height(8.dp))
+            SelectionFields(recipe.selection, task) { onChange(recipe.copy(selection = it)) }
         }
         if (!showAll) return@Panel
         Spacer(Modifier.height(8.dp))
@@ -897,6 +910,31 @@ fun RecipeForm(recipe: Recipe, task: Task, onChange: (Recipe) -> Unit, full: Boo
                 }
                 else -> Spacer(Modifier.weight(3f))
             }
+        }
+    }
+}
+
+/** What the best round is chosen by; a classifier also says which label it is looked at for. */
+@Composable
+private fun SelectionFields(selection: Selection, task: Task, onChange: (Selection) -> Unit) {
+    val classifier = task == Task.Classifier
+    FormRow(spacing = 10, modifier = Modifier.testTag("recipe-selection-row")) {
+        Select(
+            stringResource(Res.string.recipe_best_by), if (classifier) BestBy.entries else listOf(BestBy.Auto, BestBy.Loss), selection.bestBy,
+            { onChange(selection.copy(bestBy = it)) }, { it.label() }, Modifier.weight(1f), tag = "recipe-best-by",
+        )
+        if (classifier) {
+            Field(
+                selection.positive.orEmpty(), { onChange(selection.copy(positive = it.ifEmpty { null })) }, stringResource(Res.string.recipe_positive),
+                Modifier.weight(1f).testTag("recipe-positive"), isError = selection.bestBy == BestBy.TopK && selection.positive == null,
+                supporting = stringResource(Res.string.recipe_positive_note),
+            )
+            NumberField(
+                selection.topK, { onChange(selection.copy(topK = it)) }, stringResource(Res.string.recipe_top_k), parseInt(1, 100_000), Modifier.weight(1f).testTag("recipe-top-k"),
+                supporting = stringResource(Res.string.recipe_top_k_note),
+            )
+        } else {
+            Spacer(Modifier.weight(2f))
         }
     }
 }

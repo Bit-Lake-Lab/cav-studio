@@ -766,6 +766,7 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
         }
     };
     let task = rt.run.architecture.task;
+    let best_by = rt.run.recipe.selection.best_by;
     let mut eval = closed.eval;
     if task == Task::CausalLm
         && let Some(e) = eval.as_mut()
@@ -795,7 +796,7 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
     rt.run.round = r;
     rt.extra.failed_attempts = 0;
     if let Some(e) = &eval {
-        if plan::better_for(task, e, rt.run.best.as_ref()) {
+        if plan::better_for(task, best_by, e, rt.run.best.as_ref()) {
             rt.run.best = Some(e.clone());
         }
         rt.run.last_eval = Some(e.clone());
@@ -846,6 +847,12 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
         if let Some(a) = e.accuracy {
             points.push(point(id, r, step, "eval/accuracy", a, now));
         }
+        if let Some(f) = e.f1 {
+            points.push(point(id, r, step, "eval/f1", f, now));
+        }
+        if let Some(t) = e.top_k {
+            points.push(point(id, r, step, "eval/top_k", t, now));
+        }
         if let Some(p) = e.perplexity {
             points.push(point(id, r, step, "eval/perplexity", p, now));
         }
@@ -860,7 +867,7 @@ fn finish_close(app: &SharedApp, job: CloseJob, computed: Result<CloseOutcome, S
     .collect();
     let score = eval
         .as_ref()
-        .map(|e| plan::score_for(task, e))
+        .map(|e| plan::score_for(task, best_by, e))
         .filter(|s| s.is_finite())
         .unwrap_or(crate::store::NO_SCORE);
     let checkpoint = Checkpoint {

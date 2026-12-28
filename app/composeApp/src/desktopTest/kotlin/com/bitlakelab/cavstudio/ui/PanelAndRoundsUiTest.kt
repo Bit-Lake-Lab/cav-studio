@@ -1,28 +1,45 @@
 package com.bitlakelab.cavstudio.ui
 
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import com.bitlakelab.cavstudio.app.LocalPlatform
 import com.bitlakelab.cavstudio.model.ActivityItem
 import com.bitlakelab.cavstudio.model.Aggregation
+import com.bitlakelab.cavstudio.model.BestBy
 import com.bitlakelab.cavstudio.model.CombineRule
 import com.bitlakelab.cavstudio.model.Event
 import com.bitlakelab.cavstudio.model.NodeState
+import com.bitlakelab.cavstudio.model.Recipes
 import com.bitlakelab.cavstudio.model.Rejection
+import com.bitlakelab.cavstudio.model.Selection
+import com.bitlakelab.cavstudio.model.Task
 import com.bitlakelab.cavstudio.model.Weighting
 import com.bitlakelab.cavstudio.testing.FakeStudioApi
 import com.bitlakelab.cavstudio.testing.Samples
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import com.bitlakelab.cavstudio.ui.screens.RecipeForm
+import com.bitlakelab.cavstudio.ui.theme.CavStudioTheme
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The Panel's counts and capacity, its activity lines, and what the run page says about aggregation. */
 @OptIn(ExperimentalTestApi::class)
@@ -130,6 +147,30 @@ class PanelAndRoundsUiTest {
         setContent { TestStudio(studio, UiState(Screen.RunDetail("r_embed"))) }
         waitFor("recipe-aggregation")
         assertTrue(hasTextNode("media recortada (1 por extremo) · pesos iguales · peso máx. 50 % · quórum 2 · distancia máx. 2.5× la mediana", substring = false))
+    }
+
+    @Test
+    fun aClassifierRecipeAsksForTheLabelItLooksFor() = runDesktopComposeUiTest(1440, 920) {
+        var recipe by mutableStateOf(Recipes.default(Task.Classifier))
+        var task by mutableStateOf(Task.Classifier)
+        setContent {
+            val scope = rememberCoroutineScope()
+            CompositionLocalProvider(
+                LocalPlatform provides remember { FakePlatform() },
+                LocalNotifier provides remember { Notifier(SnackbarHostState(), scope) },
+                LocalExpert provides false,
+            ) { CavStudioTheme { RecipeForm(recipe, task, { recipe = it }, full = false) } }
+        }
+        waitFor("recipe-positive")
+        onNodeWithTag("recipe-positive").performTextInput("yes")
+        onNodeWithTag("recipe-top-k").performTextClearance()
+        onNodeWithTag("recipe-top-k").performTextInput("8")
+        onNodeWithTag("recipe-best-by").performClick()
+        onNodeWithTag("recipe-best-by-${BestBy.TopK.ordinal}").performClick()
+        waitUntil { recipe.selection == Selection(BestBy.TopK, "yes", 8) }
+        // the others show it only among all the fields
+        task = Task.EmbeddingSgns
+        waitUntil { !exists("recipe-selection-row") }
     }
 
     @Test
