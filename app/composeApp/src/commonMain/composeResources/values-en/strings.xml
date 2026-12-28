@@ -74,7 +74,7 @@
     <string name="base_subtitle">Start from a model that already reads text: it learns from much less data.</string>
     <string name="base_title">Pretrained models</string>
     <string name="chart_accuracy">Accuracy per round</string>
-    <string name="chart_accuracy_note">Correct answers on the held-out split.</string>
+    <string name="chart_accuracy_note">On the held-out split. F1 and the ranking say more when one label is rare.</string>
     <string name="chart_cpu">CPU per instance</string>
     <string name="chart_cpu_note">Each node's CPU use while it trains.</string>
     <string name="chart_eval_loss">Loss per round</string>

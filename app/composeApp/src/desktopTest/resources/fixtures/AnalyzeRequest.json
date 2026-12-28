@@ -65,6 +65,11 @@
         },
         "quorum": 1,
         "max_distance_ratio": 0.0
+      },
+      "selection": {
+        "best_by": "auto",
+        "positive": null,
+        "top_k": 5
       }
     }
   },

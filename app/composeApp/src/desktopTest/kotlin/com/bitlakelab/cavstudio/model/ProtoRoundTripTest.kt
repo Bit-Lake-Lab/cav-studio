@@ -157,6 +157,7 @@ class ProtoRoundTripTest {
         assertEquals(names(EngineChoice.serializer().descriptor), values("Recipe") { listOf(it["engine"]!!) })
         assertEquals(names(Precision.serializer().descriptor), values("Recipe") { listOf(it["precision"]!!) })
         assertEquals(names(Weighting.serializer().descriptor), values("Recipe") { listOf(it["aggregation"]!!.jsonObject["weighting"]!!) })
+        assertEquals(names(BestBy.serializer().descriptor), values("Recipe") { listOf(it["selection"]!!.jsonObject["best_by"]!!) })
         assertEquals(names(Rejection.serializer().descriptor), values("RoundRecord") { o -> (o["members"] as JsonArray).map { it.jsonObject["rejected"]!! } })
         assertEquals(names(TextSplit.serializer().descriptor), values("DatasetSource") { listOfNotNull(it["split"]) })
     }

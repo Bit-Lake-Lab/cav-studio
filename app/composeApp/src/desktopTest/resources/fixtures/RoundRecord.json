@@ -137,6 +137,8 @@
       "holdout_loss": 2.5,
       "neighbor_accuracy": 0.625,
       "accuracy": null,
+      "f1": null,
+      "top_k": null,
       "perplexity": null
     },
     "outer_update_norm": 0.125,
@@ -290,6 +292,8 @@
       "holdout_loss": 3.25,
       "neighbor_accuracy": null,
       "accuracy": null,
+      "f1": null,
+      "top_k": null,
       "perplexity": 25.79
     },
     "outer_update_norm": 0.125,

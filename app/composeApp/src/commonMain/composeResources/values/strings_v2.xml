@@ -278,4 +278,13 @@
     <string name="wizard_nodes_chosen">%1$s elegidas</string>
     <string name="wizard_saved_arch">Una arquitectura mía…</string>
     <string name="wizard_wrong_kind">Esa versión no es del tipo de datos que pide la tarea: elige otra.</string>
+    <string name="recipe_best_by">Mejor ronda según</string>
+    <string name="best_by_auto">Automático</string>
+    <string name="best_by_top_k">Acierto entre los primeros</string>
+    <string name="recipe_positive">Etiqueta buscada</string>
+    <string name="recipe_positive_note">Opcional: la que importa, si es la menos frecuente.</string>
+    <string name="recipe_top_k">Primeros que se miran</string>
+    <string name="recipe_top_k_note">Al ordenar los registros de un mismo query.</string>
+    <string name="metric_f1">F1</string>
+    <string name="metric_top_k">Entre los %1$s primeros</string>
 </resources>

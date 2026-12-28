@@ -2,7 +2,7 @@
 //! members' results are weighted, which checkpoints are kept, which
 //! evaluation is the best. Kept free of I/O so they are tested directly.
 
-use cav_studio_proto::{Balance, EvalReport, Task};
+use cav_studio_proto::{Balance, BestBy, EvalReport, Task};
 
 /// Each member's share of `global_batch`. `speeds[i]` is member `i`'s
 /// examples/s in its last round, if measured. Shares sum to `global_batch`
@@ -125,49 +125,45 @@ pub fn eval_due(round: u32, every: u32, total: u32) -> bool {
     round == total || (every > 0 && round.is_multiple_of(every))
 }
 
-/// Higher is better: neighbor accuracy, else accuracy, else −holdout loss.
-pub fn eval_score(e: &EvalReport) -> f64 {
-    e.neighbor_accuracy
-        .or(e.accuracy)
-        .unwrap_or(-e.holdout_loss)
-}
-
-/// The score of a task's evaluation: language models are compared by
-/// held-out loss alone (lower is better), the others by [`eval_score`].
-pub fn score_for(task: Task, e: &EvalReport) -> f64 {
-    if task == Task::CausalLm {
-        -e.holdout_loss
-    } else {
-        eval_score(e)
+/// What rounds are compared by, higher is better: the figure the recipe asks
+/// for, or by default the held-out loss of a language model and the neighbor
+/// accuracy, accuracy or held-out loss of the others, the first there is.
+/// NaN when the evaluation has no such figure.
+pub fn score_for(task: Task, by: BestBy, e: &EvalReport) -> f64 {
+    match by {
+        BestBy::Auto if task == Task::CausalLm => -e.holdout_loss,
+        BestBy::Auto => e
+            .neighbor_accuracy
+            .or(e.accuracy)
+            .unwrap_or(-e.holdout_loss),
+        BestBy::Loss => -e.holdout_loss,
+        BestBy::Accuracy => e.accuracy.unwrap_or(f64::NAN),
+        BestBy::F1 => e.f1.unwrap_or(f64::NAN),
+        BestBy::TopK => e.top_k.unwrap_or(f64::NAN),
     }
-}
-
-/// [`better`] for a task: language models keep the lowest held-out loss.
-pub fn better_for(task: Task, candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
-    if task != Task::CausalLm {
-        return better(candidate, best);
-    }
-    candidate.holdout_loss.is_finite()
-        && best
-            .is_none_or(|b| !b.holdout_loss.is_finite() || candidate.holdout_loss < b.holdout_loss)
 }
 
 /// Whether `candidate` beats `best`: a higher score, or the same score with a
 /// lower held-out loss. Accuracy saturates (the toy data reaches 100 % in the
 /// first round), and without the tie-break the best round stayed at the first
 /// one while the held-out loss kept improving.
-pub fn better(candidate: &EvalReport, best: Option<&EvalReport>) -> bool {
-    let score = eval_score(candidate);
-    match best {
-        None => score.is_finite(),
-        Some(b) => {
-            let other = eval_score(b);
-            score > other
-                || (score == other
-                    && candidate.holdout_loss.is_finite()
-                    && candidate.holdout_loss < b.holdout_loss)
-        }
+pub fn better_for(
+    task: Task,
+    by: BestBy,
+    candidate: &EvalReport,
+    best: Option<&EvalReport>,
+) -> bool {
+    let score = score_for(task, by, candidate);
+    if !score.is_finite() {
+        return false;
     }
+    let Some(b) = best else { return true };
+    let other = score_for(task, by, b);
+    !other.is_finite()
+        || score > other
+        || (score == other
+            && candidate.holdout_loss.is_finite()
+            && candidate.holdout_loss < b.holdout_loss)
 }
 
 #[cfg(test)]
@@ -192,23 +188,43 @@ mod tests {
             holdout_loss: loss,
             neighbor_accuracy: None,
             accuracy: acc,
+            f1: None,
+            top_k: None,
             perplexity: Some(loss.exp()),
         };
         // A token accuracy does not decide for a language model.
         assert!(better_for(
             Task::CausalLm,
+            BestBy::Auto,
             &e(2.0, Some(0.1)),
             Some(&e(3.0, Some(0.9)))
         ));
         assert!(!better_for(
             Task::CausalLm,
+            BestBy::Auto,
             &e(3.0, Some(0.9)),
             Some(&e(2.0, Some(0.1)))
         ));
-        assert!(better_for(Task::CausalLm, &e(3.0, None), None));
-        assert!(!better_for(Task::CausalLm, &e(f64::NAN, None), None));
-        assert_eq!(score_for(Task::CausalLm, &e(2.0, Some(0.5))), -2.0);
-        assert_eq!(score_for(Task::Classifier, &e(2.0, Some(0.5))), 0.5);
+        assert!(better_for(
+            Task::CausalLm,
+            BestBy::Auto,
+            &e(3.0, None),
+            None
+        ));
+        assert!(!better_for(
+            Task::CausalLm,
+            BestBy::Auto,
+            &e(f64::NAN, None),
+            None
+        ));
+        assert_eq!(
+            score_for(Task::CausalLm, BestBy::Auto, &e(2.0, Some(0.5))),
+            -2.0
+        );
+        assert_eq!(
+            score_for(Task::Classifier, BestBy::Auto, &e(2.0, Some(0.5))),
+            0.5
+        );
     }
 
     #[test]
@@ -296,6 +312,8 @@ mod tests {
             holdout_loss: 2.0,
             neighbor_accuracy: Some(0.3),
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
         let b = EvalReport {
@@ -303,15 +321,19 @@ mod tests {
             holdout_loss: 3.0,
             neighbor_accuracy: Some(0.5),
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
-        assert!(better(&b, Some(&a)));
-        assert!(!better(&a, Some(&b)));
+        assert!(better_for(Task::Classifier, BestBy::Auto, &b, Some(&a)));
+        assert!(!better_for(Task::Classifier, BestBy::Auto, &a, Some(&b)));
         let c = EvalReport {
             round: 3,
             holdout_loss: 1.0,
             neighbor_accuracy: None,
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
         let d = EvalReport {
@@ -319,10 +341,12 @@ mod tests {
             holdout_loss: 0.5,
             neighbor_accuracy: None,
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
-        assert!(better(&d, Some(&c)));
-        assert!(better(&c, None));
+        assert!(better_for(Task::Classifier, BestBy::Auto, &d, Some(&c)));
+        assert!(better_for(Task::Classifier, BestBy::Auto, &c, None));
     }
 
     #[test]
@@ -332,6 +356,8 @@ mod tests {
             holdout_loss: 2.6,
             neighbor_accuracy: Some(1.0),
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
         let later = EvalReport {
@@ -339,10 +365,50 @@ mod tests {
             holdout_loss: 2.3,
             neighbor_accuracy: Some(1.0),
             accuracy: None,
+            f1: None,
+            top_k: None,
             perplexity: None,
         };
-        assert!(better(&later, Some(&first)));
-        assert!(!better(&first, Some(&later)));
-        assert!(!better(&later, Some(&later)));
+        assert!(better_for(
+            Task::Classifier,
+            BestBy::Auto,
+            &later,
+            Some(&first)
+        ));
+        assert!(!better_for(
+            Task::Classifier,
+            BestBy::Auto,
+            &first,
+            Some(&later)
+        ));
+        assert!(!better_for(
+            Task::Classifier,
+            BestBy::Auto,
+            &later,
+            Some(&later)
+        ));
+    }
+
+    #[test]
+    fn the_recipe_says_what_the_best_round_is_chosen_by() {
+        let e = |loss, accuracy, f1, top_k| EvalReport {
+            round: 1,
+            holdout_loss: loss,
+            neighbor_accuracy: None,
+            accuracy: Some(accuracy),
+            f1: Some(f1),
+            top_k,
+            perplexity: None,
+        };
+        // Accuracy picks the first, everything else the second.
+        let a = e(0.30, 0.92, 0.50, Some(0.6));
+        let b = e(0.20, 0.90, 0.70, Some(0.8));
+        let picks_b = |by| better_for(Task::Classifier, by, &b, Some(&a));
+        assert!(!picks_b(BestBy::Auto) && !picks_b(BestBy::Accuracy));
+        assert!(picks_b(BestBy::Loss) && picks_b(BestBy::F1) && picks_b(BestBy::TopK));
+        // A round without the figure is never the best, not even the first.
+        let none = e(0.10, 0.99, 0.99, None);
+        assert!(!better_for(Task::Classifier, BestBy::TopK, &none, None));
+        assert!(!better_for(Task::Classifier, BestBy::TopK, &none, Some(&a)));
     }
 }

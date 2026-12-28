@@ -270,3 +270,79 @@ async fn a_run_starts_from_a_base_and_goes_on_as_another_task() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{id}");
     }
 }
+
+/// A ranker: two records per question, one of them the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ranker_chooses_its_round_by_what_it_finds() {
+    let h = Harness::start_with(Arc::new(RealEngine::default())).await;
+    let a = h.spawn_agent("a", Arc::new(RealTrainer::default())).await;
+    h.wait_online(&[&a.node_id]).await;
+    let base = import(&h, "xlm-roberta").await;
+    let rows = |query: bool| {
+        (0..40)
+            .map(|i| {
+                let (text, label) = match i % 2 {
+                    0 => (format!("the red cat {i}"), "yes"),
+                    _ => (format!("a boat on the river {i}"), "no"),
+                };
+                let split = if i < 30 { "train" } else { "holdout" };
+                let mut row = json!({"text": text, "label": label, "split": split});
+                if query {
+                    row["query"] = json!(i / 2);
+                }
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let ranked = dataset(&h, DatasetKind::Labeled, rows(true)).await;
+    let loose = dataset(&h, DatasetKind::Labeled, rows(false)).await;
+    let start = || ArchitectureRef::Pretrained {
+        id: base.id.clone(),
+        task: Some(Task::Classifier),
+        max_len: Some(16),
+    };
+    let with = |data: &str, positive: Option<&str>, best_by| {
+        let mut r = run(&a.node_id, data, start(), Task::Classifier);
+        r.recipe.selection = Selection {
+            best_by,
+            positive: positive.map(String::from),
+            top_k: 1,
+        };
+        r
+    };
+    let refuse = |r: CreateRun| refused(&h, "/v1/runs", serde_json::to_value(r).unwrap());
+    let e = refuse(with(&ranked, None, BestBy::TopK)).await;
+    assert!(e.contains("needs selection.positive"), "{e}");
+    let e = refuse(with(&ranked, Some("maybe"), BestBy::F1)).await;
+    assert!(e.contains("no label \"maybe\""), "{e}");
+    let e = refuse(with(&loose, Some("yes"), BestBy::TopK)).await;
+    assert!(e.contains("to be ranked in"), "{e}");
+
+    let r: Run = h
+        .post("/v1/runs", with(&ranked, Some("yes"), BestBy::TopK))
+        .await;
+    let r = h
+        .wait_state(&r.id, RunState::Completed, Duration::from_secs(120))
+        .await;
+    let evals: Vec<EvalReport> = h
+        .rounds(&r.id)
+        .await
+        .into_iter()
+        .filter_map(|r| r.eval)
+        .collect();
+    assert_eq!(evals.len(), 3);
+    for e in &evals {
+        // Five held-out questions.
+        let lists = e.top_k.unwrap() * 5.0;
+        assert!((lists - lists.round()).abs() < 1e-9, "{e:?}");
+        assert!((0.0..=1.0).contains(&e.f1.unwrap()), "{e:?}");
+    }
+    let best = r.best.unwrap();
+    let most = evals.iter().filter_map(|e| e.top_k).fold(0.0, f64::max);
+    assert_eq!(best.top_k, Some(most));
+    assert_eq!(
+        best.top_k,
+        Some(1.0),
+        "the two sorts are easy to tell apart"
+    );
+}

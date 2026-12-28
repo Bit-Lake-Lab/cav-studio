@@ -227,9 +227,11 @@ fun RunDetailScreen(studio: Studio, ui: UiState, runId: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     BigMetric(stringResource(Res.string.metric_holdout_loss), run.lastEval?.holdoutLoss?.let { Fmt.fixed(it, 4) } ?: "—")
                     run.lastEval?.perplexity?.let { BigMetric(stringResource(Res.string.metric_perplexity), Fmt.num(it), Modifier.testTag("run-perplexity")) }
-                    BigMetric(stringResource(Res.string.metric_best), run.best?.let { Fmt.bestEval(it) } ?: "—")
+                    BigMetric(stringResource(Res.string.metric_best), run.best?.let { Fmt.bestEval(it, run.recipe.selection) } ?: "—")
                     run.lastEval?.neighborAccuracy?.let { BigMetric(stringResource(Res.string.metric_neighbor_acc), Fmt.pct(it, 1)) }
                     run.lastEval?.accuracy?.let { BigMetric(stringResource(Res.string.metric_accuracy), Fmt.pct(it, 1)) }
+                    run.lastEval?.f1?.let { BigMetric(stringResource(Res.string.metric_f1), Fmt.pct(it, 1)) }
+                    run.lastEval?.topK?.let { BigMetric(stringResource(Res.string.metric_top_k, run.recipe.selection.topK.toString()), Fmt.pct(it, 1), Modifier.testTag("run-top-k")) }
                     run.params?.let { BigMetric(stringResource(Res.string.metric_params), Fmt.compact(it.toDouble())) }
                     run.vocabSize?.let { BigMetric(stringResource(Res.string.metric_vocab), Fmt.int(it.toLong())) }
                     run.champion?.let { BigMetric(stringResource(Res.string.metric_champion), Fmt.round(it)) }
@@ -376,15 +378,22 @@ private fun RunCharts(run: Run, rounds: List<RoundRecord>, lines: Map<SeriesKey,
             val accSeries = runWide(if (classifier) MetricNames.EVAL_ACCURACY else MetricNames.EVAL_NEIGHBOR_ACCURACY).ifEmpty {
                 evalRounds.mapNotNull { r -> (if (classifier) r.eval?.accuracy else r.eval?.neighborAccuracy)?.let { ChartPoint(roundX(r), it) } }
             }
+            val f1 = runWide(MetricNames.EVAL_F1).ifEmpty { evalRounds.mapNotNull { r -> r.eval?.f1?.let { ChartPoint(roundX(r), it) } } }
+            val topK = runWide(MetricNames.EVAL_TOP_K).ifEmpty { evalRounds.mapNotNull { r -> r.eval?.topK?.let { ChartPoint(roundX(r), it) } } }
+            val scores = listOf(
+                ChartSeries(stringResource(if (classifier) Res.string.metric_accuracy else Res.string.chart_score), Brand.Good, accSeries, dots = accSeries.size < 40),
+                ChartSeries(stringResource(Res.string.metric_f1), Brand.Violet, f1, dots = f1.size < 40),
+                ChartSeries(stringResource(Res.string.metric_top_k, run.recipe.selection.topK.toString()), Brand.Cyan, topK, dots = topK.size < 40),
+            ).filterIndexed { i, s -> i == 0 || s.points.isNotEmpty() }
             ChartCard(
                 stringResource(if (classifier) Res.string.chart_accuracy else Res.string.chart_neighbor),
                 Modifier.weight(1f),
                 stringResource(if (classifier) Res.string.chart_accuracy_note else Res.string.chart_neighbor_note),
             ) {
                 LineChart(
-                    listOf(ChartSeries(stringResource(Res.string.chart_score), Brand.Good, accSeries, dots = accSeries.size < 40)),
+                    scores,
                     Modifier.fillMaxSize(), stringResource(Res.string.chart_no_score), xFormat = { Fmt.compact(it) }, yFormat = { Fmt.pct(it) },
-                    includeZero = true, yMaxFixed = 1.0, legend = false, tag = "chart-accuracy",
+                    includeZero = true, yMaxFixed = 1.0, legend = scores.size > 1, tag = "chart-accuracy",
                 )
             }
         }

@@ -298,6 +298,26 @@ reason}; `member_joined` / `member_left` {round}; `promoted` {round};
 `version_created` {dataset_id, dataset_name, version_id, label, parent,
 records}. Each line is also sent as the event `activity`.
 
+`Recipe.selection` says what the best round (`Run.best`) is chosen by, and
+what a classifier is measured for. Accuracy says little when one label is
+rare: 9 of 10 right can mean that none of the rare ones was found.
+
+| Field | Default | |
+|---|---|---|
+| `best_by` | `auto` | neighbor accuracy, else accuracy, else the held-out loss (only the loss for a language model); or `loss`, `accuracy`, `f1`, `top_k`, the last three for classifiers |
+| `positive` | none | classifiers: the label that is looked for |
+| `top_k` | 5 | how many records of a list are taken in `EvalReport.top_k` |
+
+`EvalReport.f1` is the F1 of `positive`, or the mean F1 of the labels without
+one. `EvalReport.top_k` needs `positive` and records with a `query` or a
+`group`: the held-out records of each list are ranked by the probability of
+that label, and it is the share of the lists with a positive that have all of
+them among the first `top_k` (ties count against). They are the series
+`eval/f1` and `eval/top_k`. A pretrained classifier is evaluated on a sample
+of a large split; with `positive` the sample takes whole lists. 400 when the
+training split does not have the label, or `best_by` is `top_k` and no
+held-out record with it belongs to a list.
+
 **Engines.** A node whose agent lists no engine (older agents) has `native`
 on its CPU. While selected members cannot train a run (no PyTorch, or the
 spec needs an engine they lack), `Run.error` reads `waiting for members that

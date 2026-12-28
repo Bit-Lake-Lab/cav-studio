@@ -3,6 +3,7 @@ package com.bitlakelab.cavstudio.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.bitlakelab.cavstudio.domain.Fmt
+import com.bitlakelab.cavstudio.model.BestBy
 import com.bitlakelab.cavstudio.model.ActivationFunction
 import com.bitlakelab.cavstudio.model.Aggregation
 import com.bitlakelab.cavstudio.model.CombineRule
@@ -204,6 +205,17 @@ fun engineBadge(engine: EngineKind?, device: String?): String? {
     val d = device?.let { if (engine == EngineKind.Native && it == "cpu") "CPU" else it }
     return listOfNotNull(e, d).joinToString(" · ")
 }
+
+@Composable
+fun BestBy.label(): String = stringResource(
+    when (this) {
+        BestBy.Auto -> Res.string.best_by_auto
+        BestBy.Loss -> Res.string.metric_holdout_loss
+        BestBy.Accuracy -> Res.string.metric_accuracy
+        BestBy.F1 -> Res.string.metric_f1
+        BestBy.TopK -> Res.string.best_by_top_k
+    },
+)
 
 @Composable
 fun EngineChoice.label(): String = when (this) {

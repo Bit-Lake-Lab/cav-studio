@@ -278,4 +278,13 @@
     <string name="wizard_nodes_chosen">%1$s chosen</string>
     <string name="wizard_saved_arch">One of my architectures…</string>
     <string name="wizard_wrong_kind">That version is not the kind of data the task needs: choose another.</string>
+    <string name="recipe_best_by">Best round by</string>
+    <string name="best_by_auto">Automatic</string>
+    <string name="best_by_top_k">Found among the first</string>
+    <string name="recipe_positive">Label looked for</string>
+    <string name="recipe_positive_note">Optional: the one that matters, when it is the rare one.</string>
+    <string name="recipe_top_k">How many are looked at</string>
+    <string name="recipe_top_k_note">When the records of one query are ranked.</string>
+    <string name="metric_f1">F1</string>
+    <string name="metric_top_k">In the first %1$s</string>
 </resources>

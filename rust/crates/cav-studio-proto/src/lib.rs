@@ -1054,10 +1054,62 @@ pub struct Recipe {
     /// How a round's results are checked and joined before the outer step.
     #[serde(default)]
     pub aggregation: Aggregation,
+    /// What the best round is chosen by.
+    #[serde(default)]
+    pub selection: Selection,
 }
 
 fn one() -> f64 {
     1.0
+}
+
+// ───────────────────────────── selection ─────────────────────────────
+
+/// The figure of an evaluation that rounds are compared by.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BestBy {
+    /// Neighbor accuracy, else accuracy, else the held-out loss; the
+    /// held-out loss alone for language models.
+    #[default]
+    Auto,
+    Loss,
+    /// Classifiers.
+    Accuracy,
+    /// Classifiers: F1 of `positive`, or the mean F1 of the labels.
+    F1,
+    /// Classifiers that rank: needs `positive`, and records with a `query`
+    /// or a `group`.
+    TopK,
+}
+
+/// How the best round of a run is chosen, and what a classifier is measured
+/// for besides its accuracy, which says little when one label is rare.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Selection {
+    #[serde(default)]
+    pub best_by: BestBy,
+    /// Classifiers: the label that is looked for. With it `EvalReport.f1` is
+    /// that label's, and `EvalReport.top_k` is measured.
+    #[serde(default)]
+    pub positive: Option<String>,
+    /// How many records of a list are taken in `EvalReport.top_k`.
+    #[serde(default = "five")]
+    pub top_k: u32,
+}
+
+fn five() -> u32 {
+    5
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Selection {
+            best_by: BestBy::Auto,
+            positive: None,
+            top_k: five(),
+        }
+    }
 }
 
 // ───────────────────────────── aggregation ─────────────────────────────
@@ -1242,6 +1294,14 @@ pub struct EvalReport {
     pub neighbor_accuracy: Option<f64>,
     /// Classifiers: held-out accuracy.
     pub accuracy: Option<f64>,
+    /// Classifiers: F1 of `Selection.positive`, or the mean F1 of the labels.
+    #[serde(default)]
+    pub f1: Option<f64>,
+    /// Classifiers with `Selection.positive`: records are ranked by that
+    /// label's probability within their `query` (else `group`); the share of
+    /// the lists with a positive that have all of them in the first `top_k`.
+    #[serde(default)]
+    pub top_k: Option<f64>,
     /// Language models: exp(held-out loss per token).
     #[serde(default)]
     pub perplexity: Option<f64>,

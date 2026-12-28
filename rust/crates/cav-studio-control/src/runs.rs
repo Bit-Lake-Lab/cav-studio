@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cav_studio_proto::{
-    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, BaseRef, CreateArchitecture,
-    CreateRun, DatasetKind, Event, InferRequest, InferResponse, InputSpec, Layer, Member,
-    MetricsPage, ParentRef, Promote, Recipe, Run, RunState, Task, TokenizerKind, TokenizerSpec,
-    defaults,
+    AnalyzeRequest, Architecture, ArchitectureRef, ArchitectureSpec, BaseRef, BestBy,
+    CreateArchitecture, CreateRun, DatasetKind, Event, InferRequest, InferResponse, InputSpec,
+    Layer, Member, MetricsPage, ParentRef, Promote, Recipe, Run, RunState, Task, TokenizerKind,
+    TokenizerSpec, defaults,
 };
 use serde_json::json;
 
@@ -116,6 +116,19 @@ pub fn validate_recipe(spec: &ArchitectureSpec, mut r: Recipe) -> Result<Recipe,
         && trim == 0
     {
         return Err("aggregation.rule.trim must be at least 1 (use mean otherwise)".into());
+    }
+    let s = &r.selection;
+    let of_classifiers = matches!(s.best_by, BestBy::Accuracy | BestBy::F1 | BestBy::TopK);
+    if of_classifiers && task != Task::Classifier {
+        return Err("selection.best_by: accuracy, f1 and top_k are for classifiers".into());
+    }
+    if s.top_k == 0 {
+        return Err("selection.top_k must be at least 1".into());
+    }
+    if s.best_by == BestBy::TopK && s.positive.is_none() {
+        return Err(
+            "selection.best_by top_k needs selection.positive, the label to look for".into(),
+        );
     }
     if r.tokenizer.kind == TokenizerKind::ByteBpe
         && !(258..=MAX_BPE_VOCAB).contains(&r.tokenizer.vocab_size)
@@ -228,6 +241,28 @@ enum Start {
         labels: Vec<String>,
         reuse_head: bool,
     },
+}
+
+/// Whether a version's held-out split (the whole of it, when nothing is held
+/// out) has a record with this label and a list to rank it in.
+fn has_lists(jsonl: &[u8], label: &str) -> bool {
+    let mut any_held = false;
+    let mut in_training = false;
+    for line in jsonl.split(|b| *b == b'\n') {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        let held = v["h"].as_bool().unwrap_or(false);
+        any_held |= held;
+        let r = &v["r"];
+        if r["label"] == label && (r["query"].is_string() || r["group"].is_string()) {
+            if held {
+                return true;
+            }
+            in_training = true;
+        }
+    }
+    in_training && !any_held
 }
 
 pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run> {
@@ -343,6 +378,18 @@ pub async fn create(app: &Arc<App>, req: CreateRun, lang: Lang) -> ApiResult<Run
         let num_labels = (spec2.task == Task::Classifier).then_some(vocab.labels.len() as u32);
         if num_labels.is_some_and(|n| n < 2) {
             return Err("a classifier needs at least 2 labels in the training split".into());
+        }
+        if let (Task::Classifier, Some(p)) = (spec2.task, &recipe2.selection.positive) {
+            if !vocab.labels.contains(p) {
+                return Err(format!(
+                    "selection.positive: the training split has no label {p:?}"
+                ));
+            }
+            if recipe2.selection.best_by == BestBy::TopK && !has_lists(data.view().jsonl, p) {
+                return Err(format!(
+                    "selection.best_by top_k: no held-out record labeled {p:?} has a \"query\" or a \"group\" to be ranked in"
+                ));
+            }
         }
         let analysis = engine.analyze(
             &AnalyzeRequest {

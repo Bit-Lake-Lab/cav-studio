@@ -198,7 +198,7 @@ fun RunPickerDialog(studio: Studio, onDismiss: () -> Unit, onPick: (Run) -> Unit
             PickerRow(
                 r.name,
                 r.architecture.task.label() + " · " + stringResource(Res.string.run_round_of, r.round.toString(), r.recipe.rounds.toString()) +
-                    (r.best?.let { " · " + Fmt.bestEval(it) } ?: ""),
+                    (r.best?.let { " · " + Fmt.bestEval(it, r.recipe.selection) } ?: ""),
                 trailing = { StateChip(r.state.label(), r.state.color) },
             )
         },
